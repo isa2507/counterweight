@@ -20,7 +20,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	for n in ["place", "boom", "push", "slam", "fall", "crumble", "count", "go", "win", "lose"]:
-		sounds[n] = load("res://assets/sfx/%s.wav" % n)
+		sounds[n] = Shapes.sound("res://assets/sfx/%s.wav" % n)
 	for i in 10:
 		var v := AudioStreamPlayer.new()
 		add_child(v)

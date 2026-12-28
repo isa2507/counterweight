@@ -35,7 +35,7 @@ var skip: Button
 
 func _ready() -> void:
 	font = FontVariation.new()
-	font.base_font = load("res://assets/Rubik.ttf")
+	font.base_font = Shapes.typeface("res://assets/Rubik.ttf")
 	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 750}
 	pad = Control.new()
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)

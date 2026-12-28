@@ -106,3 +106,14 @@ static func put(parent: Node3D, mesh: Mesh, m: Material, pos := Vector3.ZERO, ro
 	i.scale = scl
 	parent.add_child(i)
 	return i
+
+## Звук и шрифт: из импорта (сборки для телефонов) или прямо из файла (веб).
+static func sound(path: String) -> AudioStream:
+	return load(path) if ResourceLoader.exists(path) else AudioStreamWAV.load_from_file(path)
+
+static func typeface(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		return load(path)
+	var f := FontFile.new()
+	f.load_dynamic_font(path)
+	return f

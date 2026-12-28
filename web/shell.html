@@ -22,31 +22,37 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffb58c;touch-action:n
 {
 const conf = $GODOT_CONFIG;
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), msg = document.getElementById('msg');
-// Движок лежит сжатыми частями: так он быстрее грузится на телефоне.
-const PARTS = /*PARTS*/[]/**/, TOTAL = /*TOTAL*/1/**/;
+// Страница грузит обычные файлы: движок .wasm, тексты игры из game.json, звуки и шрифт.
+const WASM = /*WASM*/0/**/, FILES = /*FILES*/[]/**/;
 const real = window.fetch.bind(window);
 window.fetch = async (u, o) => {
-  if (!PARTS.length || !String(u.url || u).includes('.wasm')) return real(u, o);
+  const r = await real(u, o);
+  if (!String(u.url || u).includes('.wasm') || !r.ok) return r;
+  const rd = r.body.getReader();
   let got = 0;
-  const bufs = await Promise.all(PARTS.map(async p => {
-    const r = await real(p);
-    if (!r.ok) throw new Error('Файл ' + p + ': ' + r.status);
-    const rd = r.body.getReader(), out = [];
-    for (;;) {
+  return new Response(new ReadableStream({
+    async pull(c) {
       const { done, value } = await rd.read();
-      if (done) break;
-      out.push(value); got += value.length;
-      bar.style.width = Math.min(96, got / TOTAL * 96) + '%';
+      if (done) return c.close();
+      got += value.length;
+      bar.style.width = Math.min(96, got / WASM * 96) + '%';
+      c.enqueue(value);
     }
-    return new Blob(out);
-  }));
-  const s = new Blob(bufs).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(s, { headers: { 'Content-Type': 'application/wasm' } });
+  }), { headers: { 'Content-Type': 'application/wasm' } });
 };
+const get = async f => { const r = await real(f); if (!r.ok) throw new Error(f + ': ' + r.status); return r; };
+async function boot() {
+  const eng = new Engine({ ...conf, args: [] });
+  const [texts, ...bins] = await Promise.all([get('game.json').then(r => r.json()), ...FILES.map(f => get(f).then(r => r.arrayBuffer())), eng.init('index')]);
+  const enc = new TextEncoder();
+  for (const [f, t] of Object.entries(texts)) eng.copyToFS('/' + f, enc.encode(t).buffer);
+  FILES.forEach((f, i) => eng.copyToFS('/' + f, bins[i]));
+  await eng.start({});
+}
 const fail = e => { msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };
 const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
 if (miss.length) fail('браузер не поддерживает ' + miss.join(', '));
-else new Engine(conf).startGame({}).then(() => { bar.style.width = '100%'; load.remove(); document.getElementById('canvas').focus(); }, fail);
+else boot().then(() => { bar.style.width = '100%'; load.remove(); document.getElementById('canvas').focus(); }, fail);
 }
 </script>
 </body>
