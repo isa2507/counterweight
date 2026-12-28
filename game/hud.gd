@@ -23,6 +23,7 @@ var portrait := false
 var sim: Sim
 var me := 0
 var titles: Array = []
+var colors: Array[Color] = []
 var note := ""
 var note_t := 0.0
 var big := ""
@@ -35,7 +36,7 @@ var skip: Button
 
 func _ready() -> void:
 	font = FontVariation.new()
-	font.base_font = Shapes.typeface("res://assets/Rubik.ttf")
+	font.base_font = Assets.typeface("res://assets/Rubik.ttf")
 	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 750}
 	pad = Control.new()
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -154,7 +155,8 @@ func _build_over() -> void:
 	skip.visible = false
 	add_child(skip)
 
-func begin(s: Sim, player: int, names: Array) -> void:
+func begin(s: Sim, player: int, names: Array, cols: Array[Color]) -> void:
+	colors = cols
 	sim = s
 	me = player
 	titles = names
@@ -183,7 +185,7 @@ func finish(head: String, sub: String) -> void:
 		var l := _label("%d. %s" % [p.place, titles[p.id]], 27, INK, false)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var dot := ColorRect.new()
-		dot.color = View.TEAM[p.id]
+		dot.color = colors[p.id]
 		dot.custom_minimum_size = Vector2(14, 34)
 		h.add_theme_constant_override("separation", 14)
 		h.add_child(dot)
@@ -268,7 +270,7 @@ func _draw_pad() -> void:
 		var r := Rect2(x, top - 24, bw, 48)
 		var alive := p.state != Sim.OUT
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = View.TEAM[i] if alive else Color("8d86a8")
+		sb.bg_color = colors[i] if alive else Color("8d86a8")
 		sb.set_corner_radius_all(24)
 		sb.border_color = Color.WHITE if i == me else INK
 		sb.set_border_width_all(4)
