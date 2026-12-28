@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Импульс: прототип</title>
+<meta name="claude:search" content="Играбельный прототип мобильной арены «Импульс»: четыре героя на парящем острове ставят электрические катушки, волна тока выбрасывает соперников в пропасть. Матч против трёх ботов, стик слева и кнопка справа, яркая мультяшная 3D-графика. Жанр: арена на выживание, похоже на Bomberman с отталкиванием.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#ffb58c;touch-action:none;-webkit-user-select:none;user-select:none}
+#canvas{display:block;outline:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:#ffb58c;color:#241f47;font:800 44px/1.1 Rubik,"Arial Black",system-ui,sans-serif;text-align:center;padding:24px}
+#load p{margin:0;font-size:17px;font-weight:600;max-width:30ch;line-height:1.4}
+#bar{width:min(300px,70vw);height:22px;border:4px solid #241f47;border-radius:14px;background:#fff6e6;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#ffd23f}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="load">Импульс<div id="bar"><i></i></div><p id="msg">Загружаем арену</p></div>
+<script src="$GODOT_URL"></script>
+<script>
+{
+const conf = $GODOT_CONFIG;
+const load = document.getElementById('load'), bar = document.querySelector('#bar i'), msg = document.getElementById('msg');
+// Движок лежит сжатыми частями: так он быстрее грузится на телефоне.
+const PARTS = /*PARTS*/[]/**/, TOTAL = /*TOTAL*/1/**/;
+const real = window.fetch.bind(window);
+window.fetch = async (u, o) => {
+  if (!PARTS.length || !String(u.url || u).includes('.wasm')) return real(u, o);
+  let got = 0;
+  const bufs = await Promise.all(PARTS.map(async p => {
+    const r = await real(p);
+    if (!r.ok) throw new Error('Файл ' + p + ': ' + r.status);
+    const rd = r.body.getReader(), out = [];
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      out.push(value); got += value.length;
+      bar.style.width = Math.min(96, got / TOTAL * 96) + '%';
+    }
+    return new Blob(out);
+  }));
+  const s = new Blob(bufs).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(s, { headers: { 'Content-Type': 'application/wasm' } });
+};
+const fail = e => { msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };
+const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+if (miss.length) fail('браузер не поддерживает ' + miss.join(', '));
+else new Engine(conf).startGame({}).then(() => { bar.style.width = '100%'; load.remove(); document.getElementById('canvas').focus(); }, fail);
+}
+</script>
+</body>
+</html>
