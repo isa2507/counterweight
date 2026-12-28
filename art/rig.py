@@ -31,7 +31,7 @@ MODE = {id(f_hand): 'hand', id(f_glcuff): 'cuff', id(f_cuff): 'cuff', id(f_scuff
 def weights(name, part):
     v = part.v; one = np.ones(len(v)); m = MODE.get(id(part.f))
     if name in ('head',) or name.startswith(('hair', 'hat')):
-        k = {'hat_storm': smooth(1.17, 1.34, v[:, 2]), 'hat_beanie': smooth(1.15, 1.25, v[:, 2]), 'hair_tousle': smooth(1.13, 1.28, v[:, 2]) * 0.8}.get(name, one * 0)
+        k = {'hat_storm': smooth(1.17, 1.34, v[:, 2]), 'hat_aviator': smooth(1.18, 1.34, v[:, 2]), 'hat_beanie': smooth(1.15, 1.25, v[:, 2]), 'hair_tousle': smooth(1.13, 1.28, v[:, 2]) * 0.8}.get(name, one * 0)
         return {'head': 1 - k, 'tip': k}
     if name == 'acc_pack': return {'spine': one}
     if name == 'acc_scarf':
@@ -73,7 +73,7 @@ def idle(t):
     P = {}; b = S(t)
     P['hips'] = dict(t=(0.006 * S(t), 0, -0.006 + 0.007 * b), r=(0, 1.5 * S(t), 0)); P['spine'] = dict(r=(2 + 1.5 * b, -1.5 * S(t), 0), s=(1 + 0.014 * b, 1 + 0.018 * b, 1 + 0.008 * b))
     P['head'] = dict(r=(-3 + 2.2 * S(t - 0.12), 2.5 * S(t + 0.2), 5 * S(t + 0.1))); P['tip'] = dict(r=(5 * S(t - 0.2), 6 * S(t + 0.05), 0)); P['scarf'] = dict(r=(6 * S(t - 0.2), 0, 0))
-    for s in (1, -1): limbs(P, s, 3 + 3 * S(t - 0.15), 6 + 3 * b, 20 + 4 * S(t - 0.2)); leg(P, s, 0, 2)
+    for s in (1, -1): limbs(P, s, 3 + 3 * S(t - 0.15), -10 + 3 * b, 20 + 4 * S(t - 0.2)); leg(P, s, 0, 2)
     return P
 def run(t):
     P = {}; a = S(t); u = abs(C(t))
@@ -130,17 +130,20 @@ def wave(t):
     limbs(P, -1, 8 + 26 * k, 6 + 84 * k, 20 - 10 * k, lift=(58 + 30 * S(3 * t)) * k); return P
 CLIPS = {'idle': (idle, 2.4), 'run': (run, 0.44), 'place': (place, 0.36), 'fly': (fly, 0.4), 'land': (land, 0.34), 'slam': (slam, 0.5), 'stun': (stun, 1.2), 'fall': (fall, 0.6), 'win': (win, 1.5), 'lose': (lose, 2.6), 'wave': (wave, 1.7)}
 bpy.context.scene.render.fps = FPS
+HEAD = 1.44   # крупная голова: выражение читается с игровой камеры
+LOOKUP = {'idle': 2, 'run': 4, 'win': 2}   # голова приподнята к камере
 for b in rig.pose.bones: b.rotation_mode = 'QUATERNION'
 rig.animation_data_create()
 for cn, (fn, T) in CLIPS.items():
     act = bpy.data.actions.new(cn); rig.animation_data.action = act; N = max(2, round(T * FPS)); prev = {}
     for i in range(N + 1):
         pose = fn(i / N)
+        if cn in LOOKUP: h = pose.setdefault('head', {}); r = h.get('r', (0, 0, 0)); h['r'] = (r[0] - LOOKUP[cn], r[1], r[2])
         for b in rig.pose.bones:
             d = pose.get(b.name, {}); Mr = b.bone.matrix_local.to_3x3(); Mi = Mr.inverted()
             q = (Mi @ Euler([math.radians(a) for a in d.get('r', (0, 0, 0))], 'XYZ').to_matrix() @ Mr).to_quaternion()
             if b.name in prev and prev[b.name].dot(q) < 0: q.negate()
-            prev[b.name] = q.copy(); b.rotation_quaternion = q; b.location = Mi @ Vector(d.get('t', (0, 0, 0))); sx, sy, sz = d.get('s', (1, 1, 1)); b.scale = (sx, sz, sy)
+            prev[b.name] = q.copy(); b.rotation_quaternion = q; b.location = Mi @ Vector(d.get('t', (0, 0, 0))); sx, sy, sz = d.get('s', (1, 1, 1)); sx, sy, sz = [q * (HEAD if b.name == 'head' else 1) for q in (sx, sy, sz)]; b.scale = (sx, sz, sy)
             b.keyframe_insert('rotation_quaternion', frame=i)
             if b.name in ('hips', 'leg_l', 'leg_r'): b.keyframe_insert('location', frame=i)
             if b.name in ('hips', 'spine', 'head'): b.keyframe_insert('scale', frame=i)

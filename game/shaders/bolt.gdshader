@@ -14,7 +14,7 @@ float n1(float x) {
 void vertex() {
 	cu = INSTANCE_CUSTOM;
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	along = cu.x < 0.5 ? w.x : w.z;
+	along = cu.x < 0.5 ? w.x : w.z / 1.269;
 }
 
 void fragment() {

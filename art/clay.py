@@ -227,7 +227,7 @@ def build(name, parts, colors=False):
     uv = me.uv_layers.new(name='pal'); uv.data.foreach_set('uv', np.stack([pal, np.full(len(v), 0.5)], 1)[li].ravel())
     if any(p.uv2.any() for p in parts):
         u2 = np.concatenate([p.uv2 for p in parts]); uv = me.uv_layers.new(name='face'); uv.data.foreach_set('uv', u2[li].ravel())
-    if colors: c = np.concatenate([np.c_[p.col, np.ones(len(p.v))] for p in parts])
+    if colors: c = np.concatenate([np.c_[np.clip(p.col, 0, 1) ** (1 / 2.2), np.ones(len(p.v))] for p in parts])   # движок ждёт sRGB
     else: c = np.stack([np.concatenate([getattr(p, a) for p in parts]) for a in ('ao', 'curv', 'mask')] + [np.ones(len(v))], 1)
     ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', c.astype(np.float32).ravel())
     me.color_attributes.active_color = ca

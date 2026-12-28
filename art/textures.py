@@ -1,4 +1,4 @@
-"""Рисованные текстуры: трава и камень (бесшовные, серединный тон = без изменений) и атлас эффектов."""
+"""Рисованные текстуры: дерево, плиты пола (серединный тон = без изменений) и атлас эффектов."""
 import skia, numpy as np, math, os
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'tex')
 rgb = lambda r, g, b, a=255: skia.Color(int(r), int(g), int(b), int(a))
@@ -10,28 +10,34 @@ def paint(c, a=255, blur=0, w=0):
 def tiled(n, f):
     s = skia.Surface(n, n); c = s.getCanvas(); c.clear(rgb(128, 128, 128)); f(lambda path, p, x, y, r: [(c.save(), c.translate(dx * n, dy * n), c.drawPath(path, p), c.restore()) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if -r < x + dx * n < n + r and -r < y + dy * n < n + r]); return s
 def save(s, name): s.makeImageSnapshot().save(f'{OUT}/{name}.png', skia.kPNG); print(name, os.path.getsize(f'{OUT}/{name}.png') // 1024, 'КБ')
-def blade(x, y, a, l, w):
-    p = skia.Path(); dx, dy = math.cos(a), math.sin(a); nx, ny = -dy, dx; b = l * 0.18
-    p.moveTo(x - nx * w, y - ny * w); p.quadTo(x + dx * l * .5 - nx * w + nx * b, y + dy * l * .5 - ny * w + ny * b, x + dx * l, y + dy * l); p.quadTo(x + dx * l * .5 + nx * w + nx * b, y + dy * l * .5 + ny * w + ny * b, x + nx * w, y + ny * w); p.close(); return p
-def grass(d):
-    r = np.random.RandomState(4)
-    for i in range(26):   # крупные пятна света и тени
-        x, y, q = r.uniform(0, 512), r.uniform(0, 512), r.uniform(40, 90); p = skia.Path(); p.addOval(skia.Rect.MakeXYWH(x - q, y - q * .7, 2 * q, 1.4 * q)); up = i % 2
-        d(p, paint(rgb(150, 146, 108, 70) if up else rgb(96, 116, 140, 62), blur=22), x, y, 160)
-    for i in range(620):  # мазки-травинки пучками
-        cx, cy = r.uniform(0, 512, 2); up = r.rand() < .55; c = rgb(166, 158, 118, r.uniform(70, 150)) if up else rgb(92, 112, 124, r.uniform(60, 130))
-        for k in (-1, 0, 1): d(blade(cx + k * 5, cy, -math.pi / 2 + k * .42 + r.uniform(-.15, .15), r.uniform(12, 24), 2.6), paint(c), cx, cy, 60)
-def rock(d):
-    r = np.random.RandomState(9)
-    for i in range(150):  # широкие мазки по слоям
-        x, y = r.uniform(0, 512, 2); l, h = r.uniform(40, 130), r.uniform(6, 20); p = skia.Path(); p.addRoundRect(skia.Rect.MakeXYWH(x - l / 2, y - h / 2, l, h), h / 2, h / 2); up = r.rand() < .5
-        d(p, paint(rgb(160, 150, 138, 70) if up else rgb(100, 100, 122, 66), blur=2.5), x, y, 200)
-    for i in range(26):   # трещины со светлой кромкой
-        x, y = r.uniform(0, 512, 2); pts = [(x, y)]
-        for k in range(4): x, y = x + r.uniform(-26, 26), y + r.uniform(10, 26); pts.append((x, y))
-        for off, c, w in ((2.4, rgb(176, 166, 150, 130), 3), (0, rgb(74, 70, 96, 150), 3.2)):
-            p = skia.Path(); p.moveTo(pts[0][0] + off, pts[0][1]); [p.lineTo(q[0] + off, q[1]) for q in pts[1:]]; d(p, paint(c, w=w), pts[0][0], pts[0][1], 160)
-save(tiled(512, grass), 'grass'); save(tiled(512, rock), 'rock')
+def wood(d):
+    r = np.random.RandomState(3)
+    for i in range(230):  # длинные волокна
+        x, y = r.uniform(0, 512, 2); l = r.uniform(80, 260); p = skia.Path(); w = r.uniform(-7, 7); p.moveTo(x, y); p.cubicTo(x + l * .3, y + w, x + l * .6, y - w, x + l, y); up = r.rand() < .5
+        d(p, paint(rgb(162, 152, 130, 95) if up else rgb(92, 88, 104, 85), w=r.uniform(1.5, 6)), x, y, 300)
+    for i in range(7):    # сучки
+        x, y = r.uniform(0, 512, 2)
+        for q, a in ((20, 60), (13, 80), (6, 130)): p = skia.Path(); p.addOval(skia.Rect.MakeXYWH(x - q * 1.5, y - q * .7, q * 3, q * 1.4)); d(p, paint(rgb(84, 76, 96, a), w=4), x, y, 60)
+save(tiled(512, wood), 'wood')
+
+# ---------- пол: четыре плиты 2x2, серединный тон = без изменений ----------
+def floor():
+    n = 256; s = skia.Surface(2 * n, 2 * n); c = s.getCanvas(); c.clear(rgb(128, 128, 128)); r = np.random.RandomState(21)
+    line = lambda pts, col, w: (lambda p: (p.moveTo(*pts[0]), [p.lineTo(*q) for q in pts[1:]], c.drawPath(p, paint(col, w=w))))(skia.Path())
+    for i in range(4):
+        c.save(); c.translate(i % 2 * n, i // 2 * n); c.clipRect(skia.Rect.MakeWH(n, n))
+        for k in range(9):    # тихие пятна
+            x, y, q = r.uniform(20, 236), r.uniform(20, 236), r.uniform(18, 46); up = k % 2; c.drawRoundRect(skia.Rect.MakeXYWH(x - q, y - q * .4, 2 * q, .8 * q), q * .4, q * .4, paint(rgb(140, 140, 142, 120) if up else rgb(117, 116, 124, 120), blur=3))
+        for k in range(7): x, y = r.uniform(24, 232, 2); c.drawCircle(x, y, r.uniform(2, 4.5), paint(rgb(104, 102, 114, 170)))
+        if i in (1, 2):       # трещина от края
+            a = [(0, 70), (40, 88), (62, 74), (96, 104), (120, 98)] if i == 1 else [(256, 190), (214, 178), (196, 200), (160, 186)]
+            line([(x, y + 4) for x, y in a], rgb(152, 152, 160), 4); line(a, rgb(78, 74, 94), 5); line([a[2], (a[2][0] + (14 if i == 1 else -10), a[2][1] - 26)], rgb(78, 74, 94), 4)
+        if i == 3:            # знак тока
+            for dy, col in ((4, rgb(150, 150, 158)), (0, rgb(98, 95, 114))):
+                c.drawCircle(128, 128 + dy, 74, paint(col, w=11)); p = skia.Path(); [p.moveTo(128 + x * 230, 128 + dy - y * 230) if k == 0 else p.lineTo(128 + x * 230, 128 + dy - y * 230) for k, (x, y) in enumerate([(0.05, 0.19), (-0.115, -0.035), (-0.015, -0.035), (-0.05, -0.19), (0.115, 0.045), (0.012, 0.045)])]; p.close(); c.drawPath(p, paint(col))
+        c.restore()
+    return s
+save(floor(), 'floor')
 
 # ---------- атлас эффектов 4x2 по 256 ----------
 s = skia.Surface(1024, 512); c = s.getCanvas(); c.clear(skia.ColorTRANSPARENT)

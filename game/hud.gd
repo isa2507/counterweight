@@ -29,6 +29,8 @@ var note_t := 0.0
 var big := ""
 var big_t := 0.0
 var active := false
+var dead_top := 0.0             # сверху кнопки: касания там не управляют героем
+var lite := false                # только управление, без плашек и таймера
 var title_l: Label
 var sub_l: Label
 var rows: VBoxContainer
@@ -221,6 +223,8 @@ func _input(e: InputEvent) -> void:
 	if not active:
 		return
 	if e is InputEventScreenTouch:
+		if e.pressed and e.position.y < dead_top:
+			return
 		if e.pressed:
 			if e.position.x < pad.size.x * 0.5 and stick_id < 0:
 				stick_id = e.index
@@ -264,7 +268,7 @@ func _draw_pad() -> void:
 	var top := 58.0 if portrait else 40.0
 	# плашки игроков: по две с каждой стороны, в центре таймер
 	var bw := 118.0
-	for i in 4:
+	for i in (0 if lite else 4):
 		var p := sim.players[i]
 		var x := 20.0 + i * (bw + 10) if i < 2 else s.x - 20 - (4 - i) * (bw + 10) + 10
 		var r := Rect2(x, top - 24, bw, 48)
@@ -279,7 +283,9 @@ func _draw_pad() -> void:
 		_text(Vector2(x + bw - 22, top), str(p.kills), 22, INK if alive else Color("5d5778"))
 	var left := maxi(0, ceili((Sim.CRUMBLE_START - sim.tick) / 30.0))
 	var ty := top + (64.0 if portrait else 0.0)
-	if left > 0:
+	if lite:
+		pass
+	elif left > 0:
 		_text(Vector2(s.x / 2, ty), "Обвал через %d:%02d" % [left / 60, left % 60], 25, Color.WHITE, 10)
 	else:
 		_text(Vector2(s.x / 2, ty), "Арена рушится", 25, YELLOW, 10)

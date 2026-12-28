@@ -14,7 +14,7 @@ void fragment() {
 	float glow = 0.0;
 	vec3 c = COLOR.rgb;
 	if (cu.x < 0.5) {
-		float t = fract((p.x + cu.z) * 1.5 - TIME * 1.7 - abs(p.y) * 1.5 + 8.0);
+		float t = fract((p.x + cu.z) * 1.5 - TIME * 1.7 + abs(p.y) * 1.5 + 8.0);
 		float ch = smoothstep(0.0, 0.06, t) * smoothstep(0.46, 0.38, t) * smoothstep(0.34, 0.30, abs(p.y));
 		float side = line(abs(p.y) - 0.42, 0.028);
 		float inside = step(abs(p.y), 0.42);
@@ -33,6 +33,8 @@ void fragment() {
 		float ring = line(r - 0.40, mix(0.022, 0.034, cu.y));
 		float dash = mix(1.0, smoothstep(-0.75, -0.55, cos(ang * 6.0)), cu.y);
 		a = max(ring * dash, smoothstep(0.42, 0.30, r) * 0.20 + smoothstep(0.30, 0.42, r) * step(r, 0.42) * 0.12);
+	} else if (cu.x > 3.5) {
+		a = smoothstep(0.46, 0.36, r) * 0.55;
 	} else {
 		float b = smoothstep(0.5, 0.36, max(abs(p.x), abs(p.y)));
 		a = b * 0.75;

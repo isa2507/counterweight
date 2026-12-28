@@ -6,7 +6,7 @@ func _go() -> void:
 	var a := OS.get_cmdline_user_args()
 	var world := Node3D.new()
 	root.add_child(world)
-	Studio.light(world, Color("8fd3ea"))
+	Studio.light(world, Color("8fd3ea"), false)
 	var cam := Camera3D.new()
 	cam.fov = 24
 	world.add_child(cam)
@@ -18,10 +18,11 @@ func _go() -> void:
 	for i in n:
 		var h := Hero.new()
 		world.add_child(h)
+		h.stand.rotation_degrees.x = 0.0          # здесь камера смотрит прямо, а не сверху
 		h.dress(Wardrobe.TEAM[0 if kind == "поворот" else i % 4])
 		h.position = Vector3((i % cols - 1.5) * 1.35, 0, 0) + Vector3(0, -1.75 * (i / cols), 0)
-		h.rotation.y = [0.0, 0.7, PI / 2, PI][i] if kind == "поворот" else 0.35 - 0.2 * (i % cols)
-		h.yaw = h.rotation.y
+		h.spin.rotation.y = [0.0, 0.7, PI / 2, PI][i] if kind == "поворот" else 0.35 - 0.2 * (i % cols)
+		h.yaw = h.spin.rotation.y
 		hs.append(h)
 	cam.position = Vector3(0, 1.9, 7.6) if n == 4 else Vector3(0, 0.6, 11.5)
 	cam.look_at(Vector3(0, 0.78, 0) if n == 4 else Vector3(0, -0.15, 0))

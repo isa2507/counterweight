@@ -107,7 +107,7 @@ func crumble(pos: Vector3) -> void:
 # ---------- молнии ----------
 func zap(pos: Vector3, vertical: bool, col: Color, seed_: float) -> void:
 	bolt_t[bolt_i] = 1.0
-	bolt_d[bolt_i] = [Transform3D(Basis(Vector3.UP, -PI / 2.0 if vertical else 0.0), pos + Vector3(0, 0.42, 0)), vertical, seed_, col]
+	bolt_d[bolt_i] = [Transform3D(Basis(Vector3.UP, -PI / 2.0 if vertical else 0.0).scaled(Vector3(1, 1, Arena.DEEP)), pos + Vector3(0, 0.42, 0)), vertical, seed_, col]
 	bolt_i = (bolt_i + 1) % BOLTS
 	add(SPARK, pos + Vector3(randf_range(-0.3, 0.3), 0.4, randf_range(-0.3, 0.3)), _around(1.0, 1.6), 0.3, 0.30, 0.05, Color("fff3b0"), 4.0, 0.8)
 
@@ -118,7 +118,7 @@ func begin_marks() -> void:
 func mark(kind: int, pos: Vector3, yaw: float, size: float, col: Color, danger := 0.0, order := 0.0, power := 1.0) -> void:
 	if n_marks >= MARKS:
 		return
-	ground.set_instance_transform(n_marks, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), pos + Vector3(0, n_marks * 0.0001, 0)))
+	ground.set_instance_transform(n_marks, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(size, size, size * Arena.DEEP)), pos + Vector3(0, n_marks * 0.0001, 0)))
 	ground.set_instance_color(n_marks, col.srgb_to_linear())
 	ground.set_instance_custom_data(n_marks, Color(kind, danger, order, power))
 	n_marks += 1

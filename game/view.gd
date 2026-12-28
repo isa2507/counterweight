@@ -2,9 +2,10 @@ class_name View
 extends Node3D
 ## Рисует состояние Sim. Ничего не решает.
 
-const SAFE := Color("e9fff4")
+const SAFE := Color("a4fff0")
 const DEADLY := Color("ff2f4e")
 var cam := Camera3D.new()
+var sun: DirectionalLight3D
 var arena := Arena.new()
 var fx := Effects.new()
 var heroes: Array[Hero] = []
@@ -17,25 +18,26 @@ var prev: Array[Vector2] = []
 var cur: Array[Vector2] = []
 var step_t: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var me := -1
+var marker := true
 var shake := 0.0
 var time := 0.0
 var sim: Sim
 var cam_base := Vector3.ZERO
+var cam_dist := 40.0
+var cam_size := 12.0
 var match_root: Node3D
 
 static func world(c: Vector2, y := 0.0) -> Vector3:
 	return Arena.world(c, y)
 
 func _ready() -> void:
-	Studio.light(self, Color("5ec3f0"))
-	cam.fov = 26
-	cam.near = 4.0
-	cam.far = 120.0
+	sun = Studio.light(self, Color("5ec3f0"), false)   # тени рисованные: дешевле и читаются чище
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL   # без перспективы: поле как нарисованное
 	add_child(cam)
 	add_child(arena)
 	add_child(fx)
 
-func start(s: Sim, player: int) -> void:
+func start(s: Sim, player: int, skins := {}) -> void:
 	sim = s
 	me = player
 	if match_root:
@@ -49,7 +51,7 @@ func start(s: Sim, player: int) -> void:
 	cur.clear()
 	team.clear()
 	coil_mats.clear()
-	arena.build(s)
+	arena.build(s, skins)
 	fx.clear()
 	for i in 4:
 		team.append(Wardrobe.COLORS[looks[i].color][0])
@@ -63,7 +65,7 @@ func start(s: Sim, player: int) -> void:
 		prev.append(v)
 		cur.append(v)
 		h.yaw = _yaw(p.face)
-		h.rotation.y = h.yaw
+		h.spin.rotation.y = h.yaw
 
 func _yaw(face: int) -> float:
 	var d := Sim.DIRS[face]
@@ -114,6 +116,9 @@ func sync() -> void:
 func _coil_mat(color: int) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://game/shaders/hero.gdshader")
+	m.next_pass = Studio.ink(true)
+	m.set_shader_parameter("flat_z", 0.05)
+	m.set_shader_parameter("lift", 0.42)
 	Hero.paint(m, {"color": color, "skin": 0, "hair_c": 0}, 0.5)
 	return m
 
@@ -128,8 +133,13 @@ func _coil(id: int, c: Vector2i, owner: int) -> void:
 	o.add_child(body)
 	var orb := MeshInstance3D.new()
 	orb.mesh = Assets.mesh("arena", "orb")
-	orb.material_override = coil_mats[owner]
-	orb.position.y = 0.625
+	# шар рисуется на той же глубине, что и катушка: лапы обнимают его спереди
+	var om: ShaderMaterial = coil_mats[owner].duplicate()
+	om.next_pass = om.next_pass.duplicate()
+	for m: ShaderMaterial in [om, om.next_pass]:
+		m.set_shader_parameter("lift", -0.104)
+	orb.material_override = om
+	orb.position.y = 0.70
 	orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	o.add_child(orb)
 	coils[id] = {"n": o, "orb": orb, "t": 0.0, "col": team[owner]}
@@ -175,7 +185,8 @@ func _hero(i: int, a: float, dt: float) -> void:
 			y = 0.16 * p.dur / Sim.FLY_STEP * 4.0 * k * (1.0 - k) * (0.6 if p.slam else 1.0)
 		h.position = world(prev[i].lerp(cur[i], a), y)
 		var own := 1.0 if i == me else 0.0
-		fx.mark(2, world(prev[i].lerp(cur[i], a), 0.03), 0.0, 0.98 if own else 0.86, team[i].lerp(Color.WHITE, 0.15), own, 0.0, 0.95 if own else 0.7)
+		fx.mark(4, world(prev[i].lerp(cur[i], a), 0.02), 0.0, 0.80, Color(0.05, 0.10, 0.10))
+		fx.mark(2, world(prev[i].lerp(cur[i], a), 0.03), 0.0, 1.06 if own else 0.94, team[i].lerp(Color.WHITE, 0.15), own, 0.0, 0.95 if own else 0.7)
 	h.animate(dt)
 	if h.mode == "walk" and p.moving:
 		step_t[i] -= dt
@@ -185,10 +196,10 @@ func _hero(i: int, a: float, dt: float) -> void:
 	elif h.mode == "stun":
 		for k in 3:
 			var g := time * 5.0 + k * TAU / 3.0
-			fx.sprite(Effects.STAR, h.position + Vector3(cos(g) * 0.42, 1.42 + 0.05 * sin(g * 2.0), sin(g) * 0.30), 0.24, Color.WHITE, 1.0, 0.0, g)
+			fx.sprite(Effects.STAR, h.position + Vector3(cos(g) * 0.46, 1.50 + 0.14 * sin(g), -0.75), 0.24, Color.WHITE, 1.0, 0.0, g)
 	elif h.mode == "fly" and randf() < dt * 30.0:
 		fx.add(Effects.SPARK, h.position + Vector3(randf_range(-0.3, 0.3), randf_range(0.2, 0.9), randf_range(-0.3, 0.3)), Vector3.ZERO, 0.22, 0.34, 0.05, Color("fff3a0"), 0.0, 0.8)
-	if i == me and h.mode != "out" and sim.tick < 90:
+	if i == me and h.mode != "out" and sim.tick < 90 and marker:
 		fx.sprite(Effects.LEAF, h.position + Vector3(0, 1.85 + 0.09 * sin(time * 6.0), 0), 0.36, team[i].lerp(Color.WHITE, 0.25))
 
 func _animate_coil(c: Dictionary, dt: float) -> void:
@@ -197,10 +208,10 @@ func _animate_coil(c: Dictionary, dt: float) -> void:
 	var pulse := absf(sin(c.t * (5.0 + 16.0 * k * k)))
 	var pop := minf(1.0, c.t * 7.0)
 	pop = pop * (1.0 + 0.45 * sin(pop * PI))               # пружинит при установке
-	c.n.scale = Vector3(1.0 + pulse * 0.06 * k, pop * (1.0 + pulse * 0.10 * k), 1.0 + pulse * 0.06 * k) * 1.12
-	c.orb.scale = Vector3.ONE * (0.85 + 0.55 * k + pulse * 0.2)
-	c.orb.position.y = 0.625 + 0.06 * k
-	fx.sprite(Effects.GLOW, c.n.position + Vector3(0, 0.72, 0), 0.7 + 1.0 * k + 0.5 * pulse, Color("ffe066").lerp(Color.WHITE, k * pulse), 0.55 + 0.35 * pulse, 1.0)
+	c.n.scale = Vector3(1.0 + pulse * 0.06 * k, pop * (1.0 + pulse * 0.10 * k), 1.0 + pulse * 0.06 * k)
+	c.orb.scale = Vector3.ONE * (0.92 + 0.22 * k + pulse * 0.10)
+	c.orb.position.y = 0.70 + 0.04 * k
+	fx.sprite(Effects.GLOW, c.n.position + Vector3(0, 0.72, 0), 1.0 + 0.9 * k + 0.5 * pulse, Color("ffe066").lerp(Color.WHITE, k * pulse), 0.55 + 0.35 * pulse, 1.0)
 	if randf() < dt * (3.0 + 16.0 * k):
 		fx.add(Effects.SPARK, c.n.position + Vector3(randf_range(-0.2, 0.2), randf_range(0.5, 0.95), randf_range(-0.2, 0.2)), Vector3(randf_range(-1, 1), 1.0, randf_range(-1, 1)), 0.22, 0.26, 0.04, Color("fff3a0"), 0.0, 0.8)
 
@@ -223,28 +234,22 @@ func _lanes() -> void:
 		if sim.at(c) == Sim.FLOOR:
 			fx.mark(3, world(c, 0.06), 0.0, 1.0, flash[c][1], 0.0, 0.0, minf(1.0, flash[c][0] * 5.0))
 
-## Вписать арену в прямоугольник экрана (доли 0..1).
-func fit(area: Rect2, view: Vector2) -> void:
-	var pitch := deg_to_rad(-60.0 if view.y > view.x else -52.0)
-	cam.basis = Basis(Vector3.RIGHT, pitch)
-	var dist := 30.0
-	var target := Vector3.ZERO
-	for step in 14:
-		cam.position = target + cam.basis.z * dist
-		var r := Rect2()
-		var first := true
-		for x in [-6.5, 6.5]:
-			for z in [-5.6, 5.6]:
-				for y in [-0.2, 1.0]:
-					var s := cam.unproject_position(Vector3(x, y, z)) / view
-					if first:
-						r = Rect2(s, Vector2.ZERO)
-						first = false
-					else:
-						r = r.expand(s)
-		dist *= lerpf(1.0, maxf(r.size.x / area.size.x, r.size.y / area.size.y), 0.8)
-		var off := r.get_center() - area.get_center()
-		var h := 2.0 * dist * tan(deg_to_rad(cam.fov) / 2.0)
-		target += cam.basis.x * off.x * h * view.x / view.y - cam.basis.y * off.y * h
-	cam_base = target + cam.basis.z * dist
+## Дальности камеры и теней под расстояние до сцены: так тени остаются чёткими.
+func depth(d: float) -> void:
+	cam.near = 5.0
+	cam.far = d + 45.0
+	sun.directional_shadow_max_distance = d + 12.0
+	arena.sky_mat.set_shader_parameter("depth", cam.far * 0.98)
+
+## Вписать арену в прямоугольник экрана (доли 0..1). half - половина поля в клетках.
+func fit(area: Rect2, view: Vector2, half := Vector2(6.5, 5.5)) -> void:
+	cam.basis = Basis(Vector3.RIGHT, deg_to_rad(-Arena.PITCH))
+	var w := half.x * 2.0
+	var h := half.y * 2.0 + 0.78                          # запас: сверху рост предметов, снизу толщина плиты
+	# cam.size - высота кадра в клетках
+	cam_size = maxf(h / area.size.y, w / area.size.x * view.y / view.x)
+	var off := area.get_center() - Vector2(0.5, 0.5)
+	cam_base = cam.basis.z * cam_dist - cam.basis.x * off.x * cam_size * view.x / view.y + cam.basis.y * (off.y * cam_size + 0.17)
 	cam.position = cam_base
+	cam.size = cam_size
+	depth(cam_dist)

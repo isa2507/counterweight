@@ -2,24 +2,25 @@ class_name Arena
 extends Node3D
 ## Остров: клетки, препятствия, трава, декорации. Обновляются только клетки, с которыми что-то происходит.
 
-const LIGHT := Color(1.10, 1.10, 1.02)
-const DARK := Color(0.86, 0.92, 0.95)
+const PITCH := 52.0             # наклон камеры
+const DEEP := 1.2690            # 1/sin(PITCH): глубина клетки растянута, поэтому на экране она квадратная
+const LIGHT := Color(1.0, 1.0, 1.0)
+const DARK := Color(0.84, 0.84, 0.88)
 var sim: Sim
 var cells := {}                # клетка -> список [MultiMesh, номер, поворот, смещение]
 var warned := {}
 var drop := {}                 # клетка -> секунд с начала падения
 var time := 0.0
-var blades: Node3D
-var clouds: Array[Node3D] = []
 var board: Node3D
+var sky_mat: ShaderMaterial
 static var _mats := {}
 
 static func world(c: Vector2, y := 0.0) -> Vector3:
-	return Vector3(c.x - Sim.W / 2, y, c.y - Sim.H / 2)
+	return Vector3(c.x - Sim.W / 2, y, (c.y - Sim.H / 2) * DEEP)
 
 ## tex: какая рисованная текстура ложится поверх росписи.
-static func material(tex := "", amount := 0.0, sway := 0.0) -> ShaderMaterial:
-	var key := [tex, amount, sway]
+static func material(tex := "", amount := 0.0, sway := 0.0, ink := -1.0) -> ShaderMaterial:
+	var key := [tex, amount, sway, ink]
 	if not _mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://game/shaders/world.gdshader")
@@ -27,13 +28,15 @@ static func material(tex := "", amount := 0.0, sway := 0.0) -> ShaderMaterial:
 			m.set_shader_parameter("detail", Assets.texture(tex))
 		m.set_shader_parameter("detail_amount", amount)
 		m.set_shader_parameter("sway", sway)
+		if ink >= 0.0:
+			m.next_pass = Studio.ink(false, ink)
 		_mats[key] = m
 	return _mats[key]
 
 func _ready() -> void:
 	_scenery()
 
-## Острова вокруг арены, облака и небо. Стоят всегда, к матчу не относятся.
+## Рисованный фон. Стоит всегда, к матчу не относится.
 func _scenery() -> void:
 	var sky := MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -43,36 +46,13 @@ func _scenery() -> void:
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://game/shaders/sky.gdshader")
+	sm.set_shader_parameter("art", Assets.texture("sky"))
 	sky.material_override = sm
 	add_child(sky)
-	var mill := _prop("isle_mill", Vector3(-10.4, -2.6, -4.2), 0.35, 1.5)
-	blades = _prop("blades", Vector3(0.35, 1.05, 0.37), 0.0, 1.0, mill)
-	_prop("isle_rod", Vector3(10.6, -2.4, -3.4), -0.5, 1.45)
-	_prop("isle_wood", Vector3(10.2, -3.6, 5.6), 0.5, 1.35)
-	_prop("isle_wood", Vector3(-10.2, -4.2, 6.2), 2.6, 1.25)
-	_prop("isle_rod", Vector3(-3.6, -5.4, -10.6), 0.9, 1.3)
-	_prop("isle_wood", Vector3(4.2, -5.0, -10.2), 1.2, 1.4)
-	_prop("isle_mill", Vector3(3.4, -7.0, 11.5), -0.4, 1.2)
-	_prop("isle_wood", Vector3(-4.0, -6.0, 11.0), 0.2, 1.4)
-	var r := RandomNumberGenerator.new()
-	r.seed = 5
-	for i in 16:
-		var c := _prop("cloud_%d" % (i % 2), Vector3(r.randf_range(-19, 19), r.randf_range(-10.0, -6.5), r.randf_range(-16, 15)), r.randf_range(-0.3, 0.3), r.randf_range(1.5, 2.8))
-		c.set_meta("x", c.position.x)
-		clouds.append(c)
+	sky_mat = sm
 
-func _prop(n: String, pos: Vector3, yaw: float, size: float, parent: Node3D = self) -> Node3D:
-	var m := MeshInstance3D.new()
-	m.mesh = Assets.mesh("arena", n)
-	m.material_override = material() if n.begins_with("cloud") else material("rock", 0.45)
-	m.position = pos
-	m.rotation.y = yaw
-	m.scale = Vector3.ONE * size
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(m)
-	return m
-
-func build(s: Sim) -> void:
+## skins: клетка -> имя модели препятствия. Правила видят обычную стену.
+func build(s: Sim, skins := {}) -> void:
 	sim = s
 	if board:
 		board.queue_free()
@@ -92,33 +72,36 @@ func build(s: Sim) -> void:
 			var r := RandomNumberGenerator.new()
 			r.seed = hash(c)
 			var tint := LIGHT if (x + y) % 2 == 0 else DARK
-			_want(items, "top_%d" % r.randi_range(0, 2), c, r.randi_range(0, 3) * PI / 2, Vector3.ZERO, tint)
+			var dice := r.randf()
+			var paved := what == Sim.FLOOR and dice < 0.07
+			_want(items, "top_%d" % (3 if paved else 1 if dice < 0.20 else 2 if dice < 0.33 else 0), c, 0.0, Vector3.ZERO, tint)
 			_want(items, "rock_%d" % r.randi_range(0, 2), c, r.randi_range(0, 3) * PI / 2, Vector3.ZERO, Color.WHITE)
 			var key := Vector2i(mini(x, Sim.W - 1 - x), mini(y, Sim.H - 1 - y))
 			if what == Sim.WALL:
-				if key.x == 6 or key.x == 3:
-					_want(items, "tower", c, 0.0, Vector3.ZERO, Color.WHITE)
-				else:
-					_want(items, "boulder", c, r.randi_range(0, 3) * PI / 2, Vector3.ZERO, Color.WHITE)
+				var skin: String = skins.get(c, "tower" if key.x == 6 or key.x == 3 else "boulder")
+				var turn := 0.0
+				_want(items, skin, c, turn, Vector3.ZERO, Color.WHITE)
+				_want(items, "shade", c, 0.0, Vector3(0, 0.012, 0), Color.WHITE)
 			# зелень только по краям клетки, чтобы центр оставался чистым
-			for i in (3 if what == Sim.WALL else r.randi_range(0, 2)):
+			for i in (0 if paved or what == Sim.WALL or r.randf() < 0.55 else 1):
 				var a := r.randf_range(0, TAU)
 				var o := Vector3(cos(a), 0, sin(a)) * r.randf_range(0.40, 0.45)
-				var rare := r.randf()
-				_want(items, "tuft" if rare < 0.72 else "flower", c, r.randf_range(0, TAU), o, Color.WHITE if rare < 0.72 or rare > 0.88 else Color(1.0, 0.72, 0.80), r.randf_range(0.75, 1.15))
+				_want(items, "tuft", c, r.randf_range(0, TAU), o, Color.WHITE, r.randf_range(0.75, 1.15))
 	for n: String in items:
 		var list: Array = items[n]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.use_custom_data = true
-		mm.mesh = Assets.mesh("arena", n)
+		mm.mesh = _shade_mesh() if n == "shade" else Assets.mesh("arena", "top" if n.begins_with("top") else n)
 		mm.instance_count = list.size()
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
-		var small := n in ["tuft", "flower"]
-		node.material_override = material("grass", 0.55) if n.begins_with("top") else material("", 0.0, 0.35) if small else material("rock", 0.12 if n == "tower" else 0.6)
-		if small or n.begins_with("rock"):
+		var small := n == "tuft"
+		node.material_override = _floor(int(n[-1])) if n.begins_with("top") else material("", 0.0, 0.35) if small else material("wood", 0.35, 0.0, 0.14) if n in ["crate", "barrel"] else material("", 0.0, 0.0, 0.14)
+		if n == "shade":
+			node.material_override = _shade_mat()
+		if small or n == "shade" or n.begins_with("rock"):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		board.add_child(node)
 		for i in list.size():
@@ -127,6 +110,32 @@ func build(s: Sim) -> void:
 			cells[it[0]].append([mm, i, Basis(Vector3.UP, it[1]).scaled(Vector3.ONE * it[4]), it[2], n.begins_with("rock")])
 	for c: Vector2i in cells:
 		_put(c)
+
+## Плиты пола: рисунок у каждой свой, из одного атласа.
+static func _floor(i: int) -> ShaderMaterial:
+	var key := "floor%d" % i
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://game/shaders/world.gdshader")
+		m.set_shader_parameter("detail", Assets.texture("floor"))
+		m.set_shader_parameter("detail_amount", 0.75)
+		m.set_shader_parameter("cell", float(i))
+		m.next_pass = Studio.ink(false, 0.7, true)
+		_mats[key] = m
+	return _mats[key]
+
+## Мягкая тень-опора под препятствием: предмет стоит на земле, а не висит.
+static func _shade_mesh() -> PlaneMesh:
+	var p := PlaneMesh.new()
+	p.size = Vector2(1.46, 1.46)
+	return p
+
+static func _shade_mat() -> ShaderMaterial:
+	if not _mats.has("shade"):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://game/shaders/shade.gdshader")
+		_mats["shade"] = m
+	return _mats["shade"]
 
 func _want(items: Dictionary, n: String, c: Vector2i, yaw: float, off: Vector3, tint: Color, size := 1.0) -> void:
 	if not items.has(n):
@@ -142,8 +151,8 @@ func _put(c: Vector2i, off := Vector3.ZERO, spin := Basis(), size := 1.0, heat :
 	var o := world(c) + off
 	for it: Array in cells[c]:
 		var k := size if edge or not it[4] else 0.0
-		var b: Basis = (spin * it[2]).scaled(Vector3.ONE * maxf(k, 0.0001))
-		it[0].set_instance_transform(it[1], Transform3D(b, o + spin * it[3] * k))
+		var b: Basis = (spin * it[2]).scaled(Vector3(1, 1, DEEP) * maxf(k, 0.0001))
+		it[0].set_instance_transform(it[1], Transform3D(b, o + spin * it[3] * k * Vector3(1, 1, DEEP)))
 		it[0].set_instance_custom_data(it[1], Color(heat, c.x * 0.37, c.y * 0.61, 0))
 
 func crumble(c: Vector2i) -> void:
@@ -154,10 +163,6 @@ func crumble(c: Vector2i) -> void:
 
 func _process(dt: float) -> void:
 	time += dt
-	blades.rotation.z = time * 0.9
-	for i in clouds.size():
-		var x: float = clouds[i].get_meta("x") + time * (0.10 + 0.02 * (i % 4))
-		clouds[i].position.x = fposmod(x + 22.0, 44.0) - 22.0
 	if sim == null:
 		return
 	for c: Vector2i in sim.warn:

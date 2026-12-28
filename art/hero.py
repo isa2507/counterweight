@@ -129,18 +129,19 @@ f_buns = lambda p: np.minimum(swirl(p, 1), swirl(p, -1))
 f_ties = M(torus((0.180, 0.045, 1.098), 0.062, 0.020, rot(y=24)))
 
 # ---------- шапки ----------
-TILT = rot(x=-9)
+TILT = rot(x=-13)
 dome = ell((0, 0.018, 0.925), (0.334, 0.312, 0.262))
+brim_z = lambda r, b: 0.030 + (r - 0.31) * (0.95 * (1 - b) ** 2 - 1.05 * b ** 1.2)
 def sou_brim(q):                                       # поля: спереди короче и вверх, сзади длинные и вниз
     a = np.arctan2(q[:, 0], -q[:, 1]); r = np.hypot(q[:, 0] / 1.04, q[:, 1]); b = (1 - np.cos(a)) / 2
     out = 0.415 + 0.090 * b ** 1.5
-    z = 0.030 - (r - 0.31) * (0.10 + 0.95 * b ** 1.2) + 0.012 * np.sin(a * 5) * np.clip((r - 0.32) * 8, 0, 1)
+    z = brim_z(r, b) + 0.012 * np.sin(a * 5) * np.clip((r - 0.32) * 8, 0, 1)
     d = np.abs(q[:, 2] - z) * 0.80 - 0.0135
     return -smin(-d, -(np.maximum(r - out, 0.285 - r)), 0.012)
 brim_c = V(0, 0.018, 0.985)
 def under(p):                                          # всё, что ниже шапки и её полей
     q = (p - brim_c) @ TILT; a = np.arctan2(q[:, 0], -q[:, 1]); r = np.hypot(q[:, 0] / 1.04, q[:, 1]); b = (1 - np.cos(a)) / 2
-    return (q[:, 2] - np.where(r > 0.29, 0.030 - (r - 0.31) * (0.10 + 0.95 * b ** 1.2), 0.03) + 0.030) * 0.7
+    return (q[:, 2] - np.where(r > 0.29, brim_z(r, b), 0.03) + 0.030) * 0.7
 f_brim = lambda p: sou_brim((p - brim_c) @ TILT)
 def seams(p):
     a = np.arctan2(p[:, 1] - 0.018, p[:, 0]); return 0.0075 * np.exp(-(np.sin(a * 3) / 0.10) ** 2)
@@ -174,10 +175,10 @@ f_flap = M(union(ell((0.322, 0.045, 0.850), (0.036, 0.095, 0.110)), ell((0.312, 
 f_avitrim = lambda p: np.maximum(np.abs(grow(ell((0, 0.018, 0.900), (0.322, 0.296, 0.284)), 0.014)(p)) - 0.016, np.abs((np.interp(p[:, 1], [-0.30, -0.10, 0.0, 0.10, 0.3], [1.035, 0.975, 0.930, 0.800, 0.740]) - p[:, 2] + 0.012) * 0.8) - 0.018) - 0.006
 GR = rot(x=-24, z=0)
 def gog(x): return V(x, -0.268, 1.078), rot(x=-26 - 90 + 90, z=16 if x > 0 else -16)
-gc, gr = V(0.106, -0.276, 1.082), rot(z=17) @ rot(x=66)
+gc, gr = V(0.104, -0.232, 1.150), rot(z=17) @ rot(x=48)
 f_gogring = M(torus(gc, 0.078, 0.021, gr)); f_goglens = M(ell(gc + gr[:, 2] * 0.0, (0.070, 0.070, 0.030), gr))
-f_gogbridge = cone((-0.03, -0.300, 1.085), (0.03, -0.300, 1.085), 0.017, 0.017)
-f_gogstrap = lambda p: np.maximum(np.abs(grow(ell((0, 0.018, 0.900), (0.322, 0.296, 0.284)), 0.014)(p)) - 0.012, np.abs((p - V(0, 0, 1.055)) @ rot(x=-14)[:, 2]) - 0.026) - 0.004
+f_gogbridge = cone((-0.03, -0.256, 1.156), (0.03, -0.256, 1.156), 0.017, 0.017)
+f_gogstrap = lambda p: np.maximum(np.abs(grow(ell((0, 0.018, 0.900), (0.322, 0.296, 0.284)), 0.014)(p)) - 0.012, np.abs((p - V(0, 0, 1.085)) @ rot(x=-22)[:, 2]) - 0.026) - 0.004
 f_ear_pin = M(ball((0.352, 0.040, 0.850), 0.030))
 
 # ---------- аксессуары ----------
@@ -227,13 +228,16 @@ HB = SYM(0.44, -0.40, 0.44, 0.58, 1.32)
 hw = union(f_head, f_coat)
 item('hair_tousle', [P(f_tousle, *HB, 2000, HAIR)], union(hw, f_tousle), power=0.9)
 item('hair_tousle_cap', [P(both(f_tousle, under, 0.01), *HB, 1100, HAIR)], union(hw, f_tousle), power=0.9)
+avi_cut = lambda p: (p[:, 2] - np.interp(p[:, 1], [-0.34, -0.19, -0.09, 0.10, 0.3], [0.60, 0.600, 0.900, 0.790, 0.730])) * 0.8   # под шлемом
+item('hair_tousle_avi', [P(both(f_tousle, avi_cut, 0.01), *HB, 900, HAIR)], union(hw, f_tousle), power=0.9)
+item('hair_bob_avi', [P(both(f_bob, avi_cut, 0.01), *HB, 900, HAIR)], union(hw, f_bob), power=0.9)
 item('hair_bob', [P(f_bob, *HB, 1500, HAIR), P(f_buns, *SYM(0.36, -0.10, 0.18, 1.04, 1.30), 620, HAIR), P(f_ties, *SYM(0.30, -0.08, 0.16, 1.02, 1.17), 260, ACC)], union(hw, f_bob, f_buns), power=0.9)
 item('hair_bob_cap', [P(both(f_bob, under, 0.01), *HB, 1100, HAIR)], union(hw, f_bob), power=0.9)
 HT = SYM(0.56, -0.46, 0.58, 0.70, 1.52)
 item('hat_storm', [P(f_sou, *HT, 2200, MAIN), P(f_souband, *HT, 560, ACC), P(f_rod, *SYM(0.07, -0.05, 0.09, 1.16, 1.36), 260, METAL, 0.006), P(f_vane, *SYM(0.07, -0.02, 0.06, 1.28, 1.50), 150, GLOW0, 0.005)], union(f_sou, f_head), reach=0.12)
 item('hat_beanie', [P(f_bean, *HT, 1000, MAIN), P(f_beanfold, *HT, 1100, ACC), P(f_pom, *SYM(0.13, -0.10, 0.16, 1.14, 1.38), 420, ACC), P(f_beantag, *SYM(0.06, -0.38, -0.30, 1.0, 1.08), 60, WOOD, 0.007)], union(f_bean, f_beanfold, f_pom, f_head), reach=0.12)
-item('hat_aviator', [P(f_avi, *HT, 1000, MAIN), P(f_avitrim, *HT, 700, ACC), P(f_flap, *HT, 420, MAIN), P(f_gogstrap, *HT, 420, WOOD), P(f_gogring, *SYM(0.22, -0.36, -0.14, 0.98, 1.20), 480, METAL, 0.007),
-                     P(f_goglens, *SYM(0.22, -0.36, -0.14, 0.98, 1.20), 200, GLASS, 0.007), P(f_gogbridge, *SYM(0.06, -0.33, -0.27, 1.05, 1.12), 60, METAL, 0.006), P(f_ear_pin, *SYM(0.39, 0, 0.08, 0.81, 0.89), 90, METAL, 0.007)],
+item('hat_aviator', [P(f_rod, *SYM(0.07, -0.05, 0.09, 1.16, 1.36), 260, METAL, 0.006), P(f_vane, *SYM(0.07, -0.02, 0.06, 1.28, 1.50), 150, GLOW0, 0.005), P(f_avi, *HT, 1000, MAIN), P(f_avitrim, *HT, 700, ACC), P(f_flap, *HT, 420, MAIN), P(f_gogstrap, *HT, 420, WOOD), P(f_gogring, *SYM(0.22, -0.36, -0.10, 1.02, 1.27), 480, METAL, 0.007),
+                     P(f_goglens, *SYM(0.22, -0.36, -0.10, 1.02, 1.27), 200, GLASS, 0.007), P(f_gogbridge, *SYM(0.06, -0.30, -0.21, 1.10, 1.20), 60, METAL, 0.006), P(f_ear_pin, *SYM(0.39, 0, 0.08, 0.81, 0.89), 90, METAL, 0.007)],
      union(f_avi, f_flap, f_gogring, f_head), reach=0.12)
 item('acc_pack', [P(f_pack, *SYM(0.16, 0.14, 0.33, 0.28, 0.61), 460, WOOD), P(f_packcells[0], (-0.11, 0.25, 0.33), (0, 0.35, 0.54), 150, GLOW0, 0.008), P(f_packcells[1], (0, 0.25, 0.33), (0.11, 0.35, 0.54), 150, GLOW1, 0.008),
                   P(f_packcaps, *SYM(0.11, 0.24, 0.36, 0.31, 0.56), 260, METAL, 0.007), P(f_packstrap, *SYM(0.17, -0.26, 0.26, 0.36, 0.64), 340, WOOD)], union(f_pack, f_coat, f_head))

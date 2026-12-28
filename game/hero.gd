@@ -2,12 +2,16 @@ class_name Hero
 extends Node3D
 ## Общий персонаж: скелет и сменные части из assets/models/hero.glb.
 
-const SIZE := 1.12
+const SIZE := 1.08
+const TILT := 31.0           # отклонён к камере: лицо видно целиком
 const LOOPS := ["idle", "run", "fly", "stun", "fall", "win", "lose"]
 enum Face { CALM, BLINK, JOY, EFFORT, DIZZY, SHOCK, SAD, WINK }
 const MOOD := {"idle": Face.CALM, "run": Face.CALM, "fly": Face.SHOCK, "stun": Face.DIZZY, "fall": Face.SHOCK, "win": Face.JOY, "lose": Face.SAD, "wave": Face.JOY}
 
 static var shader: Shader
+var tag := Label3D.new()     # имя над головой
+var stand := Node3D.new()
+var spin := Node3D.new()
 var body: Node3D
 var tree: AnimationTree
 var mat: ShaderMaterial
@@ -29,12 +33,28 @@ func _init() -> void:
 		shader = load("res://game/shaders/hero.gdshader")
 	mat = ShaderMaterial.new()
 	mat.shader = shader
+	mat.next_pass = Studio.ink(true)
+	mat.set_shader_parameter("flat_z", 0.05)
+	mat.set_shader_parameter("lift", 0.42)
 	body = Assets.model("hero").duplicate()
 	body.scale = Vector3.ONE * SIZE
-	add_child(body)
+	add_child(stand)
+	stand.add_child(spin)
+	spin.add_child(body)
+	stand.rotation_degrees.x = -TILT
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.font_size = 44
+	tag.outline_size = 16
+	tag.pixel_size = 0.0058
+	tag.outline_modulate = Color("1a1230")
+	tag.position = Vector3(0, 1.88, -1.0)
+	tag.visible = false
+	add_child(tag)
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
 		m.material_override = mat
 		m.extra_cull_margin = 0.6
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_tree()
 
 func _build_tree() -> void:
@@ -87,12 +107,18 @@ func _clip(n: String) -> AnimationNodeAnimation:
 	a.animation = n
 	return a
 
+## Имя над героем. Пустое - не показывать.
+func title(t: String, f: Font) -> void:
+	tag.text = t
+	tag.font = f
+	tag.visible = t != ""
+
 func dress(l: Dictionary) -> void:
 	look = l.duplicate()
 	var hat: String = Wardrobe.SLOTS.hat[l.hat]
 	var hair: String = Wardrobe.SLOTS.hair[l.hair]
 	if hair != "" and hat != "":
-		hair += "_cap"          # под шапкой волосы короче
+		hair += "_avi" if hat == "hat_aviator" else "_cap"          # под шапкой волосы короче
 	var on := ["head", "acc_pack", hat, hair, Wardrobe.SLOTS.outfit[l.outfit], Wardrobe.SLOTS.shoes[l.shoes], Wardrobe.SLOTS.acc[l.acc]]
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
 		m.visible = m.name in on
@@ -105,7 +131,7 @@ static func paint(m: ShaderMaterial, l: Dictionary, glow: float) -> Array[Vector
 	var pal := [c[0], c[1], c[2], Color("a8623a"), Color("f0a04a"), Color("3a3358"), Wardrobe.SKINS[l.skin], Wardrobe.HAIRS[l.hair_c],
 		Color("ffd21f"), Color("ffd21f"), Color("fffaf0"), Color("45507e"), Color("6fe0ff"), Color("f6e2c6")]
 	#          блеск, свечение, металл, запас
-	var p: Array[Vector4] = [Vector4(0.34, 0, 0, 0), Vector4(0.45, 0, 0, 0), Vector4(0.15, 0, 0, 0), Vector4(0.3, 0, 0, 0), Vector4(0.9, 0, 1, 0), Vector4(0.6, 0, 0, 0), Vector4(0.12, 0.05, 0, 0), Vector4(0.42, 0, 0, 0),
+	var p: Array[Vector4] = [Vector4(0.34, 0, 0, 0), Vector4(0.45, 0, 0, 0), Vector4(0.15, 0, 0, 0), Vector4(0.3, 0, 0, 0), Vector4(0.9, 0, 1, 0), Vector4(0.6, 0, 0, 0), Vector4(0.12, 0.12, 0, 0), Vector4(0.42, 0, 0, 0),
 		Vector4(0.6, glow, 0, 0), Vector4(0.6, glow, 0, 0), Vector4(0.3, 0, 0, 0), Vector4(0.1, 0, 0, 0), Vector4(1, 0.15, 0.3, 0), Vector4(0.3, 0, 0, 0)]
 	m.set_shader_parameter("pal", pal)
 	m.set_shader_parameter("par", p)
@@ -139,8 +165,8 @@ func animate(dt: float) -> void:
 			position.y -= dt * maxf(0.0, (mode_t - 0.12) * 17.0)
 			visible = mode_t < 1.5
 	# поворот: корпус наклоняется внутрь поворота
-	var d := angle_difference(rotation.y, yaw)
-	rotation.y += d * (1.0 - exp(-dt * 16.0))
+	var d := angle_difference(spin.rotation.y, yaw)
+	spin.rotation.y += d * (1.0 - exp(-dt * 16.0))
 	lean = lerpf(lean, clampf(d, -1.0, 1.0) * (0.42 if moving else 0.15), 1.0 - exp(-dt * 14.0))
 	body.rotation.z = -lean
 	tree.advance(dt)
