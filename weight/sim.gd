@@ -54,6 +54,7 @@ const RULES := {
 	"blast": 3,                # длина струй в клетках
 	"blast_dmg": 2,
 	"curse": 420,
+	"fume": 16000,             # брошенное ядро разбило череп: облако проклинает всех в этом радиусе
 	"run_up": [100, 107, 114, 121],
 	"heat_up": [100, 115, 130, 145],
 	"fill": 90,                # % клеток с ящиками
@@ -410,6 +411,7 @@ func step(inp: Array) -> void:
 	_clash()
 	for c in cores:
 		if c.live(): _touch(c)
+		if c.state == FLY or c.state == BACK: _burst(c)
 	_boil()
 	_items()
 	_supply()
@@ -552,6 +554,18 @@ func _apart() -> void:
 			var k := (2 * PR - d) / 2 + 1
 			_walk(a, -dx * k / d, -dy * k / d)
 			_walk(b, dx * k / d, dy * k / d)
+
+## Череп под брошенным ядром лопается. Только что выпавший (из ящика под этим же ядром) ещё цел.
+func _burst(c: Core) -> void:
+	for it: Dictionary in items.duplicate():
+		if it.kind != SKULL or it.t < 20 or absi(it.x - c.x) > 6500 or absi(it.y - c.y) > 6500:
+			continue
+		items.erase(it)
+		events.append({"e": "burst", "p": c.by, "x": it.x, "y": it.y})
+		for p in players:
+			if p.alive and p.curse < 0 and near(p, it.x, it.y, rules.fume):
+				_curse(p, curses % 2, c.by)
+		curses += 1
 
 func _curse(p: Player, kind: int, from: int) -> void:
 	p.curse = kind

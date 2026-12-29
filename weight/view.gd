@@ -222,6 +222,12 @@ func _react() -> void:
 			"pick":
 				_ring(at, 1.3, TINT[e.kind], 0.45)
 				_spray(at, 12, 4.0, TINT[e.kind])
+			"burst":
+				_ring(at, 1.6, TINT[5], 0.6)
+				_ring(at, 0.9, TINT[5], 0.35)
+				_spray(at, 26, 7.0, TINT[5])
+				_shards(at, 7, Color("d9e6b0"), Vector2.from_angle(randf() * TAU))
+				for i in 12: bits.append({"k": SMOKE, "p": at + Vector2.from_angle(i * TAU / 12) * randf_range(0.3, 1.2), "v": Vector2.from_angle(i * TAU / 12) * 0.5, "t": 0.0, "life": randf_range(0.7, 1.3), "c": Color(0.42, 0.62, 0.16, 0.55), "s": randf_range(0.8, 1.3), "drag": 2.0, "r": randf() * TAU, "w": randf_range(-1, 1)})
 			"curse":
 				_ring(at, 1.4, TINT[5], 0.5)
 				_smoke(at, 4, 0.9)

@@ -210,6 +210,13 @@ func _init() -> void:
 	run(s, 70, [Vector3i(-100, 0, 0), Vector3i.ZERO, Vector3i.ZERO, Vector3i.ZERO])
 	ok("проклятие передаётся касанием", s.players[1].curse == 0 and s.players[0].curse == -1, [s.players[0].curse, s.players[1].curse])
 
+	s = clear()
+	put(s, 0, 7.5, 4.5); put(s, 1, 9.8, 5.6); put(s, 2, 13, 8)
+	s.items.append({"kind": Weight.SKULL, "x": 95000, "y": 45000, "t": 30})
+	shot(s, 0, 7.9, 4.5, 1300, 0, 800)
+	ev = run(s, 12)
+	ok("ядро разбивает череп: облако проклинает того, кто рядом", has(ev, "burst") == 1 and s.players[1].curse >= 0 and s.players[0].curse < 0 and s.players[2].curse < 0, [has(ev, "burst"), s.players[1].curse, s.players[0].curse])
+
 	# карта: зеркальная, поровну начинки, из угла есть куда идти
 	var even := true
 	var full := 0

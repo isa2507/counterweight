@@ -291,10 +291,11 @@ func _react() -> void:
 			"pick":
 				_sound("pick", v - 5, [1.12, 0.94, 0.84, 1.26, 1.0, 0.7][e.kind])
 				if mine: hud.pop(["Ход", "Жар", "Цепь", "Щит", "Починка", ""][e.kind])
+			"burst": _sound("crack", v, 0.7)
 			"curse":
 				_sound("curse", v - 2)
 				if e.p == ME: hud.pop(["Всё наоборот!", "Тяжёлые ноги"][e.kind])
-				elif e.q == ME: hud.pop("Передал проклятие")
+				elif e.q == ME: hud.pop("Проклятие врагу")
 			"supply": _sound("wave", -10)
 			"dropped": _sound("land", -9, 0.8)
 			"warn":

@@ -153,7 +153,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 			var mine := core.heat if p.core >= 0 else 0
 			if not armed or (theirs > mine + 300 and d < 3.4) or (weak and theirs > 900): v -= maxf(0, 5.0 - d) * 1.6
 			elif armed:                                     # держаться на расстоянии броска и давить слабых
-				var need := 2.8 if mine > theirs else (5.0 if weak else 4.0)
+				var need := 0.0 if p.curse >= 0 and q.curse < 0 else (2.8 if mine > theirs else (5.0 if weak else 4.0))    # проклятие несут врагу
 				var pull := (3.0 + 5.0 * late_ + (4.0 if sim.tick > 1500 and sim.players.filter(func(z): return z.alive).size() == 2 else 0.0) + 1.2 * power + (2.5 if q.hp < p.hp else 0.0) + (3.0 if sim.cores[q.id].state == Weight.LOOSE else 0.0))
 				v += pull * clampf(1.0 - absf(d - need) / 9.0, 0, 1)
 		if v > best:
@@ -193,6 +193,11 @@ func _button(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 				var t := a.x
 				var r := sim.reach(p)
 				var h := sim.cast(c.x, c.y, Weight.co(t) * r / Weight.ONE, Weight.si(t) * r / Weight.ONE)
+				var tip := Vector2(c.x, c.y) + Vector2.from_angle(t * TAU / Weight.N) * r * minf(1.0, float(h.x) / Weight.T1)
+				for it: Dictionary in sim.items:                                      # череп рядом с врагом: разбить
+					var s := Vector2(it.x, it.y)
+					if it.kind == Weight.SKULL and it.t > 20 and Geometry2D.get_closest_point_to_segment(s, Vector2(c.x, c.y), tip).distance_to(s) < 5000 and s.distance_to(Vector2(p.x, p.y)) > 18000 and sim.players.any(func(q): return q.id != me and q.alive and s.distance_to(Vector2(q.x, q.y)) < 15000):
+						late = 0
 				if h.x < Weight.T1 and h.z >= 0 and sim.cells[h.z] == Weight.BOILER:
 					var zone := sim.cross(h.z)
 					if not zone.has(Weight.cell(p.x, p.y)) and sim.players.any(func(q): return q.id != me and q.alive and zone.has(Weight.cell(q.x, q.y))):
