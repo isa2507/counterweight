@@ -1,7 +1,7 @@
 extends SceneTree
-## Матчи ботов «Противовеса»: длина, честность мест, доля краж, цена усилений.
+## Матчи ботов «Противовеса»: длина, честность мест, чем бьют, цена усилений.
 ## godot --headless -s tests/weight_soak.gd -- <матчей> <seed> [{"правило": значение}] [навыки "0.6,0.6,0.6,0.6"] [особое]
-## особое: gift=ход,жар (игрок m%4 начинает с уровнями), nopick (он же не собирает усиления), nothief, nospin
+## особое: gift=ход,жар,цепь (игрок m%4 начинает с уровнями), nopick (он не собирает усиления), noparry
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
 	var n := int(a[0]) if a.size() > 0 else 20
@@ -12,9 +12,11 @@ func _init() -> void:
 		elif change[k] is float: change[k] = int(change[k])
 	var skills: Array = Array(a[3].split(",")).map(func(v): return float(v)) if a.size() > 3 and a[3] != "" else [0.6, 0.6, 0.6, 0.6]
 	var odd := a[4] if a.size() > 4 else ""
-	var r := {"n": n, "corner": [0, 0, 0, 0], "slot": [0, 0, 0, 0], "draws": 0, "len": [], "throws": 0, "hits": 0, "dmg2": 0, "spin": 0, "bank": 0, "stolen": 0, "steals": 0, "perfect": 0, "grab_live": 0, "hooks": 0, "slip": 0, "clash": 0, "clank": 0, "picks": 0, "miss": 0, "idle": 0, "life": 0, "far": 0, "comeback": 0, "first_out": [], "kinds": [0, 0, 0], "th": [0, 0, 0, 0], "hi": [0, 0, 0, 0]}
+	var r := {"n": n, "corner": [0, 0, 0, 0], "slot": [0, 0, 0, 0], "map": [0, 0, 0], "draws": 0, "len": [], "first_out": [], "second_out": [], "first_hit": [], "up": [0, 0, 0], "sh": 0, "fix": 0, "curse": 0, "how": {}, "kill": {}, "why": {}, "dmg": [0, 0, 0, 0], "ev": {}, "th": [0, 0, 0, 0], "hi": [0, 0, 0, 0], "left": [0, 0, 0, 0], "power": [0, 0, 0, 0], "lnt": [0, 0, 0, 0], "quiet": 0, "self": 0, "comeback": 0, "loose": 0, "life": 0, "still": 0}
 	for m in n:
-		var sim := Weight.new(change)
+		var rules := change.duplicate()
+		rules["seed"] = s0 + m
+		var sim := Weight.new(rules)
 		var bots: Array[WeightBot] = []
 		for i in 4:
 			var slot := (i + m) % 4                     # особый игрок и навыки обходят все углы
@@ -22,45 +24,51 @@ func _init() -> void:
 			if slot == 0:
 				if odd.begins_with("gift="): sim.players[i].up = Array(odd.trim_prefix("gift=").split(",")).map(func(v): return int(v))
 				if odd == "nopick": b.picks = false
-				if odd == "nothief": b.thief = false
-				if odd == "nospin": b.spins = false
+				if odd == "noparry": b.parries = false
 			bots.append(b)
 		var low := {}
+		var hit := false
+		var last := 0
 		while not sim.over:
 			var inp := []
 			for b in bots: inp.append(b.think(sim))
 			sim.step(inp)
+			if sim.tick % 1200 == 0 and sim.tick <= 4800:       # сколько ящиков и усилений на 20, 40, 60, 80 с
+				var q := sim.tick / 1200 - 1
+				r.lnt[q] += 1
+				for i in sim.cells: if i == Weight.CRATE or i == Weight.CRACK: r.left[q] += 1
+				for p in sim.players: r.power[q] += p.up[0] + p.up[1] + p.up[2]
 			for p in sim.players:
 				if p.alive:
 					r.life += 1
-					if p.idle > 0: r.idle += 1
-					if p.idle > 180: r.far += 1
+					if sim.cores[p.id].state == Weight.LOOSE or sim.cores[p.id].by != p.id: r.loose += 1
+					if p.vx == 0 and p.vy == 0: r.still += 1
 					if p.hp == 1 and sim.players.any(func(q): return q.alive and q.hp >= 3): low[p.id] = true
 			for e in sim.events:
+				r.ev[e.e] = r.ev.get(e.e, 0) + 1
 				match e.e:
-					"throw":
-						r.throws += 1
-						r.th[(e.p + m) % 4] += 1
-						if e.slip: r.slip += 1
-					"hit":
-						r.hits += 1
-						r.hi[(e.by + m) % 4] += 1
-						if e.dmg == 2: r.dmg2 += 1
-						if e.spin: r.spin += 1
-						if e.bank > 0: r.bank += 1
-						if e.stolen: r.stolen += 1
-					"steal": r.steals += 1
-					"perfect": r.perfect += 1
-					"grab": if e.live: r.grab_live += 1
-					"hook": r.hooks += 1
-					"clash": r.clash += 1
-					"clank": r.clank += 1
-					"miss": r.miss += 1
+					"throw": r.th[(e.p + m) % 4] += 1
 					"pick":
-						r.picks += 1
-						r.kinds[e.kind] += 1
-					"out": if sim.players.filter(func(q): return q.alive).size() == 3: r.first_out.append(sim.tick / 60)
+						if e.kind == Weight.SHIELD: r.sh += 1
+						elif e.kind == Weight.PLATE: r.fix += 1
+						else: r.up[e.kind] += 1
+					"hit":
+						r.how[e.how] = r.how.get(e.how, 0) + 1
+						r.dmg[mini(e.dmg, 3)] += 1
+						if e.by == e.p: r.self += 1
+						elif e.by >= 0: r.hi[(e.by + m) % 4] += 1
+						if e.kill: r.kill[e.how] = r.kill.get(e.how, 0) + 1
+						if not hit:
+							hit = true
+							r.first_hit.append(sim.tick / 60)
+						r.quiet = maxi(r.quiet, sim.tick - last)
+						last = sim.tick
+					"out":
+						var k := sim.players.filter(func(q): return q.alive).size()
+						if k == 3: r.first_out.append(sim.tick / 60)
+						if k == 2: r.second_out.append(sim.tick / 60)
 		r.len.append(sim.tick / 60)
+		r.map[sim.map] += 1
 		if sim.winner < 0: r.draws += 1
 		else:
 			r.corner[sim.winner] += 1

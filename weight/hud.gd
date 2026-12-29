@@ -21,6 +21,7 @@ var btns: Array[Button] = []
 var again: Button
 var sim: Weight
 var team: Array[Color] = WeightView.TEAM
+var atlas: Texture2D
 var active := false              # управляет человек
 var clean := false
 var portrait := false
@@ -204,7 +205,7 @@ func _draw_pad() -> void:
 	var sec := sim.tick / Weight.TPS
 	_text(bold, Vector2(s.x / 2, 26) if portrait else (Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27)), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
 	if hint != "" and not menu.visible:
-		var f := 26
+		var f := mini(26, int(26.0 * (s.x - 70) / font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x))
 		var w := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x + 44
 		var low := spot.y > view_mid                  # подсказка всегда на другой половине поля
 		var y := (s.y - 300 if not low else 200.0) if portrait else (s.y - 46 if not low else (90.0 if side <= 170 else 46.0))
@@ -224,24 +225,33 @@ func _draw_pad() -> void:
 	var k := b + stick * 74.0
 	pad.draw_circle(k, 41, Color("4b444a"), true, -1, true)
 	pad.draw_arc(k, 41, 0, TAU, 36, Color(BONE, 0.85), 4, true)
-	var c := fire_pos()                             # кнопка показывает накал ядра и момент срыва
-	var on := p.core >= 0 or p.pillar >= 0
-	var r := 82.0 if fire_id < 0 else 77.0
+	var c := fire_pos()                             # кнопка показывает накал, а подпись - что она сделает
+	var core := sim.cores[0]
+	var spin := p.core >= 0
+	var lost := not spin and (core.state == Weight.LOOSE or core.by != 0)
+	var catch_ := not spin and sim.incoming(p, sim.rules.parry) >= 0
+	var r := 86.0 if fire_id < 0 else 81.0
+	var face := Color("d8542f")
+	if spin: face = Color("7a2f16")
+	elif catch_: face = Color("7fd6ea")
+	elif lost: face = Color("4b444a")
 	pad.draw_circle(c, r, Color(INK, 0.72), true, -1, true)
-	pad.draw_circle(c, r - 9, Color("d8542f") if not on else Color("7a2f16"), true, -1, true)
-	pad.draw_arc(c, r - 4, 0, TAU, 56, Color(DIM, 0.35), 8, true)
-	if p.core >= 0:
+	pad.draw_circle(c, r - 9, face, true, -1, true)
+	pad.draw_arc(c, r - 4, 0, TAU, 56, Color(DIM, 0.30), 9, true)
+	pad.draw_arc(c, r - 4, -PI / 2 + TAU * sim.rules.white / 3000.0, -PI / 2 + TAU, 14, Color(1, 1, 1, 0.55), 9, true)     # отсюда бросок убивает
+	if spin:
 		var h := sim.cores[p.core]
 		var col := WeightView.hot(h.heat)
-		if h.over > 0 and (h.over / 4) % 2: col = Color.WHITE
-		pad.draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * maxf(0.02, h.heat / 3000.0), 56, col, 9, true)
-		_text(bold, c, "Пусти", 25, BONE)
-	elif p.pillar >= 0:
-		_text(bold, c, "Пусти", 25, BONE)
+		if h.over > 0 and (h.over / 4) % 2: col = Color("ff5236")
+		pad.draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * maxf(0.02, h.heat / 3000.0), 56, col, 11, true)
+		_text(bold, c - Vector2(0, 0), "Насмерть" if h.heat >= sim.rules.white else "Бросай", 25 if h.heat < sim.rules.white else 23, Color.WHITE if h.heat >= sim.rules.white else BONE)
+	elif lost and core.state == Weight.LOOSE:
+		pad.draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * (1.0 - clampf(core.forge / float(sim.rules.forge), 0, 1)), 40, team[0], 9, true)
+		_text(bold, c, "Лови!" if catch_ else "Сорвано", 23, BONE)
 	else:
-		var t := sim.target(p)
-		_text(bold, c, "Хват", 28, Color("1c1210") if t >= 0 else Color("1c121088"))
-	pad.draw_arc(c, r - 4, -PI / 2 + TAU * 0.655, -PI / 2 + TAU * 0.678, 4, BONE, 12, true)     # отсюда удар снимает две пластины
+		_text(bold, c, "Лови!" if catch_ else ["Крути", "", "Назад", "Назад", "Держи", ""][core.state], 28, Color("1c1210"))
+	for mark: float in [sim.rules.warm / 3000.0, sim.rules.white / 3000.0]:
+		pad.draw_arc(c, r - 4, -PI / 2 + TAU * mark - 0.03, -PI / 2 + TAU * mark + 0.03, 4, INK, 13, true)
 
 ## Плашка: имя, пластины, усиления, выбитые.
 func _plate(i: int, s: Vector2) -> void:
@@ -271,17 +281,20 @@ func _plate(i: int, s: Vector2) -> void:
 	_text(bold, Vector2(x + 16, y + 17), NAMES[i], 19, Color(BONE, on), 1)
 	if p.kills > 0:
 		_text(bold, Vector2(x + w - 10, y + 17), "×%d" % p.kills, 19, Color(EMBER, on), 2)
-	var n: int = sim.rules.hp - 1
+	var n: int = sim.rules.hp
 	var bw := (w - 26) / n if tall else 19.0
 	for k in n:
-		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp - 1 else Color("4a4043"))
-	for u in 2:                                      # ход и жар, по два уровня
-		for lv in 2:
-			var at := Vector2(x + 24 + u * 62 + lv * 24, y + 67) if tall else Vector2(x + 132 + u * 50 + lv * 21, y + 37)
-			var col: Color = [Color("8fe0d0"), Color("ff9a4d")][u]
-			var full: bool = lv < p.up[u]
-			if u == 0:
-				var q := PackedVector2Array([at + Vector2(-6, -8), at + Vector2(3, 0), at + Vector2(-6, 8)])
-				pad.draw_polyline(q, Color(col, on) if full else Color("5a5053"), 5, true)
-			else:
-				pad.draw_circle(at + Vector2(0, 2), 7, Color(col, on) if full else Color("5a5053"), full, -1 if full else 2.5, true)
+		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp else Color("4a4043"))
+	var tail := x + w - (46 if p.kills > 0 else 16)
+	if p.shield: _icon(Vector2(tail, y + 17), WeightView.SHIELD, 34, on)
+	if p.curse >= 0: _icon(Vector2(tail - 26, y + 17), WeightView.SKULL, 34, on)
+	for u in 3:                                      # ход, жар, цепь: по три уровня
+		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 126 + u * 38, y + 37)
+		_icon(o, WeightView.ICON[u], 28 if tall else 26, on if p.up[u] > 0 else on * 0.35)
+		for lv in 3:
+			var at := o + (Vector2(18 + lv * 6.5, 0) if tall else Vector2(-7 + lv * 7.0, 13))
+			pad.draw_rect(Rect2(at - Vector2(2, 6 if tall else 2.5), Vector2(4.5, 12 if tall else 5)), Color(WeightView.TINT[u], on) if lv < p.up[u] else Color("4a4043"))
+
+func _icon(at: Vector2, k: int, size: float, a := 1.0) -> void:
+	var s := size * 1.95
+	pad.draw_texture_rect_region(atlas, Rect2(at - Vector2(s, s) / 2, Vector2(s, s)), Rect2((k % 7) * 320, (k / 7) * 320, 320, 320), Color(1, 1, 1, a))
