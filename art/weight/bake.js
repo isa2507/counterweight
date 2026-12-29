@@ -1,5 +1,5 @@
 // Рисует всю картинку «Противовеса» тем же canvas-кодом, что и схемы: пол и один атлас.
-// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, floor4.webp, atlas.webp (портреты: faces.py; свои черновики - с папкой в аргументе)
+// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, floor4.webp, floor5.webp, atlas.webp (портреты: faces.py; свои черновики - с папкой в аргументе)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '../../assets/weight/');
 const draw = () => {
@@ -81,9 +81,22 @@ const pier = () => { seed = 11; const F = mk(15 * P, 9 * P); g = F.getContext('2
 	rope(1.3, .1); const anchor = (c, w) => { line([[0, -.7], [0, .8]], c, w); line([[-.36, -.42], [.36, -.42]], c, w); arc(0, .1, .7, .35, PI - .35, c, w); arc(0, -.86, .14, 0, TAU, c, w * .7); for (const s of [-1, 1]) poly([[s * .84, .1], [s * .84, .52], [s * .48, .32]], c) }; anchor('#050a0c', .19); anchor('#7c8b88', .12); g.restore();
 	return F };
 const F4 = pier();
+// ---------- ледяная кузня: сланцевые плиты в инее, посередине остывшая наковальня ----------
+const frost = () => { seed = 29; const F = mk(15 * P, 9 * P); g = F.getContext('2d'); g.scale(P, P); g.lineCap = 'round'; g.lineJoin = 'round';
+	g.fillStyle = '#10151f'; g.fillRect(0, 0, 15, 9);
+	for (let y = 0; y < 9; y++) for (let x = 0; x < 15; x++) { const k = rr(-1, 1), c = [47, 57, 79].map(v => floor(v + k * 5));
+		g.save(); g.beginPath(); g.roundRect(x + .018, y + .018, .964, .964, .04); g.clip(); g.fillStyle = lin(x, y, x + 1, y + 1, `rgb(${c.map(v => v + 8)})`, `rgb(${c})`, `rgb(${c.map(v => v - 8)})`); g.fillRect(x, y, 1, 1);
+		for (let i = 0; i < 5; i++) { const a = x + rr(0, 1), b = y + rr(0, 1); ell(a, b, rr(.1, .4), rr(.05, .2), rnd() < .5 ? '#ffffff07' : '#04081018', rr(0, 3)) }
+		if (rnd() < .22) { let a = x + rr(.1, .9), b = y + rr(.1, .9); const p = [[a, b]]; for (let i = 0; i < 4; i++) p.push([a += rr(-.22, .22), b += rr(-.22, .22)]); line(p, '#0a0f18aa', .014); line(p.map(v => [v[0] + .012, v[1] + .012]), '#a8c4e022', .008) }
+		line([[x + .03, y + .97], [x + .03, y + .03], [x + .97, y + .03]], '#b9d0ee1c', .016); g.restore() }
+	for (let i = 0; i < 46; i++) { const a = rnd() < .5 ? rr(0, 15) : [rr(-.2, .5), rr(14.5, 15.2)][floor(rr(0, 2))], b = a > .5 && a < 14.5 ? [rr(-.2, .5), rr(8.5, 9.2)][floor(rr(0, 2))] : rr(0, 9), q = rr(.3, .9); disc(a, b, q, rad(a, b, q, [0, '#dcecff2c'], [.6, '#dcecff12'], [1, '#dcecff00'])) }      // иней по краям
+	g.save(); g.translate(7.5, 4.5); g.globalAlpha = .55; arc(0, 0, 1.32, 0, TAU, '#0a0f18', .12); arc(0, 0, 1.32, 0, TAU, '#8fa9c9', .06);
+	const anv = (c, e) => { g.save(); g.scale(e, e); poly([[-.72, -.42], [.5, -.42], [.92, -.3], [.5, -.06], [.24, .02], [.2, .3], [.46, .5], [.46, .62], [-.46, .62], [-.46, .5], [-.2, .3], [-.24, .02], [-.6, -.1]], c); g.restore() }; anv('#0a0f18', 1.08); anv('#7f97b5', 1); g.restore();
+	return F };
+const F5 = frost();
 
 // ---------- атлас: клетки 320 px, 200 px на клетку поля ----------
-const C = 320, A = mk(C * 7, C * 8), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
+const C = 320, A = mk(C * 7, C * 9), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
 const steel = (x, y, r) => rad(x - r * .35, y - r * .4, r * 1.6, [0, '#a39ca6'], [.35, '#77707a'], [.8, '#3f3a42'], [1, '#2a262c']);
 // бойцы смотрят вправо
 at(0, () => { g.filter = 'blur(10px)'; ell(.02, .02, .42, .46, '#080608c0'); g.filter = 'none' });
@@ -236,6 +249,39 @@ at(53, () => { // швартовая тумба: чугунная плита, б
 at(54, () => { // вода у дока, стыкуется плиткой 1.52 клетки
 	const w = .76; g.fillStyle = '#0c3b45'; g.fillRect(-.8, -.8, 1.6, 1.6);
 	seed = 19; for (const [c, l, n] of [['#0a313b', .07, 7], ['#14525c', .035, 8], ['#2f8087', .014, 5]]) for (let i = 0; i < n; i++) { const x = rr(-w, w), y = rr(-w, w), a = rr(.14, .34), t = rr(-.05, .05); for (const dx of [-2 * w, 0, 2 * w]) for (const dy of [-2 * w, 0, 2 * w]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(x + dx - a, y + dy + t); g.quadraticCurveTo(x + dx - a / 2, y + dy - .09, x + dx, y + dy); g.quadraticCurveTo(x + dx + a / 2, y + dy + .09, x + dx + a, y + dy - t); g.stroke() } } });
+const shoulder = (s, hurt) => { g.save(); g.scale(1, s);
+	ell(-.01, .33, .245, .185, '#171418', .12); ell(-.015, .33, .222, .163, steel(-.02, .28, .22), .12);
+	g.save(); g.beginPath(); g.ellipse(-.015, .33, .222, .163, .12, 0, TAU); g.clip();
+	arc(-.3, .33, .26, -1, 1, '#17141899', .022); arc(-.3, .33, .37, -1, 1, '#17141899', .022); arc(-.285, .33, .37, -1, 1, '#c9c1ca44', .012);
+	if (hurt) { const z = [[-.2, .24], [-.1, .3], [-.07, .27], [.02, .36], [.06, .33], [.17, .44]]; line(z, '#0a080a', .05); line(z.map(v => [v[0] + .012, v[1] + .014]), '#ff8a3c', .012); line([[-.03, .32], [-.06, .42], [-.02, .5]], '#0a080a', .03); disc(.05, .27, .045, '#1b171b'); arc(.05, .27, .045, .3, 2.4, '#d8d0d899', .014) } g.restore();
+	arc(-.015, .33, .19, 3.5, 5.2, '#d8d0d855', .02); rivet(.1, .36, .022); rivet(-.12, .4, .02); g.restore() };
+const spine = () => { ell(-.1, 0, .21, .3, '#1c191d'); ell(-.12, 0, .17, .26, lin(-.3, 0, .1, 0, '#2d292f', '#4b454d')); arc(-.12, 0, .2, 2.2, 4.1, '#8b838d66', .02) };
+const bare = s => { g.save(); g.scale(1, s); ell(-.02, .29, .15, .125, '#120f12'); ell(-.025, .285, .125, .1, '#37313a'); for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) arc(-.1 + i * .05, .23 + j * .05, .024, 0, PI, '#8a828c77', .01); arc(-.02, .3, .12, .3, 1.9, '#ff7a30aa', .018); line([[.05, .36], [.12, .42]], '#0a080a', .03); g.restore() };      // под сорванным наплечником кольчуга и жар
+at(55, () => { spine(); shoulder(-1, false); shoulder(1, true) });         // броня треснула
+at(56, () => { spine(); shoulder(-1, true); bare(1) });                    // наплечник сорван
+at(57, () => { g.translate(.015, -.33); shoulder(1, true) });              // сам наплечник, летит и остаётся на полу
+at(58, () => { // вмятина в полу: сетка трещин, тоньше к краям, и сколотые плиты
+	seed = 71; g.filter = 'blur(9px)'; disc(0, 0, .26, '#05040599'); g.filter = 'none';
+	const ray = []; for (let i = 0; i < 17; i++) { let a = i * TAU / 17 + rr(-.13, .13); const r = rr(.34, .74), p = [[.05 * cos(a), .05 * sin(a)]]; for (let k = 1; k < 7; k++) { a += rr(-.09, .09); p.push([r * k / 6 * cos(a), r * k / 6 * sin(a)]) } ray.push(p);
+		for (let k = 1; k < 7; k++) { const w = .026 * (1 - k / 7.2); line([p[k - 1], p[k]], '#060507', w); line([p[k - 1], p[k]].map(v => [v[0] + w * .6, v[1] + w * .6]), '#ffffff24', w * .3) } }
+	for (let i = 0; i < 17; i++) for (const k of [2, 3, 4]) if (rnd() < .5) line([ray[i][k], ray[(i + 1) % 17][k]], '#060507cc', .02 - k * .003);
+	for (let i = 0; i < 11; i++) { const a = rr(0, TAU), r = rr(.12, .34), x = r * cos(a), y = r * sin(a), t = rr(.03, .075), n = 5, z = []; for (let k = 0; k < n; k++) { const u = k * TAU / n + a; z.push([x + t * rr(.65, 1.2) * cos(u), y + t * rr(.65, 1.2) * sin(u)]) } const m = floor(rr(70, 112)); poly(z.map(v => [v[0] + .014, v[1] + .018]), '#050405cc'); poly(z, `rgb(${m},${m - 3},${m + 3})`) } });
+at(59, () => { // лёд: клетка без шва, края рисует игра
+	seed = 37; g.save(); g.beginPath(); g.rect(-.505, -.505, 1.01, 1.01); g.clip(); g.fillStyle = '#6292b4'; g.globalAlpha = .74; g.fillRect(-.6, -.6, 1.2, 1.2); g.globalAlpha = 1;
+	for (let i = 0; i < 6; i++) { const a = rr(-.5, .5), b = rr(-.5, .5), q = rr(.15, .4); disc(a, b, q, rad(a, b, q, [0, rnd() < .5 ? '#d9f1ff26' : '#1d466a30'], [1, '#d9f1ff00'])) }
+	for (const [a, w] of [[-.34, .05], [-.2, .02], [.22, .07], [.36, .02]]) { g.strokeStyle = '#eefaff20'; g.lineWidth = w; g.beginPath(); g.moveTo(a - .3, .6); g.lineTo(a + .3, -.6); g.stroke() }
+	g.restore() });
+at(60, () => { // снег на ящике или колонне
+	seed = 43; const cap = (x, y, r, k) => { g.beginPath(); for (let i = 0; i <= 48; i++) { const a = i * TAU / 48, q = r * (1 + .13 * Math.sin(a * 3 + k) + .07 * Math.sin(a * 5 + k * 2)); i ? g.lineTo(x + q * cos(a) * 1.25, y + q * sin(a) * .8) : g.moveTo(x + q * cos(a) * 1.25, y + q * sin(a) * .8) } g.closePath() };
+	for (const [x, y, r, k] of [[-.3, -.37, .15, 1], [.33, -.35, .12, 4], [-.38, .3, .09, 2], [.12, -.43, .08, 6]]) { cap(x + .015, y + .025, r, k); g.fillStyle = '#0a121f88'; g.fill(); cap(x, y, r, k); g.fillStyle = lin(x, y - r, x, y + r, '#f3faff', '#a9c6e2'); g.fill() } });
+at(61, () => { // колонна кузни: ледяной кристалл в чугунной оправе
+	const box = (e, f, r) => { g.fillStyle = f; g.beginPath(); g.roundRect(-e, -e, 2 * e, 2 * e, r); g.fill() };
+	box(.49, '#0d1017', .1); box(.465, lin(-.45, -.45, .45, .45, '#76819a', '#48526a', '#2b3244'), .085); box(.37, '#141a26', .07); for (const a of [-.39, .39]) for (const b of [-.39, .39]) rivet(a, b, .032);
+	const o = [0, 1, 2, 3, 4, 5].map(i => [.34 * cos(i * TAU / 6 + .3), .34 * sin(i * TAU / 6 + .3)]), c = [-.03, -.04], t = ['#5fa8d8', '#3f86bd', '#2f6da4', '#3a7cb2', '#7cc4ea', '#a9e2fa'];
+	poly(o.map(v => [v[0] * 1.06, v[1] * 1.06]), '#0a1424'); o.forEach((v, i) => poly([v, o[(i + 1) % 6], c], t[i])); o.forEach(v => line([v, c], '#dff5ff66', .012)); poly([[-.12, -.1], [.02, -.17], [.05, -.05], [-.05, .02]], '#ffffff8c') });
+at(62, () => { // вспышка удара: рваная звезда, вправо длиннее
+	seed = 83; g.filter = 'blur(2px)'; const z = (r, k) => { const p = []; for (let i = 0; i < 26; i++) { const a = i * TAU / 26, far = (i % 2 ? .3 : 1) * rr(.75, 1.05), e = 1 + .5 * cos(a); p.push([r * far * e * .52 * cos(a), r * far * e * .52 * sin(a)]) } poly(p, k) }; z(1, '#ffffff66'); z(.78, '#ffffffcc'); z(.5, '#fff'); g.filter = 'none' });
+
 // ---------- портреты: шлемы спереди, 0 - твой ----------
 const E = 320, B = mk(E * 3, E * 3), face = (i, f) => { const G = mk(E, E); g = G.getContext('2d'); g.translate(E / 2, E / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; bust(); f(); B.getContext('2d').drawImage(G, (i % 3) * E, floor(i / 3) * E) };
 const K = '#110e11', shine = '#f4ecf4';
@@ -271,12 +317,12 @@ face(6, () => { g.save(); g.translate(0, -.02); for (let i = 0; i < 12; i++) { g
 face(7, () => { dome(.31, -.36, .42); path(() => { g.moveTo(-.4, -.5); g.lineTo(.3, -.5); g.quadraticCurveTo(.44, -.48, .68, -.4); g.quadraticCurveTo(.46, -.26, .3, -.24); g.lineTo(.24, -.12); g.lineTo(-.28, -.12); g.lineTo(-.32, -.24); g.lineTo(-.4, -.27) }, lin(0, -.5, 0, -.1, '#c4bcc6', '#7e7681', '#37323a')); line([[-.39, -.49], [.29, -.49]], shine + 'aa', .02); g.fillStyle = K; g.fillRect(-.31, -.45, .09, .06); line([[-.3, -.245], [.3, -.245]], K + '99', .018);
 	slot([[-.28, .0], [.28, .0], [.26, .11], [-.26, .11]], [[-.23, .035], [-.05, .035], [-.05, .075], [-.22, .075]]); g.save(); g.beginPath(); g.rect(.02, 0, .24, .11); g.clip(); glow([[.23, .035], [.05, .035], [.05, .075], [.22, .075]]); g.restore(); path(() => { g.moveTo(-.2, .22); g.lineTo(.2, .22); g.lineTo(.16, .44); g.lineTo(-.16, .44) }, lin(-.2, .2, .2, .44, '#8f8792', '#443e47'), .022); for (let i = -1; i < 2; i++) line([[i * .09, .27], [i * .08, .39]], K, .026) });
 face(8, () => { dome(.38); lit_(.38); eyes(); for (const [c, w] of [[K, .13], ['#c9baa5', .075]]) { line([[0, -.36], [0, .4]], c, w); line([[-.17, -.2], [.17, -.2]], c, w); arc(0, .14, .3, .35, PI - .35, c, w); arc(0, -.45, .07, 0, TAU, c, w * .62) } for (const s of [-1, 1]) path(() => { g.moveTo(s * .34, .12); g.lineTo(s * .37, .31); g.lineTo(s * .2, .26) }, '#c9baa5', .022); line([[-.02, -.34], [-.02, .4]], '#fff6e4aa', .014); for (const s of [-1, 1]) rivet(s * .3, -.1, .024) });
-return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png'), F4.toDataURL('image/webp', .86), F4.toDataURL('image/png')];
+return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png'), F4.toDataURL('image/webp', .86), F4.toDataURL('image/png'), F5.toDataURL('image/webp', .86), F5.toDataURL('image/png')];
 };
 (async () => {
 	const b = await chromium.launch(), p = await b.newPage(); p.on('pageerror', e => console.log(e.message));
 	const r = (await p.evaluate(draw)).map(s => Buffer.from(s.split(',')[1], 'base64'));
-	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]); fs.writeFileSync(out + 'floor4.webp', r[10]);
-	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]); fs.writeFileSync(process.argv[2] + 'floor4.png', r[11]) }
+	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]); fs.writeFileSync(out + 'floor4.webp', r[10]); fs.writeFileSync(out + 'floor5.webp', r[12]);
+	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]); fs.writeFileSync(process.argv[2] + 'floor4.png', r[11]); fs.writeFileSync(process.argv[2] + 'floor5.png', r[13]) }
 	console.log('пол', r[0].length >> 10, 'КБ, атлас', r[1].length >> 10, 'КБ'); await b.close();
 })();

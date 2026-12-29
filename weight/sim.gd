@@ -27,7 +27,7 @@ const CANCEL := -2                                # вместо угла: от�
 const RULES := {
 	"seed": 0,
 	"map": -1,                 # -1 выбирает seed
-	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки), 2 цех (и то и другое), 3 док (швартовые тумбы)
+	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки), 2 цех (и то и другое), 3 док (швартовые тумбы), 4 ледяная кузня (лёд)
 	"hp": 3,
 	"walk": 310,
 	"carry": 60,               # % скорости, пока раскручиваешь
@@ -41,6 +41,11 @@ const RULES := {
 	"post": 45000,             # тумба: отскок не тратится, и ядро снова летит на столько
 	"post_max": 2,             # больше двух тумб подряд за бросок не бывает
 	"kick": 130,               # и на столько процентов быстрее
+	"knock": [9000, 20000, 30000],   # удар отбрасывает на столько: силой 1, силой 2, насмерть
+	"ram": [0, 1, 3],          # и боец проламывает собой столько простых ящиков
+	"ice_push": 6,             # лёд: скорость догоняет стик на столько % за тик, когда ведёшь
+	"ice_glide": 5,            # и на столько тает, когда отпустил или раскручиваешь: скользишь дальше
+	"ice_run": 118,            # % скорости на льду
 	"lie": 45,                 # сколько лежит, прежде чем само покатится назад
 	"stuck": 70,               # застряло в ящике или котле: столько его не вырвать
 	"pull": 1500,              # «К ядру»: с такой скоростью цепь несёт бойца, в полёте его не задеть
@@ -87,7 +92,7 @@ const HUB := 4 * W + 7        # середина поля
 const DROP := 80              # подвоз: тень видна столько тиков до падения
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const STARTS: Array[Vector2i] = [Vector2i(5000, 5000), Vector2i(145000, 85000), Vector2i(145000, 5000), Vector2i(5000, 85000)]
-## Четверть поля: [колонны, котлы, решётки первой половины, решётки второй, швартовые тумбы]. Остальные три четверти - отражения, поэтому углы равны.
+## Четверть поля: [колонны, котлы, решётки первой половины, решётки второй, швартовые тумбы, лёд]. Остальные три четверти - отражения, поэтому углы равны.
 const ARENAS := [
 	[
 		[[Vector2i(2, 2), Vector2i(5, 2), Vector2i(7, 3), Vector2i(3, 4), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(4, 1)], [], []],
@@ -105,6 +110,10 @@ const ARENAS := [
 	[
 		[[Vector2i(4, 1), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [Vector2i(2, 2), Vector2i(5, 3)]],
 		[[Vector2i(1, 2), Vector2i(4, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [Vector2i(3, 3), Vector2i(6, 1)]],
+	],
+	[
+		[[Vector2i(1, 2), Vector2i(4, 1), Vector2i(5, 3), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [], [Vector2i(2, 0), Vector2i(3, 0), Vector2i(2, 1), Vector2i(3, 1), Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2), Vector2i(6, 2), Vector2i(7, 2), Vector2i(6, 3), Vector2i(7, 3), Vector2i(4, 3), Vector2i(5, 4), Vector2i(6, 4), Vector2i(7, 4)]],
+		[[Vector2i(2, 1), Vector2i(4, 2), Vector2i(6, 3), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [], [Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0), Vector2i(6, 0), Vector2i(7, 0), Vector2i(4, 1), Vector2i(5, 1), Vector2i(6, 1), Vector2i(7, 1), Vector2i(1, 2), Vector2i(1, 3), Vector2i(2, 3), Vector2i(3, 3), Vector2i(4, 3), Vector2i(2, 4), Vector2i(3, 4), Vector2i(4, 4), Vector2i(5, 4)]],
 	],
 ]
 
@@ -151,6 +160,10 @@ class Player:
 	var bumped := false
 	var shover := -1          # кто последним толкнул: ему и засчитают решётку
 	var shoved := -999
+	var ix := 0               # скольжение по льду: скорость за тик, 1/16 единицы
+	var iy := 0
+	var ram := 0              # сколько ящиков ещё проломит собой
+	var wreck := 0            # выбит, тело ещё летит
 
 	func way() -> int: return face if aim < 0 else aim
 
@@ -185,6 +198,7 @@ var cells := PackedByteArray()
 var loot := {}                # клетка -> что внутри
 var lit := {}                 # клетка -> {t, by}
 var grates := {}              # клетка -> 0 или 1: половина решёток
+var ice := {}                 # клетка -> true: здесь скользят
 var blasts: Array = []        # {cells, t, by}
 var items: Array = []         # {x, y, kind, t}
 var drops: Array = []         # подвоз в воздухе: {c, kind, loot, t}
@@ -264,6 +278,9 @@ func _build() -> void:
 	if maps[map].size() > 4:
 		for v: Vector2i in maps[map][4]:
 			for q: Vector2i in mirrors(v): cells[q.y * W + q.x] = POST
+	if maps[map].size() > 5:
+		for v: Vector2i in maps[map][5]:
+			for q: Vector2i in mirrors(v): ice[q.y * W + q.x] = true
 	var hard := []                                 # кованые: в них лежит лучшее
 	var soft := []
 	var shared := []
@@ -448,6 +465,7 @@ func step(inp: Array) -> void:
 		var p := players[ORDER[tick % 24][n]]          # никто не ходит всегда первым, ни в какой паре
 		if p.alive:
 			_player(p, inp[p.id])
+		else: _wreck(p)
 	_apart()
 	for c in cores:
 		_core(c)
@@ -532,13 +550,107 @@ func _player(p: Player, inp: Array) -> void:
 	if p.open > 0: v = v * 25 / 100
 	var ox := p.x
 	var oy := p.y
-	_walk(p, sx * v / 100 + p.kx, sy * v / 100 + p.ky)
-	p.kx = p.kx * 86 / 100
-	p.ky = p.ky * 86 / 100
+	if p.kx != 0 or p.ky != 0: _flung(p)
+	_glide(p, sx * v / 100, sy * v / 100, l > 20)
 	if l > 20:
 		p.face = angle(sx, sy)
 	p.vx = p.x - ox
 	p.vy = p.y - oy
+
+## Ход. На льду скорость не меняется сразу: разгоняешься и тормозишь скольжением.
+func _glide(p: Player, dx: int, dy: int, led: bool) -> void:
+	if ice.has(cell(p.x, p.y)):
+		var k: int = rules.ice_push if led and p.core < 0 else rules.ice_glide
+		dx = dx * int(rules.ice_run) / 100 * 16
+		dy = dy * int(rules.ice_run) / 100 * 16
+		p.ix += (dx - p.ix) * k / 100
+		p.iy += (dy - p.iy) * k / 100
+	else:
+		p.ix = dx * 16
+		p.iy = dy * 16
+	if absi(p.ix) < 160 and not led: p.ix = 0
+	if absi(p.iy) < 160 and not led: p.iy = 0
+	var ox := p.x
+	var oy := p.y
+	_walk(p, p.ix / 16, p.iy / 16)
+	if absi(p.x - ox) * 2 < absi(p.ix / 16): p.ix = (p.x - ox) * 16      # упёрся: скольжение погасло
+	if absi(p.y - oy) * 2 < absi(p.iy / 16): p.iy = (p.y - oy) * 16
+
+## Сбитый летит: простые ящики проламывает собой, об остальное ударяется.
+func _flung(p: Player) -> void:
+	var v := root(p.kx * p.kx + p.ky * p.ky)
+	var n := v / 1500 + 1
+	for s in n:
+		var dx := p.kx / n
+		var dy := p.ky / n
+		for axis in 2:
+			var x := p.x + (dx if axis == 0 else 0)
+			var y := p.y + (dy if axis == 1 else 0)
+			if x == p.x and y == p.y: continue
+			var side := x < x0 + BR or x > x1 - BR or y < y0 + BR or y > y1 - BR
+			if not side and _blocked(x, y) and not _blocked(p.x, p.y): side = not _ram(p, x, y, axis)
+			if not side:
+				p.x = x
+				p.y = y
+				continue
+			if absi(p.kx if axis == 0 else p.ky) > 900:
+				events.append({"e": "slam", "p": p.id, "x": p.x, "y": p.y, "dx": signi(p.kx) if axis == 0 else 0, "dy": signi(p.ky) if axis == 1 else 0, "v": v})
+			if axis == 0:
+				p.kx = -p.kx / 5
+				dx = 0
+			else:
+				p.ky = -p.ky / 5
+				dy = 0
+	var k := 93 if ice.has(cell(p.x, p.y)) else 86      # по льду летит вдвое дальше
+	p.kx = p.kx * k / 100
+	p.ky = p.ky * k / 100
+	if absi(p.kx) + absi(p.ky) < 40:
+		p.kx = 0
+		p.ky = 0
+		p.ram = 0
+
+## Боец влетает в то, что стоит в клетке. true - проломил, дорога открыта.
+func _ram(p: Player, x: int, y: int, axis: int) -> bool:
+	for turn_ in 2:                                # тело может зацепить два ящика сразу
+		var best := -1
+		var near_ := 1 << 30
+		for cy in [(y - BR) / U, (y + BR - 1) / U]:
+			for cx in [(x - BR) / U, (x + BR - 1) / U]:
+				if empty(cx, cy): continue
+				var off := absi(cy * U + U / 2 - y) if axis == 0 else absi(cx * U + U / 2 - x)
+				if off < near_:
+					near_ = off
+					best = cy * W + cx
+		if best < 0: return true
+		var by := p.shover if tick - p.shoved < 90 else -1
+		if cells[best] == IRON and p.ram > 0:          # кованый держит, но оковы слетают
+			p.ram = 0
+			cells[best] = CRATE
+			changed += 1
+			var m := mid(best)
+			events.append({"e": "dent", "p": by, "x": m.x, "y": m.y})
+			return false
+		if cells[best] != CRATE or p.ram <= 0: return false
+		p.ram -= 1
+		_break(best, by)
+		p.kx = p.kx * 85 / 100
+		p.ky = p.ky * 85 / 100
+	return not _blocked(x, y)
+
+## Выбитый: тело ещё летит и ломает, на исход боя не влияет.
+func _wreck(p: Player) -> void:
+	if p.wreck <= 0: return
+	p.wreck -= 1
+	_flung(p)
+	if absi(p.kx) + absi(p.ky) < 350: p.wreck = 0
+	if p.wreck == 0: events.append({"e": "wreck", "p": p.id, "x": p.x, "y": p.y})
+
+## Бой решён, но последний сбитый ещё не долетел.
+func coast() -> bool:
+	events.clear()
+	if not players.any(func(p): return p.wreck > 0): return false
+	for p in players: _wreck(p)
+	return true
 
 func _blocked(x: int, y: int) -> bool:
 	for cy in [(y - BR) / U, (y + BR - 1) / U]:
@@ -1033,11 +1145,16 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 		p.shield = false
 		events.append({"e": "block", "p": p.id, "by": by, "x": p.x, "y": p.y})
 		return
+	var force := clampi(dmg, 1, 3) - 1
 	dmg = mini(dmg, p.hp)
 	p.hp -= dmg
-	var k := per(400 + 120 * mini(dmg, 3))
+	if p.hp <= 0: force = 2
+	var k: int = rules.knock[force] * 14 / 100          # с торможением 0,86 за тик пролетит ровно столько
 	p.kx = dx * k / 1000
 	p.ky = dy * k / 1000
+	p.ram = rules.ram[force]
+	p.ix = 0
+	p.iy = 0
 	if p.core >= 0:                               # удар выбивает ядро из рук
 		var c := cores[p.core]
 		p.core = -1
@@ -1048,6 +1165,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	if p.hp > 0:
 		return
 	p.alive = false
+	p.wreck = 45
 	p.place = 1 + players.filter(func(q): return q.alive).size()
 	if by >= 0 and by != p.id: players[by].kills += 1
 	events.append({"e": "out", "p": p.id, "by": by, "x": p.x, "y": p.y})
@@ -1159,7 +1277,7 @@ func _items() -> void:
 ## Чтобы арена не пустела: сверху опускаются ящики, а когда котлов не осталось, то и котлы.
 func _supply() -> void:
 	if rules.blocks and duel == 0 and tick >= rules.supply[0] and (tick - rules.supply[0]) % int(rules.supply[1]) == 0:
-		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) or not grates.is_empty() or cells.has(POST) else BOILER]:
+		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) or not grates.is_empty() or cells.has(POST) or not ice.is_empty() else BOILER]:
 			for n in 40:
 				var v := Vector2i(roll(8), roll(5))
 				var m := v * U + Vector2i(U / 2, U / 2)

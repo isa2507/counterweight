@@ -17,6 +17,9 @@ var opt := {}
 var lesson := 0
 var fresh := true            # первый бой: показать подсказку
 var streak := 0
+var felled := {}
+var duck := 0.0
+var tune := -60.0
 var streak_t := 0
 var was := 0
 var music: Array[AudioStreamPlayer] = []
@@ -29,6 +32,7 @@ var beaten := []                 # кого выбил ты
 var killer := -1                 # кто выбил тебя
 var paused := false
 var told := 0                    # подсказки первых боёв
+var frozen := 0                      # сколько боёв на льду уже начато: подсказка только в первом
 var moored := false                   # своё ядро уже отскакивало от тумбы: подсказка больше не нужна
 var steamed := false             # подсказку про решётки уже видел
 
@@ -37,7 +41,7 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -136,6 +140,8 @@ func start(m: int) -> void:
 		rules["arena"] = menu.tour - 1 if menu.tour > 0 else open[turn % open.size()]
 		if menu.tour == 0: turn += 1
 	sim = Weight.new(rules)
+	if m > 0 and int(rules.arena) == 4: frozen += 1
+	felled.clear()
 	rivals = ladder.next.duplicate() if m == 1 else [0, 1, 2]
 	if m == 2 or m < 0:
 		rivals = range(WeightLadder.RIVALS.size())
@@ -234,6 +240,9 @@ func _physics_process(_dt: float) -> void:
 		if after == 0: _finish(sim.players[ME].place)
 	if sim.over:
 		view.prev = view.cur
+		if sim.coast():                                # исход решён, но последний сбитый ещё летит
+			view.sync()
+			_react()
 		return
 	var inp := []
 	for i in 4:
@@ -290,6 +299,7 @@ func _teach() -> void:
 		hud.tip = "Стены: %d" % (gate / 60 + 1) if gate > 0 else ""
 		if sim.rules.chest > 0 and sim.duel == 0 and sim.tick > sim.rules.chest - 900 and sim.tick < sim.rules.chest: hud.tip = "Сундук: %d" % ((sim.rules.chest - sim.tick) / 60 + 1)
 		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
+		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 8 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
 		if mode == 1 and ladder.fights > 2: return
 		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
 		elif sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:40. Пока ломай ящики и собирай усиления"
@@ -331,8 +341,10 @@ func _mix() -> void:
 		if sim.players.any(func(q): return q.id != ME and q.alive and me.alive and sim.near(me, q.x, q.y, 50000)): want += 0.35
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
 	var on := mode >= 0 and hud.active or mode >= 0 and opt.has("auto") or mode >= 0 and not sim.over
-	music[0].volume_db = move_toward(music[0].volume_db, -13.0 if on else -60.0, 0.8)
-	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 if on else -60.0
+	duck = maxf(0, duck - 0.022)
+	tune = move_toward(tune, -13.0 if on else -60.0, 0.8)
+	music[0].volume_db = tune - 16.0 * minf(1.0, duck * 1.4)
+	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
 
 func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 	if (mode < 0 or hud.menu.visible) and not always:
@@ -407,17 +419,24 @@ func _react() -> void:
 				_sound("shield", v - 2)
 				if e.p == ME: hud.pop("Щит спас")
 			"hit":
-				_sound("heavy" if e.dmg >= 2 else "hit", v)
-				if mine: _buzz(35 * mini(e.dmg, 3))
+				_sound("ruin" if e.kill else ("smash" if e.dmg >= 2 else "hit"), v, randf_range(0.94, 1.05))
+				hud.struck(e.p, e.dmg)
+				if mine:
+					_buzz(35 * mini(e.dmg, 3))
+					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
 					hud.pop({"back": "Рывком!", "blast": "Котлом!", "steam": "Загнал в пар!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
 				elif e.p == ME and not e.kill: hud.pop("Паром: -1" if e.how == "steam" else "-%d" % e.dmg)
+			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
+			"wreck":
+				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)
+				if felled.has(e.p) and sim.players[ME].alive: hud.shout(felled[e.p], 1.3)
+				felled.erase(e.p)
 			"out":
-				_sound("out", v)
 				if e.by == ME and e.p != ME:
 					streak = streak + 1 if streak_t > 0 else 1
 					streak_t = 60 * 12
-					hud.shout(["Выбит!", "Двойной!", "Тройной!"][mini(streak, 3) - 1], 1.3)
+					felled[e.p] = ["Выбит!", "Двойной!", "Тройной!"][mini(streak, 3) - 1]      # крикнем, когда тело долетит
 					beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false

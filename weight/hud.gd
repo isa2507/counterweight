@@ -197,8 +197,18 @@ func _draw_turn() -> void:
 	var w := bold.get_string_size("Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110).x
 	turn.draw_string(bold, Vector2(s.x / 2 - w / 2, s.y / 2 + 300), "Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110, BONE)
 
+var hurt := [0.0, 0.0, 0.0, 0.0]      # плашка вздрагивает, потерянное деление вспыхивает
+var lost := [0, 0, 0, 0]
+var sting := 0.0                      # красный край экрана: попали в тебя
+func struck(i: int, n: int) -> void:
+	hurt[i] = 1.0
+	lost[i] = n
+	if i == 0: sting = minf(1.0, 0.45 + 0.3 * n)
+
 func _process(dt: float) -> void:
 	if turn.visible: turn.queue_redraw()
+	for i in 4: hurt[i] = maxf(0, hurt[i] - dt * 2.6)
+	sting = maxf(0, sting - dt * 1.9)
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
 	if sim == null: return
@@ -224,6 +234,8 @@ func _draw_pad() -> void:
 		_text(bold if q[2] else font, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:!?-×", q[0], Color(1, 1, 1, 0.004), 0, 0)
 		if q[1]: pad.draw_string_outline(bold, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789:!-", HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
+	if sting > 0:
+		for n in 5: pad.draw_rect(Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n)), false, 9.5)
 	for i in 4:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
@@ -334,6 +346,7 @@ func _plate(i: int, s: Vector2) -> void:
 		w = 236
 		x = 8 + i * (w + 8) if i < 2 else s.x - (4 - i) * (w + 8)
 		y = 4
+	if hurt[i] > 0: x += sin(hurt[i] * 34.0) * 7.0 * hurt[i] * hurt[i]
 	var tall := h > 60
 	var on := 1.0 if p.alive else 0.4
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
@@ -345,6 +358,7 @@ func _plate(i: int, s: Vector2) -> void:
 	var bw := (w - 26) / n if tall else 17.0
 	for k in n:
 		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp else Color("4a4043"))
+		if hurt[i] > 0 and k >= p.hp and k < p.hp + lost[i]: pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10).grow(7.0 * (1.0 - hurt[i])), Color(1.0, 0.93, 0.84, hurt[i]))
 	var tail := x + w - (58 if p.kills > 0 else 18)
 	if p.shield: _icon(Vector2(tail, y + 17) if tall else Vector2(x + w - 13, y + 14), WeightView.SHIELD, 30 if tall else 24, on)
 	for u in 3:                                      # ход, жар, цепь: по три уровня

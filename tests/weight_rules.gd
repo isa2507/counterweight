@@ -369,6 +369,69 @@ func _init() -> void:
 	ok("в доке восемь тумб, и дуэль их не убирает", s.cells.count(Weight.POST) == 8 and s.cells.count(Weight.CRATE) == 0, s.cells.count(Weight.POST))
 	ok("подвоз не приносит в док котлы", not range(8).any(func(n): return _brings(n)))
 
+	# удар ломает: сбитый летит и проламывает собой ящики
+	for row: Array in [[1, 0.9, 1], [2, 1.7, 0], [3, 3.0, 0]]:           # сила, сколько клеток, остался ли ящик
+		s = clear()
+		put(s, 0, 10.5, 4.5); put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+		if row[0] == 3: s.players[0].hp = 3
+		var clean_ := clear()
+		put(clean_, 0, 10.5, 4.5); put(clean_, 1, 14.5, 8.5); put(clean_, 2, 14.5, 0.5); put(clean_, 3, 0.5, 8.5)
+		block(s, 9, 4, Weight.CRATE)
+		for z: Weight in [s, clean_]:
+			z._hit(z.players[0], 1, row[0], "fly", -1000, 0, z.players[0].x, z.players[0].y)
+		var seen_ := run(s, 60)
+		run(clean_, 60)
+		var gone_ := (105000 - clean_.players[0].x) / 10000.0
+		ok("сила %d отбрасывает на %.1f клетки" % [row[0], [0.9, 2.0, 3.0][row[0] - 1]], absf(gone_ - [0.9, 2.0, 3.0][row[0] - 1]) < 0.25, gone_)
+		ok("сила %d: ящик за спиной %s" % [row[0], "цел" if row[2] else "проломлен"], (s.cells[4 * 15 + 9] == Weight.CRATE) == (row[2] == 1) and has(seen_, "break") == 1 - row[2], s.players[0].x)
+	s = clear()
+	put(s, 0, 10.5, 4.5); put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+	block(s, 9, 4, Weight.IRON)
+	s._hit(s.players[0], 1, 2, "fly", -1000, 0, 105000, 45000)
+	var slams := run(s, 40)
+	ok("кованый держит: оковы слетели, боец ударился", s.cells[4 * 15 + 9] == Weight.CRATE and has(slams, "slam") == 1 and s.players[0].x >= 103000, [has(slams, "slam"), s.players[0].x])
+	s = clear()
+	put(s, 0, 10.5, 4.5); put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+	for x in [9, 8, 7, 6]: block(s, x, 4, Weight.CRATE)
+	s._hit(s.players[0], 1, 3, "fly", -1000, 0, 105000, 45000)
+	var fall := run(s, 60)
+	ok("смертельный проносит тело сквозь ящики, ломает не больше трёх", not s.players[0].alive and has(fall, "break") in [2, 3] and s.players[1].crates == has(fall, "break") and s.cells[4 * 15 + 6] == Weight.CRATE, has(fall, "break"))
+	ok("тело долетело ровно один раз, место не изменилось", has(fall, "wreck") == 1 and s.players[0].place == 4)
+	s = clear()
+	s.players[2].alive = false; s.players[3].alive = false
+	put(s, 0, 10.5, 4.5); put(s, 1, 14.5, 8.5)
+	s._hit(s.players[0], 1, 3, "fly", -1000, 0, 105000, 45000)
+	run(s, 1)
+	var flew := 0
+	while s.coast(): flew += 1
+	ok("последний удар боя тоже видно до конца", s.over and s.winner == 1 and flew > 10 and s.players[0].x < 80000, [flew, s.players[0].x])
+
+	# лёд
+	var slip := []
+	for icy in 2:
+		s = clear({"arena": 4})
+		s.ice.clear()
+		if icy: for i in s.cells.size(): s.ice[i] = true
+		put(s, 0, 2.5, 4.5); put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+		run(s, 6, [[100, 0, 0, -1, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+		var start_ := s.players[0].x - 25000
+		run(s, 60, [[100, 0, 0, -1, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+		var top_ := s.players[0].vx
+		var from_ := s.players[0].x
+		run(s, 60)
+		slip.append([start_, top_, s.players[0].x - from_])
+	ok("по льду разгоняешься дольше, но бежишь быстрее", slip[1][0] < slip[0][0] * 0.6 and slip[1][1] > slip[0][1] * 1.1, slip)
+	ok("отпустил стик - скользишь от одной до двух клеток", slip[0][2] == 0 and slip[1][2] > 10000 and slip[1][2] < 20000, slip)
+	s = clear({"arena": 4})
+	s.ice.clear()
+	for i in s.cells.size(): s.ice[i] = true
+	put(s, 0, 12.5, 4.5); put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+	s._hit(s.players[0], 1, 2, "fly", -1000, 0, 125000, 45000)
+	run(s, 90)
+	ok("по льду сбитый летит вдвое дальше", 125000 - s.players[0].x > 36000 and 125000 - s.players[0].x < 44000, 125000 - s.players[0].x)
+	s = Weight.new({"seed": 1, "arena": 4})
+	ok("лёд лежит одинаково у всех углов", not s.ice.is_empty() and s.ice.keys().all(func(i): return s.ice.has(134 - i) and s.ice.has(i / 15 * 15 + 14 - i % 15)) and not s.ice.has(0))
+
 	# замки на стенах
 	s = Weight.new({"seed": 3})
 	var gates := s.cells.count(Weight.GATE)
@@ -475,7 +538,7 @@ func _init() -> void:
 	var even := true
 	var full := 0
 	for n in 60:
-		var z := Weight.new({"seed": n, "arena": n % 4})
+		var z := Weight.new({"seed": n, "arena": n % 5})
 		for i in z.cells.size():
 			var v := Vector2i(i % 15, i / 15)
 			for q: Vector2i in Weight.mirrors(v):
@@ -493,7 +556,7 @@ func _init() -> void:
 	var wrong := {"ядро в колонне": 0, "боец в ящике": 0, "за бортом": 0, "нечётный подвоз": 0}
 	var leaks := 0                                    # до любого соперника нужно сломать хотя бы один кованый ящик
 	for n in 60:
-		var z := Weight.new({"seed": 500 + n, "arena": n % 4})
+		var z := Weight.new({"seed": 500 + n, "arena": n % 5})
 		var seen := {0: true}
 		var q := [0]
 		while not q.is_empty():
@@ -506,7 +569,7 @@ func _init() -> void:
 		if seen.has(14) or seen.has(8 * 15) or seen.has(8 * 15 + 14): leaks += 1
 	ok("четверти отделены запертыми стенами: раньше срока к сопернику не попасть", leaks == 0, leaks)
 
-	for turn_ in 8:
+	for turn_ in 10:
 		var z := Weight.new({"seed": 5, "arena": turn_ / 2})
 		var bots := []
 		for i in 4: bots.append(WeightBot.new(i, 77 + i, 0.6))
@@ -525,7 +588,7 @@ func _init() -> void:
 				if in_box[p.id] > 40: wrong["боец в ящике"] += 1
 		marks.append([sum, z.tick, z.winner])
 	ok("усиления не выше трёх уровней", peak.max() <= 3, peak)
-	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5] and marks[6] == marks[7], marks)
+	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5] and marks[6] == marks[7] and marks[8] == marks[9], marks)
 	ok("никто не застревает и не вылетает", wrong.values().max() == 0, wrong)
 	s = clear({"press": [4, 6, 8, 10]})
 	run(s, 11 * 60)

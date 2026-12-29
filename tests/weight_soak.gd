@@ -49,6 +49,7 @@ func _init() -> void:
 		var hit := false
 		var last := 0
 		var gap := 0
+		var prev_hit := -999
 		while not sim.over:
 			var inp := []
 			for b in bots: inp.append(b.think(sim))
@@ -72,6 +73,8 @@ func _init() -> void:
 			for e in sim.events:
 				r.ev[e.e] = r.ev.get(e.e, 0) + 1
 				if e.e in ["break", "throw", "back", "blast", "lit", "clash", "hit", "block", "perfect", "pick", "out", "bounce", "land", "miss", "dropped"]: r.loud += 1
+				if e.e == "break" and prev_hit >= sim.tick - 60 and sim.players.any(func(q): return (q.kx != 0 or q.ky != 0) and absi(q.x - e.x) + absi(q.y - e.y) < 16000): r.ev["ram"] = r.ev.get("ram", 0) + 1
+				if e.e == "hit": prev_hit = sim.tick
 				if e.e == "bounce" and e.post >= 0: r.ev["post"] = r.ev.get("post", 0) + 1
 				if e.e == "hit" and e.how == "fly" and e.by >= 0 and sim.cores.any(func(k): return k.posts > 0 and k.state == Weight.LIE and k.t >= sim.rules.lie - 1 and absi(k.x - e.x) + absi(k.y - e.y) < 200): r.ev["post_hit"] = r.ev.get("post_hit", 0) + 1
 				if e.e == "miss": r.why[e.why] = r.why.get(e.why, 0) + 1

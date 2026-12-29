@@ -11,7 +11,7 @@ const EMBER := Color("d8542f")
 const HOT := WeightHud.EMBER
 const STEEL := Color("3a3337")
 const POWER := ["обычные", "сильные", "чемпионские"]
-const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док"]
+const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
 var hud: WeightHud
 var faces: Texture2D
