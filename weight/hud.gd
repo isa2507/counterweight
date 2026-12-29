@@ -344,8 +344,8 @@ func _plate(i: int, s: Vector2) -> void:
 	var bw := (w - 26) / n if tall else 17.0
 	for k in n:
 		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp else Color("4a4043"))
-	var tail := x + w - (46 if p.kills > 0 else 16)
-	if p.shield: _icon(Vector2(tail, y + 17) if tall else Vector2(x + w - 13, y + 14), WeightView.SHIELD, 34 if tall else 24, on)
+	var tail := x + w - (58 if p.kills > 0 else 18)
+	if p.shield: _icon(Vector2(tail, y + 17) if tall else Vector2(x + w - 13, y + 14), WeightView.SHIELD, 30 if tall else 24, on)
 	for u in 3:                                      # ход, жар, цепь: по три уровня
 		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 131 + u * 32, y + 24)
 		_icon(o, WeightView.ICON[u], 28 if tall else 26, on if p.up[u] > 0 else on * 0.35)

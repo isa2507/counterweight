@@ -252,6 +252,17 @@ func _init() -> void:
 		if r == "отбор" and (c.by != 0 or s.players[0].core != 1 or s.level(c.heat) != 3 or s.players[0].hp != 3): ok("отобранное в руках и на ступень сильнее", false, [c.by, c.heat])
 	ok("отбор выходит только в узком окне 4-8 тиков", marks_.get("отбор", 0) >= 4 and marks_.get("отбор", 0) <= 8, marks_)
 	print("     (окно отбора, тиков: ", marks_, ")")
+	s = clear()                                      # нажал отбор и тут же бросок: своё гаснет, лишних бросков нет
+	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
+	s.players[0].face = 0
+	shot(s, 1, 11.0, 4.5, 2)
+	for t in 60:
+		if s.near(s.players[0], s.cores[1].x, s.cores[1].y, 10200): break
+		s.step(STAY)
+	ev = run(s, 1, [[0, 0, 0, -1, 1], Weight.NONE, Weight.NONE, Weight.NONE]) + run(s, 8, HOLD)
+	var two := s.cores[0].state
+	ev += run(s, 400)
+	ok("отбор во время своей раскрутки не ломает ядра", has(ev, "perfect") == 1 and two == Weight.HOME and has(ev, "throw") == 1 and s.players[0].core == -1, [has(ev, "perfect"), two, has(ev, "throw"), s.players[0].core])
 	s = clear()
 	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
 	s.players[0].face = Weight.Q

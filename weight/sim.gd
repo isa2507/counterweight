@@ -755,6 +755,7 @@ func _grab(p: Player) -> void:
 
 func _catch(p: Player, c: Core) -> void:
 	var from := c.by
+	if p.core >= 0: cores[p.core].state = HOME     # успел начать раскрутку своего: оно гаснет, руки заняты чужим
 	c.heat = rules.steps[mini(2, c.power)]         # отобранное сильнее на ступень
 	c.by = p.id
 	c.state = HOLD

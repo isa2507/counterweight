@@ -177,7 +177,9 @@ func _rank(at: Vector2, w: float, pts: float, rank: int, flash := 0.0) -> void:
 	draw_rect(bar, Color("120f11"))
 	var part := clampf((pts - lo) / float(hi - lo), 0, 1) if hi > 0 else 1.0
 	draw_rect(Rect2(bar.position + Vector2(3, 3), Vector2((w - 6) * part, 18)), HOT)
-	if hi > 0: _text(hud.font, at + Vector2(0, 190), "До ранга «%s» ещё %d. Подарок: %s" % [WeightLadder.RANKS[rank + 1][0], hi - int(pts), WeightLadder.gift(rank + 1)], 21, DIM, 1, w)
+	if hi > 0:
+		_text(hud.bold, at + Vector2(w, 122), "ещё %d" % (hi - int(pts)), 22, HOT, 2)
+		_text(hud.font, at + Vector2(0, 190), "Дальше «%s»: %s" % [WeightLadder.RANKS[rank + 1][0], WeightLadder.gift(rank + 1)], 22, DIM, 1, w)
 	else: _text(hud.font, at + Vector2(0, 190), "Вершина лестницы. Очков: %d" % int(pts), 21, DIM, 1, w)
 
 ## Кто в следующем бою: три соперника, у каждого счёт до его шлема.
