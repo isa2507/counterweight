@@ -62,6 +62,7 @@ const RULES := {
 	"fill": 95,                # % клеток с ящиками
 	"walls": true,             # стены из кованых ящиков между четвертями; в разминке их нет
 	"iron": 65,                # % кованых в своей четверти; граница четвертей кованая вся
+	"scald": 24,               # столько тиков у сбитого ударом, чтобы сойти с решётки
 	"steam": [180, 60, 30, 300],   # решётка: молчит, краснеет, бьёт, весь круг; вторая половина решёток сдвинута на полкруга
 	"items": true,
 	"blocks": true,
@@ -1056,6 +1057,7 @@ func vent(i: int, ahead := 0) -> Vector2:
 	return Vector2.ZERO
 
 ## Пар снимает одно деление. Кто пролетает над решёткой на цепи, того не задевает.
+## Неуязвимость после удара ядром от пара не спасает: сбитому на решётку даётся миг, чтобы сойти.
 func _steam() -> void:
 	for i: int in grates:
 		var v := vent(i)
@@ -1065,7 +1067,8 @@ func _steam() -> void:
 		if v.y == 0.0: events.append({"e": "steam", "x": m.x, "y": m.y})
 		for n in PLAYERS:
 			var p := players[ORDER[tick % 24][n]]
-			if not p.alive or p.safe > 0 or p.pull > 0 or absi(p.x - m.x) > 5500 or absi(p.y - m.y) > 5500: continue
+			var spared: bool = p.safe > 0 and (p.shoved != p.struck or tick - p.struck < rules.scald)
+			if not p.alive or spared or p.pull > 0 or absi(p.x - m.x) > 5500 or absi(p.y - m.y) > 5500: continue
 			_hit(p, p.shover if tick - p.shoved < 90 else -1, 1, "steam", 0, 0, p.x, p.y)
 
 # ---------- усиления и подвоз ----------

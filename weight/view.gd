@@ -39,7 +39,6 @@ var whirl := [0.0, 0.0, 0.0, 0.0]   # угол раскрутки ядра во�
 var box := Rect2(0, 0, 1280, 720)
 var zoom := 0.0
 var focus := Rect2(0, 0, 15, 9)
-var portrait := false
 var clock := 0.0
 var step_ := [0.0, 0.0, 0.0, 0.0]
 var coach := false               # разминка: кольцо сжимается к мигу отбора
@@ -241,12 +240,11 @@ func _process(dt: float) -> void:
 	focus.position = focus.position.lerp(want.position, minf(1, dt * 1.6))
 	focus.size = focus.size.lerp(want.size, minf(1, dt * 1.6))
 	var f := (lens if lens.size.x > 0 else focus).grow(0.30)
-	var size := Vector2(f.size.y, f.size.x) if portrait else f.size
-	zoom = minf(minf(box.size.x / size.x, box.size.y / size.y), 1.45 * minf(box.size.x / (9.6 if portrait else 15.6), box.size.y / (15.6 if portrait else 9.6)) if lens.size.x == 0 else 1e9)
-	world.rotation = PI / 2 if portrait else 0.0
+	var size := f.size
+	zoom = minf(minf(box.size.x / size.x, box.size.y / size.y), 1.45 * minf(box.size.x / 15.6, box.size.y / 9.6) if lens.size.x == 0 else 1e9)
 	world.scale = Vector2(zoom, zoom)
 	var off := Vector2(sin(clock * 71.0), cos(clock * 83.0)) * shake * zoom
-	world.position = box.get_center() - (f.get_center() * zoom).rotated(world.rotation) + off
+	world.position = box.get_center() - f.get_center() * zoom + off
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
 		if n != "blocks": layers[n].queue_redraw()
 	if drawn != sim.changed:
@@ -287,7 +285,7 @@ func _paint_ground(l: Node2D) -> void:
 		var can: bool = clean or not p.alive or sim.wants(p, it.kind)
 		var grow := 1.0 + 0.5 * maxf(0, 1.0 - it.t / 9.0)
 		var a := 1.0 if can else 0.4
-		put(l, ICON[it.kind], Vector2(it.x, it.y) / Weight.U, -world.rotation, (0.98 + 0.05 * sin(clock * 5.0 + it.x)) * grow, Color(1, 1, 1, a))
+		put(l, ICON[it.kind], Vector2(it.x, it.y) / Weight.U, 0, (0.98 + 0.05 * sin(clock * 5.0 + it.x)) * grow, Color(1, 1, 1, a))
 	l.draw_set_transform(Vector2.ZERO)
 
 ## Полосы на полу. Правило одно: цветная полоса - здесь ударит, и цвет говорит, насколько сильно.
@@ -420,9 +418,9 @@ func _core(l: Node2D, i: int) -> void:
 	else: put(l, RIM, at, 0, 1.03 * big, Color(TEAM[i].darkened(0.3), 0.8 if own.alive else 0.25))
 	if c.state == Weight.HOLD:                       # три деления вокруг бойца: сколько уже накрутил
 		var p := sim.players[c.by]
-		var up := Vector2.UP.rotated(-world.rotation)           # у верхнего края деления переезжают под бойца
+		var up := Vector2.UP           # у верхнего края деления переезжают под бойца
 		var low := not Rect2(0, 0, Weight.W, Weight.H).has_point(pos(p.id) + up * 0.95)
-		l.draw_set_transform(pos(p.id), -world.rotation)
+		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
 		for n in 3:
 			var a: float = sim.rules.steps[n]
@@ -525,7 +523,7 @@ func _paint_walls(l: Node2D) -> void:
 	for e: Dictionary in sim.drops:                 # падает сверху: уменьшается к полу
 		if e.t < 34:
 			var k := maxf(0, e.t / 34.0)
-			put(l, BOILER if e.kind == Weight.BOILER else CRATE_A, at_cell(e.c) - Vector2(0.5, 0.9).rotated(-world.rotation) * k * k, 0, 1.0 + 1.1 * k * k, Color(1, 1, 1, 1.0 - k * 0.6))
+			put(l, BOILER if e.kind == Weight.BOILER else CRATE_A, at_cell(e.c) - Vector2(0.5, 0.9) * k * k, 0, 1.0 + 1.1 * k * k, Color(1, 1, 1, 1.0 - k * 0.6))
 	l.draw_set_transform(Vector2.ZERO)
 	var a := Vector2(sim.x0, sim.y0) / Weight.U
 	var b := Vector2(sim.x1, sim.y1) / Weight.U
@@ -592,8 +590,8 @@ func _paint_marks(l: Node2D) -> void:
 			if m.distance_to(v) > 0.7: put(l, CHEVRON, m, d.angle(), 0.22, Color(BONE, 0.45))
 	l.draw_set_transform(Vector2.ZERO)
 	if sim.tick < 200:
-		var way := Vector2.UP.rotated(-world.rotation)
+		var way := Vector2.UP
 		var low := not Rect2(0, 0, Weight.W, Weight.H).has_point(pos(me) + way * 1.2)      # у верхнего края стрелка снизу
-		l.draw_set_transform(pos(me) + way * (1.0 + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), -world.rotation + (PI if low else 0.0))
+		l.draw_set_transform(pos(me) + way * (1.0 + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)
 		l.draw_colored_polygon(PackedVector2Array([Vector2(-0.24, -0.2), Vector2(0.24, -0.2), Vector2(0, 0.12)]), Color.WHITE)
 		l.draw_set_transform(Vector2.ZERO)

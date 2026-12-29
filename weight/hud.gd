@@ -27,7 +27,7 @@ var team: Array[Color] = WeightView.TEAM
 var atlas: Texture2D
 var active := false              # управляет человек
 var clean := false
-var portrait := false
+var turn := Control.new()       # просьба повернуть телефон: игра только горизонтальная
 var side := 0.0                  # ширина свободной полосы сбоку от поля
 var stick := Vector2.ZERO
 var stick_id := -1
@@ -85,6 +85,10 @@ func _ready() -> void:
 	again.pressed.connect(func(): play.emit(-1))
 	again.visible = false
 	add_child(again)
+	turn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	turn.visible = false
+	turn.draw.connect(_draw_turn)
+	add_child(turn)
 
 func _face(w: int) -> FontVariation:
 	var f := FontVariation.new()
@@ -139,13 +143,13 @@ func layout() -> void:
 	var w := minf(760, s.x - 60)
 	menu.size = Vector2(w, 0)
 	text.custom_minimum_size = Vector2(w, 0)
-	title.add_theme_font_size_override("font_size", 64 if portrait else 72)
+	title.add_theme_font_size_override("font_size", 72)
 	await get_tree().process_frame
 	menu.size = Vector2(w, 0)
 	menu.position = (s - menu.get_combined_minimum_size()) / 2
 	menu.position.x = (s.x - w) / 2
 	again.size = Vector2(300, 78)
-	again.position = Vector2(s.x / 2 - 150, s.y - (300 if portrait else 110))
+	again.position = Vector2(s.x / 2 - 150, s.y - 110)
 
 func shout(t: String, sec := 1.2) -> void:
 	big = t
@@ -179,17 +183,17 @@ func hands() -> Array:
 
 func fire_pos() -> Vector2:
 	var s := pad.size
-	return Vector2(s.x - 150, s.y - 170) if portrait else Vector2(s.x - maxf(118, side * 0.55), s.y - 150)
+	return Vector2(s.x - maxf(118, side * 0.55), s.y - 150)
 
 func grab_pos() -> Vector2:
-	return Vector2(pad.size.x - 322, pad.size.y - 96) if portrait else fire_pos() + Vector2(0, -196)
+	return fire_pos() + Vector2(0, -196)
 
 func home() -> Vector2:
 	var s := pad.size
-	return Vector2(160, s.y - 170) if portrait else Vector2(maxf(124, side * 0.55), s.y - 150)
+	return Vector2(maxf(124, side * 0.55), s.y - 150)
 
 func _input(e: InputEvent) -> void:
-	if not active:
+	if not active or turn.visible:
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -231,7 +235,20 @@ func _input(e: InputEvent) -> void:
 			v = stick_at - stick_from
 		stick = v / 76.0 if v.length() > 12.0 else Vector2.ZERO
 
+func _draw_turn() -> void:
+	var s := turn.size
+	turn.draw_rect(Rect2(Vector2.ZERO, s), Color("171416"))
+	var k := smoothstep(0.25, 0.7, fposmod(Time.get_ticks_msec() / 1800.0, 1.0))      # телефон ложится набок
+	turn.draw_set_transform(s / 2 - Vector2(0, 110), -k * PI / 2, Vector2(2, 2))
+	turn.draw_rect(Rect2(-62, -112, 124, 224), Color("d8542f"))
+	turn.draw_rect(Rect2(-52, -94, 104, 188), Color("2b2528"))
+	turn.draw_circle(Vector2(0, 103), 4.5, INK)
+	turn.draw_set_transform(Vector2.ZERO)
+	var w := bold.get_string_size("Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110).x
+	turn.draw_string(bold, Vector2(s.x / 2 - w / 2, s.y / 2 + 300), "Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110, BONE)
+
 func _process(dt: float) -> void:
+	if turn.visible: turn.queue_redraw()
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
 	pad.queue_redraw()
@@ -255,14 +272,14 @@ func _draw_pad() -> void:
 	for i in 4:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
-	_text(bold, Vector2(s.x / 2, 26) if portrait else (Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27)), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
+	_text(bold, Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
 	if hint != "" and not menu.visible:
-		var most := s.x - 90 if portrait else minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
+		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
 		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
 		var w := minf(box.x, most) + 44
 		var h := box.y + 18
 		var low := spot.y > view_mid                  # подсказка всегда на другой половине поля
-		var y := (s.y - 270 - h if not low else 172.0) if portrait else (s.y - 21 - h if not low else (65.0 if side <= 170 else 21.0))
+		var y := s.y - 21 - h if not low else (65.0 if side <= 170 else 21.0)
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, w, h), Color(INK, 0.88))
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, 5, h), EMBER)
 		pad.draw_multiline_string(font, Vector2(s.x / 2 - most / 2, y + 9 + font.get_ascent(26)), hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26, -1, BONE)
@@ -318,7 +335,7 @@ func _draw_fire(p: Weight.Player) -> void:
 		var t := c + d * 122.0
 		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id < 0 else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
-	if away and p.pull_cd == 0: _text(bold, c + Vector2(0, 114), "держи: к ядру", 21, BONE, 0, 8)
+	if away and p.pull_cd == 0: _text(bold, c - Vector2(0, 114), "держи: к ядру", 21, BONE, 0, 8)
 	if stuck: word_ = "Застряло"
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
@@ -340,11 +357,7 @@ func _plate(i: int, s: Vector2) -> void:
 	var h := 50.0
 	var x: float
 	var y: float
-	if portrait:
-		w = (s.x - 50) / 4
-		x = 10 + i * (w + 10)
-		y = 48
-	elif side > 170:                                 # широкий телефон: плашки сбоку от поля
+	if side > 170:                                 # широкий телефон: плашки сбоку от поля
 		w = minf(190, side - 16)
 		x = 8.0 if i < 2 else s.x - w - 8
 		y = 12 + (i % 2) * 104
@@ -353,8 +366,7 @@ func _plate(i: int, s: Vector2) -> void:
 		w = 236
 		x = 8 + i * (w + 8) if i < 2 else s.x - (4 - i) * (w + 8)
 		y = 4
-	var tall := h > 60 or portrait
-	if portrait: h = 92
+	var tall := h > 60
 	var on := 1.0 if p.alive else 0.4
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
 	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))

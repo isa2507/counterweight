@@ -70,16 +70,14 @@ func _wav(n: String) -> AudioStreamWAV:
 
 func _layout() -> void:
 	var w := get_window()
-	var tall := w.size.y > w.size.x
-	hud.portrait = tall
-	view.portrait = tall
-	w.content_scale_size = Vector2i(720, 1280) if tall else Vector2i(1280, 720)
+	hud.turn.visible = w.size.y > w.size.x and DisplayServer.is_touchscreen_available()      # на компьютере высокое окно не помеха
+	if hud.turn.visible: hud.reset()
 	await get_tree().process_frame
 	var s := get_viewport_rect().size
-	var top := 0.0 if hud.clean else (152.0 if tall else 0.0)
-	if not tall and not hud.clean and s.x - s.y * 15.6 / 9.6 < 340: top = 56.0
-	view.box = Rect2(0, top, s.x, s.y - top - (0.0 if hud.clean or not tall else 250.0))
-	hud.side = 0.0 if tall else (s.x - view.box.size.y * 15.6 / 9.6) / 2
+	var top := 0.0
+	if not hud.clean and s.x - s.y * 15.6 / 9.6 < 340: top = 56.0
+	view.box = Rect2(0, top, s.x, s.y - top)
+	hud.side = (s.x - view.box.size.y * 15.6 / 9.6) / 2
 	hud.layout()
 
 func start(m: int) -> void:
@@ -132,9 +130,6 @@ func _human() -> Array:
 	if k != Vector2.ZERO: s = k.normalized()
 	var h := hud.hands()
 	var pull: Vector2 = h[1]
-	if view.portrait:                              # поле повёрнуто, стик и прицел остаются по экрану
-		s = s.rotated(-PI / 2)
-		pull = pull.rotated(-PI / 2)
 	var a := -1
 	if h[2]: a = Weight.CANCEL
 	elif pull != Vector2.ZERO: a = Weight.angle(int(pull.x * 1000), int(pull.y * 1000))
@@ -154,6 +149,9 @@ func _process(_dt: float) -> void:
 				get_tree().quit(), CONNECT_ONE_SHOT)
 
 func _physics_process(_dt: float) -> void:
+	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
+		view.prev = view.cur
+		return
 	if wait > 0:
 		wait -= 1
 		view.prev = view.cur

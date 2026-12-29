@@ -303,6 +303,17 @@ func _init() -> void:
 	s.players[0].shover = 1; s.players[0].shoved = s.tick
 	ev = run(s, 40)
 	ok("потом бьёт паром на 1, удар засчитан толкнувшему", has(ev, "steam") == 1 and s.players[0].hp == 2 and ev.any(func(e): return e.e == "hit" and e.how == "steam" and e.by == 1), s.players[0].hp)
+	for wait_ in [30, 100]:                           # ударом на решётку: зазевался - пар, успел сойти - цел
+		s = clear()
+		put(s, 1, 7.9, 4.5); put(s, 0, 10.5, 4.5)
+		s.grates[4 * 15 + 7] = 0
+		s.tick = 240 - wait_
+		s._hit(s.players[1], 0, 1, "fly", -1000, 0, 79000, 45000)
+		run(s, 12)
+		var on: bool = absi(s.players[1].x - 75000) < 5500
+		var away := [Weight.NONE, [100, 0, 0, -1, 0], Weight.NONE, Weight.NONE]
+		run(s, 120, STAY if wait_ == 30 else away)
+		ok("сбит на решётку, %s" % ["зазевался: пар снял ещё 1 и только 1", "сошёл: цел"][int(wait_ == 100)], on and s.players[1].hp == [1, 2][int(wait_ == 100)], [on, s.players[1].hp, s.players[1].x])
 	s = clear()
 	put(s, 0, 8.6, 4.5)
 	s.grates[4 * 15 + 7] = 0
