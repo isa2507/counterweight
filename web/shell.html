@@ -52,18 +52,21 @@ let doc = null, busy = false, fresh = '', most = -1;
 const num = t => { try { return JSON.parse(t).count || 0 } catch { return -1 } };
 const local = () => { try { return localStorage.getItem('ladder') || '' } catch { return '' } };
 window.ladder = local();
-const push = async () => { if (!doc || busy || !fresh) return; if (num(fresh) < most) { fresh = ''; return } busy = true; const t = fresh; fresh = ''; try { await doc.set({ data: t }) } catch { } busy = false; push(); };
+const push = async () => { if (!doc || busy || !fresh) return; if (num(fresh) < most) { fresh = ''; return } busy = true; const t = fresh; fresh = ''; for (let n = 0; n < 2; n++) try { await doc.set({ data: t }); break } catch { await new Promise(r => setTimeout(r, 1500 + 1500 * Math.random())) } busy = false; push(); };
 window.keepLadder = t => { try { localStorage.setItem('ladder', t) } catch { } window.ladder = t; fresh = t; push(); };
 const cloud = (async () => {
   if (!window.claude || !claude.use) return;
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   const id = db && user && await user.id();
   if (!id) return;
-  const d = db.doc('data/users/' + id + '/ladder'), snap = await d.get(), t = snap.exists && String(snap.data().data || '') || '';
-  most = num(t);
-  if (num(t) > num(window.ladder)) { window.ladder = t; window.ladderLate = t; try { localStorage.setItem('ladder', t) } catch { } }
-  if (snap.exists || !(snap.metadata && snap.metadata.fromCache)) doc = d;
-  if (num(window.ladder) > num(t)) { fresh = window.ladder; push(); }
+  const d = db.doc('data/users/' + id + '/ladder');
+  await new Promise(ok => d.onSnapshot(snap => { // первым может прийти старый снимок с этого устройства, поэтому писать можно только после подтверждённого
+    const t = snap.exists && String(snap.data().data || '') || '', sure = !(snap.metadata && snap.metadata.fromCache);
+    most = Math.max(most, num(t));
+    if (num(t) > num(window.ladder)) { window.ladder = t; window.ladderLate = t; try { localStorage.setItem('ladder', t) } catch { } }
+    if (sure && !doc) { doc = d; if (num(window.ladder) > num(t)) { fresh = window.ladder; push(); } }
+    ok();
+  }, ok));
 })().catch(() => { });
 async function boot() {
   const eng = new Engine({ ...conf, args: [] });
