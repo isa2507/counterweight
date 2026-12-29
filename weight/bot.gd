@@ -202,8 +202,14 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		for i in dist.size():
 			if dist[i] > 0 and not hot.has(i) and (near < 0 or dist[i] < dist[near]): near = i
 		return near if near >= 0 else here
-	if calm:
-		return goal if goal >= 0 and goal != here and dist[goal] > 0 else [here, rng.randi() % dist.size()][int(rng.randf() < 0.1)] as int
+	if calm:                                       # бродит поодаль от игрока и не упирается, если путь занят
+		if goal >= 0 and goal != here and dist[goal] > 0 and rng.randf() > 0.08: return goal
+		var q := sim.players[0]
+		var close := Vector2(p.x - q.x, p.y - q.y).length() < 25000
+		if rng.randf() > (1.0 if close else 0.2): return here
+		var to := rng.randi() % dist.size()
+		var m := Weight.mid(to)
+		return to if dist[to] > 0 and Vector2(m.x - q.x, m.y - q.y).length() > 40000 else here
 	var best := -1e9
 	var out := here
 	var power: int = p.up[0] + p.up[1] + p.up[2]
