@@ -130,7 +130,7 @@ def wave(t):
     limbs(P, -1, 8 + 26 * k, 6 + 84 * k, 20 - 10 * k, lift=(58 + 30 * S(3 * t)) * k); return P
 CLIPS = {'idle': (idle, 2.4), 'run': (run, 0.44), 'place': (place, 0.36), 'fly': (fly, 0.4), 'land': (land, 0.34), 'slam': (slam, 0.5), 'stun': (stun, 1.2), 'fall': (fall, 0.6), 'win': (win, 1.5), 'lose': (lose, 2.6), 'wave': (wave, 1.7)}
 bpy.context.scene.render.fps = FPS
-HEAD = 1.44   # крупная голова: выражение читается с игровой камеры
+HEAD = float(os.environ.get('HERO_HEAD', 1.44))   # крупная голова: выражение читается с игровой камеры
 LOOKUP = {'idle': 2, 'run': 4, 'win': 2}   # голова приподнята к камере
 for b in rig.pose.bones: b.rotation_mode = 'QUATERNION'
 rig.animation_data_create()
@@ -150,6 +150,6 @@ for cn, (fn, T) in CLIPS.items():
     rig.animation_data.action = None
     tr = rig.animation_data.nla_tracks.new(); tr.name = cn; st = tr.strips.new(cn, 0, act); st.name = cn; tr.mute = True
 for b in rig.pose.bones: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'models'); os.makedirs(OUT, exist_ok=True)
+OUT = os.environ.get('HERO_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'models'); os.makedirs(OUT, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT + '/hero.glb', export_animation_mode='NLA_TRACKS', export_force_sampling=False, export_optimize_animation_size=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_materials='NONE', export_yup=True, export_def_bones=False)
 print('размер', os.path.getsize(OUT + '/hero.glb') // 1024, 'КБ')
