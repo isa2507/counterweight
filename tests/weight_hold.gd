@@ -1,0 +1,34 @@
+extends SceneTree
+## Каждый тик боя: ядро в руках числится ровно за одним бойцом. godot --headless -s tests/weight_hold.gd -- <с боя> <по бой>
+func _init() -> void:
+	var a := OS.get_cmdline_user_args()
+	var bad := 0
+	var n := 0
+	for m in range(int(a[0]), int(a[1])):
+		var z := Weight.new({"seed": m, "arena": m % 3})
+		var bots := []
+		var who := range(8)
+		seed(m)
+		who.shuffle()
+		for i in 4:
+			var b := WeightBot.new(i, hash([m, i, "inv"]), 0.8)
+			var st: Dictionary = WeightLadder.RIVALS[who[i]].style
+			for k: String in st: b.set(k, st[k])
+			b.brave_ += 0.4
+			bots.append(b)
+		var log := []
+		n += 1
+		while not z.over:
+			var inp := bots.map(func(b): return b.think(z))
+			z.step(inp)
+			log.append([z.tick, z.events.filter(func(e): return e.e in ["spin", "perfect", "throw", "back", "pull", "cancel", "hit", "out", "home", "land", "clash"]).map(func(e): return [e.e, e.get("p"), e.get("c"), e.get("q")])])
+			if log.size() > 30: log.pop_front()
+			var wrong := ""
+			for c in z.cores: if c.state == Weight.HOLD and z.players[c.by].core != c.id: wrong += "ядро %d у %d, а он держит %d; " % [c.id, c.by, z.players[c.by].core]
+			for p in z.players: if p.core >= 0 and (z.cores[p.core].state != Weight.HOLD or z.cores[p.core].by != p.id): wrong += "боец %d держит %d, а оно %d у %d; " % [p.id, p.core, z.cores[p.core].state, z.cores[p.core].by]
+			if wrong != "":
+				bad += 1
+				print("м", m, " т", z.tick, " ", wrong, log.filter(func(l): return not l[1].is_empty()).slice(-7))
+				break
+	print("боёв ", n, " нарушений ", bad)
+	quit()

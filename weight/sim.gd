@@ -62,8 +62,8 @@ const RULES := {
 	"heat_up": [100, 115, 130, 145],
 	"fill": 95,                # % клеток с ящиками
 	"walls": true,             # стены между четвертями; в разминке их нет
-	"gate": 35 * 60,           # до этого мига стены заперты, не пробить; потом замки спадают, остаются кованые ящики. 0 - без замков
-	"iron": 50,                # % кованых в своей четверти
+	"gate": 40 * 60,           # до этого мига стены заперты, не пробить; потом замки спадают, остаются кованые ящики. 0 - без замков
+	"iron": 60,                # % кованых в своей четверти
 	"scald": 24,               # столько тиков у сбитого ударом, чтобы сойти с решётки
 	"steam": [180, 60, 30, 300],   # решётка: молчит, краснеет, бьёт, весь круг; вторая половина решёток сдвинута на полкруга
 	"items": true,
@@ -698,6 +698,9 @@ func _auto(p: Player) -> int:
 	return -1
 
 func _hold(p: Player, c: Core) -> void:
+	if p.core >= 0:                                # руки уже заняты отобранным: своё просто у ног
+		c.state = HOME
+		return
 	c.state = HOLD
 	c.by = p.id
 	c.heat = rules.steps[1] if c.warm > 0 else 0
@@ -769,6 +772,8 @@ func _catch(p: Player, c: Core) -> void:
 	p.grab = 0
 	p.grab_cd = 30
 	p.keep = rules.keep
+	p.pull = 0
+	p.hook = false
 	p.perfects += 1
 	events.append({"e": "perfect", "p": p.id, "q": from, "c": c.id, "x": c.x, "y": c.y, "power": level(c.heat)})
 

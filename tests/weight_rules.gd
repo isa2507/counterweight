@@ -263,6 +263,11 @@ func _init() -> void:
 	var two := s.cores[0].state
 	ev += run(s, 400)
 	ok("отбор во время своей раскрутки не ломает ядра", has(ev, "perfect") == 1 and two == Weight.HOME and has(ev, "throw") == 1 and s.players[0].core == -1, [has(ev, "perfect"), two, has(ev, "throw"), s.players[0].core])
+	s = clear()                                      # руки заняты отобранным: своё вернулось, но в руки не лезет
+	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
+	s._catch(s.players[0], shot(s, 1, 8.0, 4.5, 2))
+	s._hold(s.players[0], s.cores[0])
+	ok("в руках всегда одно ядро", s.players[0].core == 1 and s.cores[0].state == Weight.HOME and s.cores[1].state == Weight.HOLD, [s.players[0].core, s.cores[0].state])
 	s = clear()
 	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
 	s.players[0].face = Weight.Q

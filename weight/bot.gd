@@ -24,8 +24,9 @@ var rush := 1.0               # тянет к врагу
 var gap := 0.0                # насколько дальше обычного держится, клеток
 var load_ := [1.0, 1.0, 1.0]  # как часто выбирает силу 1, 2, 3
 var brave_ := 0.0             # прибавка к решимости отбирать
-var leaps := 1.0              # как часто летит к ядру
-var yanks := 1.0              # как часто бьёт рывком
+var leaps := 0.25             # как часто летит к ядру; больше 3 - летит при любом случае
+var yanks := 0.3              # как часто бьёт рывком; больше 3 - сам заходит так, чтобы враг оказался между ним и ядром
+var pause := 1.0              # передышка между бросками
 var alarm := -99              # когда последний раз видел угрозу
 var taps := false             # для замеров: бьёт только тапом
 var pulls := true             # для замеров: подтягивается ли
@@ -153,10 +154,11 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 	var foe := _nearest(sim, p)
 	var fight := foe != null and Vector2(foe.x - p.x, foe.y - p.y).length() < 62000
 	var weak := p.hp == 1 and not p.shield
+	var sly := yanks > 3.0 and foe != null and core.by == me and (core.state == Weight.FLY or core.state == Weight.LIE) and core.stuck == 0
 	for it: Dictionary in sim.items:
 		var i := Weight.cell(it.x, it.y)
 		if picks and dist[i] >= 0 and sim.wants(p, it.kind):
-			var v: float = (16.0 if it.kind == Weight.SHIELD or it.kind == Weight.PLATE else 12.0) - dist[i]
+			var v: float = (16.0 if it.kind == Weight.SHIELD or it.kind == Weight.PLATE else 12.0) + 4.0 * (greed - 1.0) - dist[i]
 			if v > best:
 				best = v
 				out = i
@@ -167,6 +169,9 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		var v := -1.0 * dist[i] + rng.randf() * 0.8
 		if fight and i == here: v -= 3.0                   # в бою стоять нельзя
 		if sim.grates.has(i): v -= 2.5
+		if sly:                                              # враг между мной и моим ядром: рывок ударит в спину
+			var s := Geometry2D.get_closest_point_to_segment(Vector2(foe.x, foe.y), Vector2(core.x, core.y), Vector2(x * U + U / 2, y * U + U / 2))
+			if s.distance_to(Vector2(foe.x, foe.y)) < 6000: v += 6.0
 		var crates := 0
 		for d in Weight.DIRS:
 			var k := sim.at(x + d.x, y + d.y)
@@ -226,7 +231,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		else: steady = 0
 		var lv := sim.level(sim.cores[p.core].heat)
 		var close := foe != null and sim.near(p, foe.x, foe.y, 24000)
-		if steady > react / 3 and (lv >= want or p.core != me or (close and lv >= 2) or (foe != null and foe.hp <= lv and not foe.shield)): _loose()
+		if steady > react / 3 and (lv >= want or p.core != me or (close and lv >= 2 and load_[2] < 3.0) or (foe != null and foe.hp <= lv and not foe.shield)): _loose()
 		elif to < 0 and lv >= 2 and sim.cores[p.core].over > 60: _loose()
 		return
 	press = false
@@ -240,10 +245,18 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		aim = Weight.angle(foe.x - p.x, foe.y - p.y)
 		want = maxi(want, 2)
 		return
+	if (c.state == Weight.LIE or c.state == Weight.FLY) and c.by == me and c.stuck == 0 and skill >= 0.35:
+		for q in sim.players:                              # враг между мной и ядром: рывок ударит в спину
+			if q.id == me or not q.alive or q.safe > 0: continue
+			var s := Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), Vector2(c.x, c.y), Vector2(p.x, p.y))
+			if s.distance_to(Vector2(q.x, q.y)) < 5500 and rng.randf() < 0.12 * skill * yanks:
+				press = true
+				sleep = 12
+				return
 	if sleep > 0: return
 	match c.state:
 		Weight.HOME:
-			if foe != null and (taps or (skill < 0.4 and rng.randf() < 0.05)) and sim.near(p, foe.x, foe.y, 36000) and _target(sim, p) >= 0:
+			if foe != null and (taps or (skill < 0.4 and load_[0] >= 1.0 and rng.randf() < 0.05)) and sim.near(p, foe.x, foe.y, 36000) and _target(sim, p) >= 0:
 				quick = 14
 				press = true
 				aim = -1
@@ -259,14 +272,6 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			if job >= 0:
 				press = true
 				aim = p.face
-		Weight.LIE, Weight.FLY:
-			if c.by != me or skill < 0.35: return
-			for q in sim.players:                         # враг между мной и ядром: рывок ударит в спину
-				if q.id != me and q.alive and q.safe == 0:
-					var s := Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), Vector2(c.x, c.y), Vector2(p.x, p.y))
-					if s.distance_to(Vector2(q.x, q.y)) < 5500 and rng.randf() < 0.12 * skill * yanks:
-						press = true
-						sleep = 12
 
 ## Лететь ли по цепи к ядру: уйти от удара, догнать безоружного, ворваться с горячим ядром.
 func _leap(sim: Weight, p: Weight.Player, c: Weight.Core, foe: Weight.Player) -> bool:
@@ -278,7 +283,7 @@ func _leap(sim: Weight, p: Weight.Player, c: Weight.Core, foe: Weight.Player) ->
 	if foe == null: return false
 	var far := Vector2(foe.x - c.x, foe.y - c.y).length()
 	var bare := sim.cores[foe.id].by != foe.id or not sim.cores[foe.id].state in [Weight.HOME, Weight.HOLD]
-	return far < 48000 and (bare or p.hp > foe.hp or p.hp == 3) and foe.safe < 40
+	return far < (70000 if leaps > 3.0 else 48000) and (bare or p.hp > foe.hp or p.hp == 3 or leaps > 3.0) and foe.safe < 40
 
 func _start(p: Weight.Player, foe: Weight.Player) -> void:
 	press = true
@@ -289,7 +294,7 @@ func _loose() -> void:
 	press = false
 	job = -1
 	steady = 0
-	sleep = rng.randi_range(40, int(lerpf(150, 70, skill)))
+	sleep = int(rng.randi_range(40, int(lerpf(150, 70, skill))) * pause)
 	_mood()
 
 ## Угол на лучшую цель с упреждением или -1. Считается не каждый тик.
