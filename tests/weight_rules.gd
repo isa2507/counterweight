@@ -118,9 +118,69 @@ func _init() -> void:
 	while c.state == Weight.FLY: s.step(STAY)
 	s.players[1].x = 68000; s.players[1].y = 45000
 	s.players[2].x = 60000; s.players[2].y = 46000
-	ev = run(s, 60, HOLD)
+	ev = run(s, 2, HOLD) + run(s, 20)
 	ok("рывок кнопкой бьёт всех между, по одному делению", ev.filter(func(e): return e.e == "hit" and e.how == "back" and e.dmg == 1).size() == 2, has(ev, "hit"))
-	ok("держал кнопку - сразу новая раскрутка", c.state == Weight.HOLD, c.state)
+	run(s, 40, HOLD)
+	ok("держал кнопку к его возвращению - сразу новая раскрутка", c.state == Weight.HOLD, c.state)
+
+	# подтянуться
+	s = clear()
+	put(s, 0, 3.5, 4.5)
+	c = s.cores[0]
+	run(s, 70, throwing(1, 0))
+	s.step(throwing(0, 0))
+	while c.state == Weight.FLY: s.step(STAY)
+	put(s, 1, 6.0, 4.6)
+	var gap := s.cores[0].x - s.players[0].x
+	ev = run(s, 9, HOLD)
+	ok("пока не ясно, тап это или нет, никто не дёргается", has(ev, "pull") == 0 and has(ev, "back") == 0)
+	ev = run(s, 40, HOLD)
+	ok("зажал - цепь притянула к ядру", has(ev, "pull") == 1 and s.players[0].x > 30000 + gap * 7 / 10, [has(ev, "pull"), s.players[0].x, gap])
+	ok("встречного сбило с места без урона", has(ev, "bump") == 1 and s.players[1].hp == 3 and Vector2(s.players[1].x - 60000, s.players[1].y - 46000).length() > 5000, [has(ev, "bump"), s.players[1].x, s.players[1].y])
+	ok("долетел с зажатой кнопкой - сразу раскрутка", c.state == Weight.HOLD, c.state)
+	run(s, 14, throwing(1, 2048))
+	s.step(throwing(0, 2048))
+	while c.state == Weight.FLY: s.step(STAY)
+	ev = run(s, 20, HOLD)
+	ok("второй раз подряд нельзя: сразу рывок ядра", has(ev, "pull") == 0 and has(ev, "back") == 1 and s.players[0].pull_cd > 0)
+	s = clear()
+	put(s, 0, 3.5, 4.5)
+	block(s, 6, 4, Weight.PILLAR)
+	c = s.cores[0]; c.state = Weight.LIE; c.t = 90; c.x = 85000; c.y = 45000
+	run(s, 80, HOLD)
+	ok("колонна на пути останавливает", s.players[0].x < 60000 and not s._blocked(s.players[0].x, s.players[0].y), s.players[0].x)
+
+	# быстрый тап
+	s = clear()
+	put(s, 0, 3.5, 4.5); put(s, 1, 6.5, 6.5); put(s, 2, 3.5, 0.6)
+	s.players[0].face = 2048
+	run(s, 3, HOLD)
+	ev = run(s, 12)
+	ok("тап бросает в ближайшего, хотя смотрел в другую сторону", ev.any(func(e): return e.e == "throw" and absi(Weight.turn(e.a - Weight.angle(30000, 20000))) < 30), ev.filter(func(e): return e.e == "throw"))
+	s = clear()
+	put(s, 0, 3.5, 4.5); put(s, 1, 6.5, 4.5)
+	block(s, 5, 4, Weight.PILLAR)
+	s.players[0].face = 3072
+	run(s, 3, HOLD)
+	ev = run(s, 12)
+	ok("за колонной не видит: бросает куда смотришь", ev.any(func(e): return e.e == "throw" and e.a == 3072), ev.filter(func(e): return e.e == "throw"))
+	s = clear()
+	put(s, 0, 3.5, 4.5)
+	block(s, 3, 2, Weight.CRATE)
+	s.players[0].face = 3072 + 300
+	run(s, 3, HOLD)
+	ev = run(s, 12)
+	ok("врага нет - ровно в ящик по ходу", ev.any(func(e): return e.e == "throw" and e.a == 3072), ev.filter(func(e): return e.e == "throw"))
+	var fled := 0
+	for v in [310, -310]:                              # тап без упреждения: бегущий поперёк в трёх клетках уходит
+		s = clear()
+		put(s, 0, 3.5, 4.5); put(s, 1, 6.8, 4.5)
+		var side := [[0, 0, 1, -1, 0], [0, 100 if v > 0 else -100, 0, -1, 0], Weight.NONE, Weight.NONE]
+		run(s, 3, side)
+		side[0] = Weight.NONE
+		run(s, 80, side)
+		fled += int(s.players[1].hp == 3)
+	ok("тап не попадает в бегущего поперёк с трёх клеток", fled == 2, fled)
 
 	# урон: сколько силы, столько и здоровья
 	for q in [1, 2, 3]:
@@ -214,6 +274,41 @@ func _init() -> void:
 		shot(s, 0, 5.0, 4.5, q); s.cores[0].ang = 0; s._speed(s.cores[0], 460)
 		ev = run(s, 80)
 		ok("сила %d ломает %d" % [q, q], has(ev, "break") == q, has(ev, "break"))
+	for q in [[1, Weight.CRATE, 0], [2, Weight.FREE, 1], [3, Weight.FREE, 2]]:
+		s = clear()
+		put(s, 0, 4.5, 4.5); put(s, 1, 14, 8)
+		block(s, 6, 4, Weight.IRON); block(s, 7, 4, Weight.CRATE)
+		c = shot(s, 0, 5.0, 4.5, q[0]); c.ang = 0; s._speed(c, 460)
+		var way2 := s.path(50000, 45000, 0, q[0], 60000)
+		ev = run(s, 60)
+		ok("кованый ящик, сила %d" % q[0], s.cells[4 * 15 + 6] == q[1] and has(ev, "break") == q[2] and way2.crates.size() == q[2], [s.cells[4 * 15 + 6], has(ev, "break"), way2.crates])
+	s = clear()
+	put(s, 0, 4.5, 4.5)
+	block(s, 6, 4, Weight.CRATE)
+	c = s.cores[0]
+	run(s, 14, throwing(1, 0))
+	s.step(throwing(0, 0))
+	while c.state == Weight.FLY: s.step(STAY)
+	ev = run(s, 2, HOLD) + run(s, 20)
+	ok("застряло в досках: сразу не вырвать", has(ev, "back") == 0 and c.state == Weight.LIE)
+	ev = run(s, 25) + run(s, 2, HOLD) + run(s, 30)
+	ok("потом возвращается", c.state == Weight.HOME, c.state)
+
+	# паровые решётки
+	s = clear()
+	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
+	s.grates[4 * 15 + 7] = 0
+	ev = run(s, 239)
+	ok("решётка сначала молчит и краснеет", has(ev, "steam") == 0 and s.players[0].hp == 3 and int(s.vent(4 * 15 + 7).x) == 1, [has(ev, "steam"), s.vent(4 * 15 + 7)])
+	s.players[0].shover = 1; s.players[0].shoved = s.tick
+	ev = run(s, 40)
+	ok("потом бьёт паром на 1, удар засчитан толкнувшему", has(ev, "steam") == 1 and s.players[0].hp == 2 and ev.any(func(e): return e.e == "hit" and e.how == "steam" and e.by == 1), s.players[0].hp)
+	s = clear()
+	put(s, 0, 8.6, 4.5)
+	s.grates[4 * 15 + 7] = 0
+	run(s, 280)
+	ok("рядом с решёткой безопасно", s.players[0].hp == 3)
+
 	s = clear({"items": true})
 	s.loot[4 * 15 + 5] = Weight.HEAT
 	block(s, 5, 4, Weight.CRATE); s._break(4 * 15 + 5, 0)
@@ -252,12 +347,13 @@ func _init() -> void:
 	var even := true
 	var full := 0
 	for n in 60:
-		var z := Weight.new({"seed": n})
+		var z := Weight.new({"seed": n, "arena": n % 2})
 		for i in z.cells.size():
 			var v := Vector2i(i % 15, i / 15)
 			for q: Vector2i in Weight.mirrors(v):
 				if z.cells[q.y * 15 + q.x] != z.cells[i] or z.loot.get(q.y * 15 + q.x, -1) != z.loot.get(i, -1): even = false
-			if z.cells[i] == Weight.CRATE: full += 1
+			if z.grates.has(i) != z.grates.has(Weight.mirrors(v).back().y * 15 + Weight.mirrors(v).back().x): even = false
+			if z.cells[i] == Weight.CRATE or z.cells[i] == Weight.IRON: full += 1
 		for p in z.players: if z._blocked(p.x, p.y): even = false
 	ok("карта одинакова для всех углов", even)
 	ok("котлов на карте четыре", range(6).all(func(n): return Array(Weight.new({"seed": n}).cells).count(Weight.BOILER) == 4))
@@ -267,8 +363,23 @@ func _init() -> void:
 	var peak := [0, 0, 0]
 	var marks := []
 	var wrong := {"ядро в колонне": 0, "боец в ящике": 0, "за бортом": 0, "нечётный подвоз": 0}
-	for turn_ in 2:
-		var z := Weight.new({"seed": 5})
+	var leaks := 0                                    # до любого соперника нужно сломать хотя бы один кованый ящик
+	for n in 60:
+		var z := Weight.new({"seed": 500 + n, "arena": n % 2})
+		var seen := {0: true}
+		var q := [0]
+		while not q.is_empty():
+			var i: int = q.pop_back()
+			for d in Weight.DIRS:
+				var v := Vector2i(i % 15, i / 15) + d
+				if (z.at(v.x, v.y) == Weight.FREE or z.at(v.x, v.y) == Weight.CRATE) and not seen.has(v.y * 15 + v.x):
+					seen[v.y * 15 + v.x] = true
+					q.append(v.y * 15 + v.x)
+		if seen.has(14) or seen.has(8 * 15) or seen.has(8 * 15 + 14): leaks += 1
+	ok("четверти отделены коваными стенами", leaks == 0, leaks)
+
+	for turn_ in 4:
+		var z := Weight.new({"seed": 5, "arena": turn_ / 2})
 		var bots := []
 		for i in 4: bots.append(WeightBot.new(i, 77 + i, 0.6))
 		var sum := 0
@@ -282,10 +393,11 @@ func _init() -> void:
 			for p in z.players:
 				for u in 3: peak[u] = maxi(peak[u], p.up[u])
 				in_box[p.id] = in_box[p.id] + 1 if p.alive and z._blocked(p.x, p.y) else 0
+				if p.alive and (p.x < z.x0 or p.x > z.x1 or p.y < z.y0 or p.y > z.y1) and z.tick % 60 == 30: wrong["за бортом"] += 1
 				if in_box[p.id] > 40: wrong["боец в ящике"] += 1
 		marks.append([sum, z.tick, z.winner])
 	ok("усиления не выше трёх уровней", peak.max() <= 3, peak)
-	ok("матч повторяется до последнего числа", marks[0] == marks[1], marks)
+	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3], marks)
 	ok("никто не застревает и не вылетает", wrong.values().max() == 0, wrong)
 	s = clear({"press": [4, 6, 8, 10]})
 	run(s, 11 * 60)

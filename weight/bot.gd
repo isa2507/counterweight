@@ -15,6 +15,12 @@ var miss := 0                 # ошибка этого броска
 var sleep := 0                # пауза между бросками
 var want := 1                 # до какой силы раскручивает
 var job := -1                 # направление ящика, который решил сломать
+var job_lv := 1               # какая сила для него нужна
+var quick := 0                # идёт быстрый тап
+var reel := false             # держит кнопку, чтобы подтянуться
+var alarm := -99              # когда последний раз видел угрозу
+var taps := false             # для замеров: бьёт только тапом
+var pulls := true             # для замеров: подтягивается ли
 var steady := 0               # сколько тиков враг уже на прицеле
 var seen := {}
 var brave := {}               # решил ли отбирать это ядро
@@ -65,6 +71,7 @@ func think(sim: Weight) -> Array:
 	var grab := 0
 	var c := _threat(sim, p)
 	if c != null:
+		alarm = sim.tick
 		var away := Vector2(c.x - p.x, c.y - p.y)
 		if brave.get(c.id, false) and p.core < 0 and p.grab_cd == 0:
 			go = away.normalized() * 0.4                   # навстречу ядру
@@ -91,6 +98,9 @@ func _danger(sim: Weight) -> void:
 	for b: Dictionary in sim.blasts:
 		for c: int in b.cells: hot[c] = true
 	for e: Dictionary in sim.drops: hot[e.c] = true
+	for i: int in sim.grates:                      # пар: слабый замечает позже
+		for ahead: int in [0, 25, 50, 70].slice(0, 2 + int(skill * 3)):
+			if sim.vent(i, ahead).x > 1 and sim.cells[i] == Weight.FREE: hot[i] = true
 	if sim.phase < Weight.PRESS.size() - 1 and sim.tick > int(sim.rules.press[sim.phase]) * 60 - 200:
 		var v: Vector2i = Weight.PRESS[sim.phase + 1]
 		for i in W * H:
@@ -148,10 +158,11 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		var y := i / W
 		var v := -1.0 * dist[i] + rng.randf() * 0.8
 		if fight and i == here: v -= 3.0                   # в бою стоять нельзя
+		if sim.grates.has(i): v -= 2.5
 		var crates := 0
 		for d in Weight.DIRS:
 			var k := sim.at(x + d.x, y + d.y)
-			if k == Weight.CRATE: crates += 1
+			if k == Weight.CRATE or k == Weight.IRON: crates += 1
 			elif k == Weight.BOILER: v -= 0.6
 		if armed: v += (minf(crates, 2) * 2.6 + (0.5 if crates > 0 else 0.0)) * (1.0 - 0.6 * late_) * (1.0 - power / 14.0)
 		for q in sim.players:
@@ -181,8 +192,16 @@ func _follow(sim: Weight, p: Weight.Player, here: int) -> Vector2:
 ## Бросок: выбрать цель, довести прицел, раскрутить до нужной силы, отпустить.
 func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 	var c := sim.cores[me]
+	if quick > 0:                                      # быстрый тап: прицел ищет сама игра
+		quick -= 1
+		press = quick > 11
+		aim = -1
+		if quick == 0: aim = p.face
+		return
 	if p.core >= 0:
+		reel = false
 		press = true
+		if aim < 0: aim = p.face
 		var to := _target(sim, p)
 		var turn := lerpf(70, 190, skill)                 # с какой скоростью ведёт прицел
 		if to >= 0:
@@ -193,7 +212,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			var off := Weight.turn(job - aim)
 			aim = (aim + clampi(off, -int(turn), int(turn))) & (Weight.N - 1)
 			steady = 0
-			if absi(off) < 20 and sim.cores[p.core].heat > 200: _loose()
+			if absi(off) < 20 and sim.cores[p.core].heat > 200 and sim.level(sim.cores[p.core].heat) >= job_lv: _loose()
 			return
 		else: steady = 0
 		var lv := sim.level(sim.cores[p.core].heat)
@@ -202,9 +221,24 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		elif to < 0 and lv >= 2 and sim.cores[p.core].over > 60: _loose()
 		return
 	press = false
+	if reel:
+		press = c.state == Weight.LIE or c.state == Weight.FLY
+		reel = press
+		return
+	if c.state == Weight.LIE and c.by == me and pulls and p.pull_cd == 0 and _leap(sim, p, c, foe):
+		reel = true
+		press = true
+		return
 	if sleep > 0: return
 	match c.state:
 		Weight.HOME:
+			if foe != null and (taps or (skill < 0.4 and rng.randf() < 0.05)) and sim.near(p, foe.x, foe.y, 36000) and _target(sim, p) >= 0:
+				quick = 14
+				press = true
+				aim = -1
+				sleep = rng.randi_range(50, 110)
+				return
+			if taps and foe != null and sim.near(p, foe.x, foe.y, 45000): return
 			if foe != null and sim.near(p, foe.x, foe.y, sim.reach(p) + 9000) and _target(sim, p) >= 0:
 				job = -1
 				_start(p, foe)
@@ -222,6 +256,18 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 					if s.distance_to(Vector2(q.x, q.y)) < 5500 and rng.randf() < 0.12 * skill:
 						press = true
 						sleep = 12
+
+## Стоит ли прыгнуть на цепи к ядру: уйти от удара, догнать безоружного, а в тишине - просто быстрее дойти.
+func _leap(sim: Weight, p: Weight.Player, c: Weight.Core, foe: Weight.Player) -> bool:
+	var d := Vector2(c.x - p.x, c.y - p.y)
+	if d.length() < 22000 or hot.has(Weight.cell(c.x, c.y)) or rng.randf() > 0.15 * skill: return false
+	if sim.cast(p.x, p.y, int(d.x * 0.85), int(d.y * 0.85)).x <= Weight.T1: return false
+	if sim.tick - alarm < 10 or hot.has(Weight.cell(p.x, p.y)): return true
+	if foe == null: return false
+	var gap := Vector2(foe.x - c.x, foe.y - c.y).length()
+	var bare := sim.cores[foe.id].by != foe.id or not sim.cores[foe.id].state in [Weight.HOME, Weight.HOLD]
+	if gap < 35000: return bare and p.hp >= foe.hp
+	return gap > 60000 and rng.randf() < 0.2
 
 func _start(p: Weight.Player, foe: Weight.Player) -> void:
 	press = true
@@ -276,8 +322,9 @@ func _crate(sim: Weight, p: Weight.Player, foe: Weight.Player) -> int:
 			var what := sim.at(x, y)
 			if what == Weight.FREE: continue
 			if what == Weight.BOILER and k == 4 and rng.randf() < 0.02: best = 0
-			elif what != Weight.CRATE or k >= best: break
+			elif (what != Weight.CRATE and what != Weight.IRON) or k >= best: break
 			else: best = k
+			job_lv = 2 if what == Weight.IRON and rng.randf() < 0.4 + skill * 0.6 else 1
 			out = [0, 2048, 1024, 3072][n]
 			break
 	return out

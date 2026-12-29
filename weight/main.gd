@@ -23,13 +23,15 @@ var was := 0
 var music: Array[AudioStreamPlayer] = []
 var heat_mix := 0.0
 var seen := 0                    # уже показанный шаг разминки
+var turn := 1                    # какая арена следующая, если «по очереди»: начинаем с новой
+var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
 	Engine.physics_ticks_per_second = Weight.TPS
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "wave", "press", "out", "miss", "wood", "crack", "hiss", "blast", "snap", "shield", "yank", "land", "white"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "wave", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "blast", "shield", "yank", "white"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -83,9 +85,14 @@ func _layout() -> void:
 func start(m: int) -> void:
 	mode = m
 	if m >= 0: last = m
-	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "supply": [99999, 99999]} if m == 0 else {}
+	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999]} if m == 0 else {}
 	rules["seed"] = int(opt.seed) if opt.has("seed") else randi() % 1000000
 	if opt.has("map"): rules["map"] = int(opt.map)
+	if opt.has("arena"): rules["arena"] = int(opt.arena)
+	elif m < 0: rules["arena"] = randi() % 2
+	elif m > 0:
+		rules["arena"] = hud.arena - 1 if hud.arena > 0 else turn
+		if hud.arena == 0: turn = 1 - turn
 	sim = Weight.new(rules)
 	bots.clear()
 	for i in 4:
@@ -107,15 +114,15 @@ func start(m: int) -> void:
 		if m >= 0 and not v.playing: v.play()
 	lesson = int(opt.get("lesson", "0"))
 	view.coach = false
-	if lesson == 5: sim.sweep()
+	if lesson == LAST: sim.sweep()
 	if m < 0:
 		if not hud.clean:
-			hud.show_menu("Противовес", "Зажми бросок и тяни туда, куда бить.\nЧем дольше держишь, тем сильнее: 1, 2, 3.\nСила 3 выбивает с одного удара.")
+			hud.show_menu("Противовес", "Тяни кнопку туда, куда бить.\nДержи до силы 3: выбьет с одного удара.\nКоротко нажал: ядро само летит в ближайшего.")
 		wait = 0
 	else:
 		hud.hide_menu()
 		wait = 0 if opt.has("auto") else 40
-		if wait: hud.shout("Бой!" if m > 0 else "Разминка", 1.1)
+		if wait: hud.shout(["Литейная", "Котельная"][int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
 func _human() -> Array:
 	var s := hud.stick
@@ -184,14 +191,16 @@ func _finish() -> void:
 func _score(p: Weight.Player) -> String:
 	return "Выбито %d, попаданий %d, из них рывком %d\nЯщиков %d, отборов %d из %d попыток" % [p.kills, p.hits, p.backs, p.crates, p.perfects, p.tries]
 
-## Разминка: шесть приёмов по порядку, следующий открывается, когда получился прошлый.
+## Разминка: приёмы по порядку, следующий открывается, когда получился прошлый.
+const LAST := 6                  # отбор
 const LESSONS := [
-	"1 из 6. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
-	"2 из 6. Сломай 3 ящика. Из них падают усиления",
-	"3 из 6. Держи дольше, до цифры 2: ядро пробьёт два ящика подряд",
-	"4 из 6. Попади в соперника. Целься чуть впереди него",
-	"5 из 6. Раскрути до 3: такой удар выбивает сразу",
-	"6 из 6. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
+	"1 из 7. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
+	"2 из 7. Сломай 3 ящика. Из них падают усиления",
+	"3 из 7. Держи до цифры 2 и сломай кованый ящик, он с латунным замком",
+	"4 из 7. Брось ядро подальше и, пока оно лежит, ЗАЖМИ кнопку: цепь притянет тебя к нему",
+	"5 из 7. Попади в соперника. Коротко нажмёшь: бьёт в ближайшего сам, но бегущий увернётся. Тянешь: целься чуть впереди",
+	"6 из 7. Раскрути до 3: такой удар выбивает сразу",
+	"7 из 7. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
 	"Готово! Теперь ты знаешь всё. Можно в бой"]
 
 func _teach() -> void:
@@ -201,15 +210,18 @@ func _teach() -> void:
 	if mode > 0:                                       # в бою подсказка одна и только в самом начале
 		if p.throws > 0: fresh = false
 		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
+		elif not steamed and sim.rules.arena == 1:
+			if sim.tick < 600: hud.hint = "Решётка покраснела? Сойди с неё: сейчас ударит паром"
+			else: steamed = true
 		return
-	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2, p.hits >= 1, p.top >= 3, p.perfects >= 1, false][lesson]
+	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.top >= 3, p.perfects >= 1, false][lesson]
 	if done:
 		lesson += 1
 		_sound("perfect", -6)
 		hud.shout("Есть!", 0.8)
-		if lesson == 5: sim.sweep()                       # для отбора нужно чистое поле
-	view.coach = lesson == 5
-	for i in range(1, 4): bots[i].tutor = lesson == 5 and i == _near()
+		if lesson == LAST: sim.sweep()                    # для отбора нужно чистое поле
+	view.coach = lesson == LAST
+	for i in range(1, 4): bots[i].tutor = lesson == LAST and i == _near()
 	hud.hint = LESSONS[lesson]
 
 func _near() -> int:                                   # учит тот, кто ближе
@@ -255,6 +267,7 @@ func _react() -> void:
 		_sound("white" if lv == 3 else "grab", -7, 1.0 if lv == 3 else 1.35)
 		_buzz(8 * lv)
 	was = lv
+	var puff := 99.0                                   # до ближайшей ударившей решётки: звук один на всех
 	for e: Dictionary in sim.events:
 		var mine: bool = e.get("p", -1) == ME or e.get("by", -1) == ME
 		var v := 0.0 if mine else -11.0                 # чужое звучит заметно тише
@@ -266,6 +279,12 @@ func _react() -> void:
 			"break":
 				_sound("wood", v - 4, randf_range(0.88, 1.14))
 				if e.p == ME: _buzz(8)
+			"dent": _sound("clank", v - 1, randf_range(0.85, 1.0))
+			"pull": _sound("hook", v - 3, 1.1)
+			"bump":
+				_sound("heavy", v - 7, 1.25)
+				if e.q == ME: hud.pop("Сбили")
+			"steam": puff = minf(puff, Vector2(e.x - p.x, e.y - p.y).length() / Weight.U)
 			"lit": _sound("hiss", -10)
 			"blast": _sound("blast", -4, randf_range(0.9, 1.08))
 			"clash": _sound("clash", v - 5, randf_range(0.92, 1.08))
@@ -286,8 +305,8 @@ func _react() -> void:
 				_sound("heavy" if e.dmg >= 2 else "hit", v)
 				if mine: _buzz(35 * mini(e.dmg, 3))
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "Рывком!", "blast": "Котлом!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
-				elif e.p == ME and not e.kill: hud.pop("-%d" % e.dmg)
+					hud.pop({"back": "Рывком!", "blast": "Котлом!", "steam": "Загнал в пар!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
+				elif e.p == ME and not e.kill: hud.pop("Паром: -1" if e.how == "steam" else "-%d" % e.dmg)
 			"out":
 				_sound("out", v)
 				if e.by == ME and e.p != ME:
@@ -308,3 +327,4 @@ func _react() -> void:
 			"press":
 				_sound("heavy", -9, 0.7)
 				if sim.final() and mode > 0 and hud.active: hud.shout("Последний рубеж", 1.8)
+	if puff < 9.0: _sound("steam", -9 - 1.8 * puff)

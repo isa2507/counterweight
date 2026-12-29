@@ -18,7 +18,7 @@ const PR := 3600              # радиус бойца
 const BR := 3500              # половина бойца при проходе между ящиками
 const FULL := 3000            # предел раскрутки
 enum { SPEED, HEAT, CHAIN, SHIELD, PLATE }        # что выпадает: ход, жар, цепь, щит, починка
-enum { FREE, PILLAR, CRATE, BOILER, LIT }         # что стоит в клетке
+enum { FREE, PILLAR, CRATE, BOILER, LIT, IRON }   # что стоит в клетке; IRON - кованый ящик: держит силу 2
 enum { HOME, HOLD, FLY, LIE, BACK, DRAG }         # ядро: у ног, раскручено в руках, летит, лежит, рывок назад, само катится назад
 const NONE := [0, 0, 0, -1, 0]                    # пустой ввод: ход x, y; держит бросок; угол прицела; отбор
 const CANCEL := -2                                # вместо угла: отпустил, вернув палец в середину, бросок отменён
@@ -27,6 +27,7 @@ const CANCEL := -2                                # вместо угла: от�
 const RULES := {
 	"seed": 0,
 	"map": -1,                 # -1 выбирает seed
+	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки)
 	"hp": 3,
 	"walk": 310,
 	"carry": 60,               # % скорости, пока раскручиваешь
@@ -38,6 +39,11 @@ const RULES := {
 	"range": [42000, 48000, 54000, 60000],   # дальность по уровням цепи
 	"bounces": 1,
 	"lie": 45,                 # сколько лежит, прежде чем само покатится назад
+	"stuck": 70,               # застряло в ящике или котле: столько его не вырвать
+	"pull_hold": 10,           # зажал кнопку, пока ядро лежит: через столько цепь тянет бойца к ядру
+	"pull": 1150,              # скорость подтягивания
+	"pull_cd": 420,            # и раз в 7 секунд
+	"tap": 18,                 # отпустил раньше и не тянул: бросок сам ищет ближайшего, без упреждения
 	"back": 800,               # рывок кнопкой: бьёт всех на пути
 	"drag": 480,               # возврат сам собой: безвреден
 	"grab": 5,                 # отбор: ядро должно коснуться в эти тики после нажатия (0,08 с)
@@ -53,7 +59,10 @@ const RULES := {
 	"blast_dmg": 2,
 	"run_up": [100, 108, 116, 124],
 	"heat_up": [100, 115, 130, 145],
-	"fill": 88,                # % клеток с ящиками
+	"fill": 95,                # % клеток с ящиками
+	"walls": true,             # стены из кованых ящиков между четвертями; в разминке их нет
+	"iron": 65,                # % кованых в своей четверти; граница четвертей кованая вся
+	"steam": [180, 60, 30, 300],   # решётка: молчит, краснеет, бьёт, весь круг; вторая половина решёток сдвинута на полкруга
 	"items": true,
 	"blocks": true,
 	"supply": [30 * 60, 12 * 60],   # первый подвоз и промежуток
@@ -67,11 +76,17 @@ const MOVE := 60
 const DROP := 80              # подвоз: тень видна столько тиков до падения
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const STARTS: Array[Vector2i] = [Vector2i(5000, 5000), Vector2i(145000, 85000), Vector2i(145000, 5000), Vector2i(5000, 85000)]
-## Четверть поля: [колонны, котёл]. Остальные три четверти - отражения, поэтому углы равны.
-const MAPS := [
-	[[Vector2i(2, 2), Vector2i(5, 2), Vector2i(7, 3), Vector2i(3, 4)], [Vector2i(4, 1)]],
-	[[Vector2i(1, 3), Vector2i(3, 1), Vector2i(5, 3), Vector2i(7, 1)], [Vector2i(5, 1)]],
-	[[Vector2i(3, 2), Vector2i(6, 1), Vector2i(6, 4), Vector2i(1, 4)], [Vector2i(4, 3)]],
+## Четверть поля: [колонны, котлы, решётки первой половины, решётки второй]. Остальные три четверти - отражения, поэтому углы равны.
+const ARENAS := [
+	[
+		[[Vector2i(2, 2), Vector2i(5, 2), Vector2i(7, 3), Vector2i(3, 4), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(4, 1)], [], []],
+		[[Vector2i(1, 3), Vector2i(3, 1), Vector2i(5, 3), Vector2i(7, 1), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(5, 1)], [], []],
+		[[Vector2i(3, 2), Vector2i(6, 1), Vector2i(6, 4), Vector2i(1, 4), Vector2i(0, 4)], [Vector2i(4, 3)], [], []],
+	],
+	[
+		[[Vector2i(1, 2), Vector2i(3, 1), Vector2i(5, 3), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [Vector2i(3, 3), Vector2i(7, 0)], [Vector2i(5, 1), Vector2i(7, 4)]],
+		[[Vector2i(2, 1), Vector2i(5, 1), Vector2i(3, 3), Vector2i(6, 3), Vector2i(0, 4), Vector2i(1, 4)], [], [Vector2i(4, 2), Vector2i(7, 1)], [Vector2i(2, 2), Vector2i(5, 4)]],
+	],
 ]
 
 class Player:
@@ -108,6 +123,14 @@ class Player:
 	var tries := 0
 	var blasts := 0           # попаданий котлом
 	var top := 0              # самый сильный бросок
+	var irons := 0            # кованых ящиков разбито
+	var wait := 0             # тиков держит кнопку, пока ядро не в руках: коротко - рывок ядра, дольше - подтянуться
+	var pull := 0             # цепь тянет к ядру, столько тиков ещё можно
+	var pull_cd := 0
+	var pulls := 0
+	var bumped := false
+	var shover := -1          # кто последним толкнул: ему и засчитают решётку
+	var shoved := -999
 
 	func way() -> int: return face if aim < 0 else aim
 
@@ -127,6 +150,7 @@ class Core:
 	var left := 0             # сколько ещё лететь
 	var bounces := 0
 	var t := 0
+	var stuck := 0            # застряло: рвануть нельзя, подтянуться можно
 	var hurt := []            # кого уже задел этим возвратом
 	var broke := 0
 
@@ -138,6 +162,7 @@ var map := 0
 var cells := PackedByteArray()
 var loot := {}                # клетка -> что внутри
 var lit := {}                 # клетка -> {t, by}
+var grates := {}              # клетка -> 0 или 1: половина решёток
 var blasts: Array = []        # {cells, t, by}
 var items: Array = []         # {x, y, kind, t}
 var drops: Array = []         # подвоз в воздухе: {c, kind, loot, t}
@@ -201,31 +226,41 @@ func _shuffle(a: Array) -> void:
 
 func _build() -> void:
 	cells.resize(W * H)
-	map = int(rules.map) if int(rules.map) >= 0 else roll(MAPS.size())
+	var maps: Array = ARENAS[int(rules.arena)]
+	map = int(rules.map) if int(rules.map) >= 0 else roll(maps.size())
 	if not rules.blocks:
 		return
-	for v: Vector2i in MAPS[map][0]:
+	for v: Vector2i in maps[map][0]:
 		for q: Vector2i in mirrors(v): cells[q.y * W + q.x] = PILLAR
-	for v: Vector2i in MAPS[map][1]:
+	for v: Vector2i in maps[map][1]:
 		for q: Vector2i in mirrors(v): cells[q.y * W + q.x] = BOILER
-	var own := []
+	for half in 2:
+		for v: Vector2i in maps[map][2 + half]:
+			for q: Vector2i in mirrors(v): grates[q.y * W + q.x] = half
+	var hard := []                                 # кованые: в них лежит лучшее
+	var soft := []
 	var shared := []
 	for y in 5:
 		for x in 8:
-			if cells[y * W + x] != FREE or x + y < 2:
+			var edge: bool = rules.walls and (x == 7 or y == 4)                   # стена между четвертями: сплошная, решётки под ней закрыты
+			if cells[y * W + x] != FREE or x + y < 2 or (grates.has(y * W + x) and not edge):
 				continue
-			if roll(100) >= rules.fill and x + y > 2:
+			if (y < 3 and x < 6 or not rules.walls) and roll(100) >= rules.fill and x + y > 2:      # пустоты только внутри четверти, у стен их нет
 				continue
-			for q: Vector2i in mirrors(Vector2i(x, y)): cells[q.y * W + q.x] = CRATE
-			(shared if x == 7 or y == 4 else own).append(Vector2i(x, y))
-	_shuffle(own)
+			var kind := IRON if edge or (y == 3 and x < 4 and rules.walls) or (x + y > 2 and roll(100) < rules.iron) else CRATE      # к соседу снизу ближе всего: там стена двойная
+			for q: Vector2i in mirrors(Vector2i(x, y)): cells[q.y * W + q.x] = kind
+			(shared if edge else (hard if kind == IRON else soft)).append(Vector2i(x, y))
+	_shuffle(hard)
+	_shuffle(soft)
 	_shuffle(shared)
 	if not rules.items:
 		return
-	var a := [SPEED, HEAT, CHAIN, [SPEED, HEAT, CHAIN][roll(3)], SHIELD, PLATE]
+	var a := [SPEED, HEAT, CHAIN, SHIELD, [SPEED, HEAT, CHAIN][roll(3)], PLATE]
 	var b := [HEAT, SPEED, CHAIN]
-	for i in mini(a.size(), own.size()):
-		for q: Vector2i in mirrors(own[i]): loot[q.y * W + q.x] = a[i]
+	var spots := hard.slice(0, 4) + soft
+	spots += hard.slice(4)
+	for i in mini(a.size(), spots.size()):
+		for q: Vector2i in mirrors(spots[i]): loot[q.y * W + q.x] = a[i]
 	for i in mini(b.size(), shared.size()):
 		for q: Vector2i in mirrors(shared[i]): loot[q.y * W + q.x] = b[i]
 
@@ -337,6 +372,7 @@ func final() -> bool: return phase == PRESS.size() - 1
 func path(x: int, y: int, a: int, power: int, length: int, bounced := 0) -> Dictionary:
 	var pts := PackedVector2Array([Vector2(x, y)])
 	var skip := {}
+	var dent := -1
 	var dx := co(a) * length / ONE
 	var dy := si(a) * length / ONE
 	for n in 12:
@@ -349,11 +385,14 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0) -> Dict
 		y += dy * h.x / T1
 		dx -= dx * h.x / T1
 		dy -= dy * h.x / T1
-		if h.z >= 0 and cells[h.z] == CRATE:
+		if h.z >= 0 and (cells[h.z] == CRATE or cells[h.z] == IRON and power > 1):
+			power -= 1 if cells[h.z] == CRATE else 2
 			skip[h.z] = true
-			power -= 1
 			if power <= 0: break
 			continue
+		if h.z >= 0 and cells[h.z] == IRON:              # силы 1 хватит только сорвать оковы
+			dent = h.z
+			break
 		if h.z >= 0 and cells[h.z] != PILLAR: break
 		bounced += 1
 		if bounced > rules.bounces: break
@@ -361,7 +400,7 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0) -> Dict
 		if h.y == 0: dx = -dx
 		else: dy = -dy
 	pts.append(Vector2(x, y))
-	return {"pts": pts, "crates": skip.keys(), "power": power}
+	return {"pts": pts, "crates": skip.keys(), "power": power, "dent": dent}
 
 # ---------- ход матча ----------
 func step(inp: Array) -> void:
@@ -380,6 +419,7 @@ func step(inp: Array) -> void:
 		if c.hits(): _touch(c)
 	_window()
 	_boil()
+	_steam()
 	_items()
 	_supply()
 	_end()
@@ -402,7 +442,7 @@ func _press() -> void:
 	for i in cells.size():                         # плита давит всё, что стояло у борта
 		var m := mid(i)
 		if cells[i] != FREE and (m.x < x0 or m.x > x1 or m.y < y0 or m.y > y1):
-			if cells[i] == CRATE: events.append({"e": "crush", "x": m.x, "y": m.y})
+			if cells[i] == CRATE or cells[i] == IRON: events.append({"e": "crush", "x": m.x, "y": m.y})
 			_clear(i)
 			loot.erase(i)
 	items = items.filter(func(it): return it.x > x0 and it.x < x1 and it.y > y0 and it.y < y1)
@@ -421,13 +461,20 @@ func _player(p: Player, inp: Array) -> void:
 	p.safe = maxi(0, p.safe - 1)
 	p.grab_cd = maxi(0, p.grab_cd - 1)
 	p.open = maxi(0, p.open - 1)
+	p.pull_cd = maxi(0, p.pull_cd - 1)
 	var held: bool = inp[2] > 0 and p.open == 0
-	if held and not p.down:
+	if p.pull > 0:
+		_reel(p, held)
+		p.down = held
+		return
+	if p.wait > 0: _decide(p, held)
+	elif held and not p.down:
 		_button(p)
 	if p.core >= 0:
 		if held and not p.late: p.aim = inp[3]
 		elif p.down and not held and inp[3] == CANCEL: _cancel(p)
 		elif p.down or p.late:
+			if p.down and p.aim < 0 and p.core == p.id and cores[p.core].wound < rules.tap: p.aim = _auto(p)
 			p.late = cores[p.core].wound < rules.wind
 			if not p.late: _throw(p, false)
 	p.down = held
@@ -474,7 +521,7 @@ func _walk(p: Player, dx: int, dy: int) -> void:
 		p.y += _lane(p.x / U, p.y, signi(dx), absi(dx), false)
 	elif hy and absi(dy) > absi(dx):
 		p.x += _lane(p.y / U, p.x, signi(dy), absi(dy), true)
-	if _blocked(p.x, p.y):
+	if _blocked(p.x, p.y) or p.x < x0 + BR or p.x > x1 - BR or p.y < y0 + BR or p.y > y1 - BR:
 		_free(p)
 
 func _lane(along: int, side: int, way: int, v: int, turn: bool) -> int:
@@ -487,8 +534,11 @@ func _lane(along: int, side: int, way: int, v: int, turn: bool) -> int:
 			return clampi(lane * U + U / 2 - side, -v, v)
 	return 0
 
-## Зажало бортом или упавшим ящиком: боец выходит в ближайшую свободную клетку.
+## Зажало бортом: ящик, в который вдавило, ломается, и боец выходит в ближайшую свободную клетку.
 func _free(p: Player) -> void:
+	var in_ := cell(clampi(p.x, x0 + BR, x1 - BR), clampi(p.y, y0 + BR, y1 - BR))
+	if cells[in_] == CRATE or cells[in_] == IRON: _break(in_, -1)
+	elif cells[in_] == BOILER or cells[in_] == LIT: _clear(in_)
 	var best := 1 << 40
 	var to := Vector2i(p.x, p.y)
 	for i in cells.size():
@@ -526,10 +576,94 @@ func _button(p: Player) -> void:
 		FLY, LIE:
 			if c.by != p.id:                            # моё ядро сейчас бросил другой
 				return
-			c.state = BACK
-			c.power = 1
-			c.hurt = []
-			events.append({"e": "back", "p": p.id, "x": c.x, "y": c.y})
+			if p.pull_cd > 0: _yank(p, c)               # подтянуться ещё нельзя: гадать не о чем
+			else: p.wait = 1
+
+func _yank(p: Player, c: Core) -> void:
+	if c.stuck > 0: return
+	c.state = BACK
+	c.power = 1
+	c.hurt = []
+	events.append({"e": "back", "p": p.id, "x": c.x, "y": c.y})
+
+## Ядро не в руках, кнопка нажата: отпустил сразу - рвёшь ядро назад, держишь - цепь тянет тебя к нему.
+func _decide(p: Player, held: bool) -> void:
+	var c := cores[p.id]
+	if c.by != p.id or (c.state != FLY and c.state != LIE):
+		p.wait = 0
+	elif not held:
+		p.wait = 0
+		_yank(p, c)
+	else:
+		p.wait += 1
+		if p.wait > rules.pull_hold and c.state == LIE:
+			p.wait = 0
+			p.pull = 60
+			p.pull_cd = rules.pull_cd
+			p.pulls += 1
+			p.bumped = false
+			c.t = 90
+			events.append({"e": "pull", "p": p.id, "x": p.x, "y": p.y, "a": angle(c.x - p.x, c.y - p.y)})
+
+## Цепь тянет бойца к лежащему ядру напрямик. Колонна или ящик на пути останавливают, встречного сбивает с места.
+func _reel(p: Player, held: bool) -> void:
+	var c := cores[p.id]
+	var dx := c.x - p.x
+	var dy := c.y - p.y
+	var d := maxi(1, root(dx * dx + dy * dy))
+	var v := per(rules.pull)
+	p.pull -= 1
+	if p.pull <= 0 or c.state != LIE:
+		p.pull = 0
+		return
+	for q in players:
+		if q.id == p.id or not q.alive or p.bumped or not near(q, p.x + dx * v / d, p.y + dy * v / d, 2 * PR + 600): continue
+		p.bumped = true
+		q.kx = dx * per(840) / d
+		q.ky = dy * per(840) / d
+		q.shover = p.id
+		q.shoved = tick
+		events.append({"e": "bump", "p": p.id, "q": q.id, "x": q.x, "y": q.y})
+	var ox := p.x
+	var oy := p.y
+	var x := clampi(p.x + dx * v / d, x0 + BR, x1 - BR)
+	var y := clampi(p.y + dy * v / d, y0 + BR, y1 - BR)
+	if not _blocked(x, y):
+		p.x = x
+		p.y = y
+	elif not _blocked(x, p.y) and absi(dx) > 3000: p.x = x
+	elif not _blocked(p.x, y) and absi(dy) > 3000: p.y = y
+	p.vx = p.x - ox
+	p.vy = p.y - oy
+	p.face = angle(dx, dy)
+	if d < 6500 + v or absi(p.vx) + absi(p.vy) < 300:
+		p.pull = 0
+		if near(p, c.x, c.y, 9000):                    # поймал: держишь кнопку - сразу новая раскрутка
+			if held: _hold(p, c)
+			else: c.state = HOME
+			events.append({"e": "home", "p": p.id, "x": c.x, "y": c.y})
+		else: c.t = 1
+
+## Быстрый тап: ближайший враг, до которого ядро долетит, иначе ящик прямо по ходу, иначе куда смотришь.
+func _auto(p: Player) -> int:
+	var best := reach(p)
+	var out := -1
+	for q in players:
+		if q.id == p.id or not q.alive or q.safe > 20: continue
+		var d := root((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y))
+		if d >= best: continue
+		var a := angle(q.x - p.x, q.y - p.y)
+		var end: Vector2 = path(p.x, p.y, a, 1, d).pts[1]
+		if absi(int(end.x) - q.x) + absi(int(end.y) - q.y) > CR + PR: continue
+		best = d
+		out = a
+	if out >= 0: return out
+	var way := ((p.face + Q / 2) / Q * Q) & (N - 1)
+	for k in range(1, 5):
+		var what := at(p.x / U + co(way) / ONE * k, p.y / U + si(way) / ONE * k)
+		if what == CRATE or what == IRON: return way
+		if what != FREE: break
+	return -1
 
 func _hold(p: Player, c: Core) -> void:
 	c.state = HOLD
@@ -650,6 +784,7 @@ func _core(c: Core) -> void:
 			c.heat = maxi(0, c.heat - 60)
 			_inside(c)
 			c.t -= 1
+			c.stuck = maxi(0, c.stuck - 1)
 			if c.t <= 0 and own.alive: c.state = DRAG
 
 func _inside(c: Core) -> void:
@@ -668,9 +803,11 @@ func _drag(c: Core, p: Player) -> void:          # тёмное ядро вол�
 
 func _break(i: int, by: int) -> void:
 	var m := mid(i)
-	events.append({"e": "break", "p": by, "x": m.x, "y": m.y, "loot": loot.get(i, -1)})
+	events.append({"e": "break", "p": by, "x": m.x, "y": m.y, "loot": loot.get(i, -1), "iron": cells[i] == IRON})
+	if by >= 0:
+		players[by].crates += 1
+		if cells[i] == IRON: players[by].irons += 1
 	_clear(i)
-	if by >= 0: players[by].crates += 1
 	if loot.has(i):
 		items.append({"x": m.x, "y": m.y, "kind": loot[i], "t": 0})
 		loot.erase(i)
@@ -710,17 +847,24 @@ func _fly(c: Core) -> void:
 		c.y += dy * h.x / T1
 		dx -= dx * h.x / T1
 		dy -= dy * h.x / T1
-		if h.z >= 0 and cells[h.z] == CRATE:
+		if h.z >= 0 and (cells[h.z] == CRATE or cells[h.z] == IRON and c.power > 1):
+			c.power -= 1 if cells[h.z] == CRATE else 2
 			_break(h.z, c.by)
 			c.broke += 1
-			c.power -= 1
 			if c.power <= 0:
-				_land(c)
+				_land(c, rules.stuck)
 				return
 			continue
+		if h.z >= 0 and cells[h.z] == IRON:              # оковы слетают, ящик остаётся
+			var m := mid(h.z)
+			cells[h.z] = CRATE
+			changed += 1
+			events.append({"e": "dent", "p": c.by, "x": m.x, "y": m.y})
+			_land(c, rules.stuck)
+			return
 		if h.z >= 0 and cells[h.z] != PILLAR:
 			_light(h.z, rules.fuse, c.by)
-			_land(c)
+			_land(c, rules.stuck)
 			return
 		c.bounces += 1
 		if c.bounces > rules.bounces:
@@ -738,11 +882,12 @@ func _fly(c: Core) -> void:
 	if c.left <= 0 and c.state == FLY:
 		_land(c)
 
-func _land(c: Core) -> void:
+func _land(c: Core, stuck := 0) -> void:
 	events.append({"e": "land", "c": c.id, "x": c.x, "y": c.y})
 	c.state = LIE
 	c.by = c.id                                    # отобранное после броска возвращается хозяину
-	c.t = rules.lie
+	c.t = maxi(rules.lie, stuck)
+	c.stuck = stuck
 	c.vx = 0
 	c.vy = 0
 
@@ -810,7 +955,14 @@ func _touch(c: Core) -> void:
 func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0) -> void:
 	p.safe = rules.safe
 	p.struck = tick
-	if by >= 0 and by != p.id and how != "blast": players[by].hits += 1
+	p.wait = 0
+	if p.pull > 0:
+		p.pull = 0
+		cores[p.id].t = 1
+	if how == "fly" or how == "back":
+		p.shover = by
+		p.shoved = tick
+	if by >= 0 and by != p.id and (how == "fly" or how == "back"): players[by].hits += 1
 	if how == "blast" and by >= 0 and by != p.id: players[by].blasts += 1
 	if p.shield:                                   # щит держит один любой удар
 		p.shield = false
@@ -873,7 +1025,7 @@ func _boil() -> void:
 		_clear(i)
 		events.append({"e": "blast", "p": b.by, "x": m.x, "y": m.y, "cells": zone})
 		for q: int in zone:
-			if cells[q] == CRATE: _break(q, b.by)
+			if cells[q] == CRATE or cells[q] == IRON: _break(q, b.by)
 			elif cells[q] == BOILER: _light(q, rules.chain_fuse, b.by)
 		blasts.append({"cells": zone, "t": 0, "by": b.by, "c": i})
 	for b: Dictionary in blasts:
@@ -892,6 +1044,29 @@ func _boil() -> void:
 					_hit(p, b.by, rules.blast_dmg, "blast", dx * 1000 / d, dy * 1000 / d, p.x, p.y)
 					break
 	blasts = blasts.filter(func(b): return b.t < 14)
+
+# ---------- паровые решётки ----------
+## Где решётка в своём круге: 0 молчит, 1 краснеет, 2 бьёт; и доля этого отрезка.
+func vent(i: int, ahead := 0) -> Vector2:
+	var r: Array = rules.steam
+	var t: int = (tick + ahead + grates[i] * int(r[3]) / 2) % int(r[3])
+	if t < r[0]: return Vector2(0, t / float(r[0]))
+	if t < r[0] + r[1]: return Vector2(1, (t - r[0]) / float(r[1]))
+	if t < r[0] + r[1] + r[2]: return Vector2(2, (t - r[0] - r[1]) / float(r[2]))
+	return Vector2.ZERO
+
+## Пар снимает одно деление. Кто пролетает над решёткой на цепи, того не задевает.
+func _steam() -> void:
+	for i: int in grates:
+		var v := vent(i)
+		if v.x < 2 or cells[i] != FREE: continue
+		var m := mid(i)
+		if m.x < x0 or m.x > x1 or m.y < y0 or m.y > y1: continue
+		if v.y == 0.0: events.append({"e": "steam", "x": m.x, "y": m.y})
+		for n in PLAYERS:
+			var p := players[ORDER[tick % 24][n]]
+			if not p.alive or p.safe > 0 or p.pull > 0 or absi(p.x - m.x) > 5500 or absi(p.y - m.y) > 5500: continue
+			_hit(p, p.shover if tick - p.shoved < 90 else -1, 1, "steam", 0, 0, p.x, p.y)
 
 # ---------- усиления и подвоз ----------
 func wants(p: Player, kind: int) -> bool:
@@ -916,14 +1091,14 @@ func _items() -> void:
 ## Чтобы арена не пустела: сверху опускаются ящики, а когда котлов не осталось, то и котлы.
 func _supply() -> void:
 	if rules.blocks and tick >= rules.supply[0] and (tick - rules.supply[0]) % int(rules.supply[1]) == 0:
-		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) else BOILER]:
+		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) or not grates.is_empty() else BOILER]:
 			for n in 40:
 				var v := Vector2i(roll(8), roll(5))
 				var m := v * U + Vector2i(U / 2, U / 2)
 				if m.x < x0 + 2 * U or m.y < y0 + U:       # не под сходящийся борт
 					if phase < PRESS.size() - 1 or m.x < x0 or m.y < y0: continue
 				var all := mirrors(v)
-				if not all.all(func(q): return empty(q.x, q.y) and not drops.any(func(e): return e.c == q.y * W + q.x)):
+				if not all.all(func(q): return empty(q.x, q.y) and not grates.has(q.y * W + q.x) and not drops.any(func(e): return e.c == q.y * W + q.x)):
 					continue
 				var full := drops.any(func(e): return e.t == DROP)   # с начинкой только первая четвёрка
 				var what := ([PLATE, HEAT, SHIELD, CHAIN, PLATE, SPEED] if phase < 2 else [HEAT, CHAIN, SPEED, HEAT, CHAIN, SPEED])[supplies % 6] as int

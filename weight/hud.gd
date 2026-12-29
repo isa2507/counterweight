@@ -9,6 +9,7 @@ const BONE := Color("efe6d8")
 const DIM := Color("c3b6a8")
 const EMBER := Color("ff8a5c")
 const MODES := ["Разминка", "Бой", "Сильные боты"]
+const ARENAS := ["по очереди", "литейная", "котельная"]
 const NAMES := ["Ты", "Решётка", "Колокол", "Клин"]
 var font: FontVariation
 var bold: FontVariation
@@ -19,6 +20,8 @@ var title: Label
 var text: Label
 var btns: Array[Button] = []
 var again: Button
+var pick: Button                 # выбор арены
+var arena := 0                   # 0 по очереди, 1 литейная, 2 котельная
 var sim: Weight
 var team: Array[Color] = WeightView.TEAM
 var atlas: Texture2D
@@ -70,6 +73,14 @@ func _ready() -> void:
 		b.pressed.connect(func(): play.emit(i))
 		menu.add_child(b)
 		btns.append(b)
+	pick = _button("", false)
+	pick.pressed.connect(func():
+		arena = (arena + 1) % ARENAS.size()
+		pick.text = "Арена: " + ARENAS[arena])
+	pick.text = "Арена: " + ARENAS[arena]
+	pick.add_theme_font_size_override("font_size", 24)
+	pick.custom_minimum_size = Vector2(360, 62)
+	menu.add_child(pick)
 	again = _button("Ещё бой", true)
 	again.pressed.connect(func(): play.emit(-1))
 	again.visible = false
@@ -291,6 +302,12 @@ func _draw_fire(p: Weight.Player) -> void:
 	var k := c + pull * 46.0
 	var face := Color("d8542f") if ready else Color("4b444a")
 	if away: face = Color("8a5a48")
+	var stuck := away and core.stuck > 0            # в досках: рвать рано, но подтянуться можно
+	if stuck: face = Color("4b444a")
+	if away:                                         # ободок показывает, готова ли цепь подтянуть
+		var cd := p.pull_cd / float(sim.rules.pull_cd)
+		if cd > 0: pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 40, Color(DIM, 0.45), 6, true)
+		else: pad.draw_arc(c, 84, 0, TAU, 48, BONE, 9, true)
 	if hold: face = WeightView.hot(lv)
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
@@ -301,6 +318,8 @@ func _draw_fire(p: Weight.Player) -> void:
 		var t := c + d * 122.0
 		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id < 0 else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
+	if away and p.pull_cd == 0: _text(bold, c + Vector2(0, 114), "держи: к ядру", 21, BONE, 0, 8)
+	if stuck: word_ = "Застряло"
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
 ## Отбор: после промаха остывает по кругу.
