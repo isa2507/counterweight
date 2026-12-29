@@ -219,6 +219,9 @@ func _react() -> void:                           # громко звучит т�
 			"pull":
 				_ring(at, 1.1, TEAM[e.p], 0.3)
 				_smoke(at, 3, 0.7)
+			"rise":                                    # разминка: выбитый вернулся
+				_ring(at, 2.0, TEAM[e.p], 0.5)
+				_smoke(at, 4, 0.9)
 			"bump":
 				_ring(at, 1.2, BONE, 0.3)
 				_spray(at, 9, 6.0, BONE)

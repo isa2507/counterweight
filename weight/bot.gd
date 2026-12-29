@@ -24,6 +24,7 @@ var rush := 1.0               # тянет к врагу
 var gap := 0.0                # насколько дальше обычного держится, клеток
 var load_ := [1.0, 1.0, 1.0]  # как часто выбирает силу 1, 2, 3
 var brave_ := 0.0             # прибавка к решимости отбирать
+var parry_ := 0.0             # и сбивать чужое ядро своим
 var leaps := 0.25             # как часто летит к ядру; больше 3 - летит при любом случае
 var yanks := 0.3              # как часто бьёт рывком; больше 3 - сам заходит так, чтобы враг оказался между ним и ядром
 var hurry := 1.0              # усиленный жаром бросает чаще
@@ -461,7 +462,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		if t < 0 or t > 60 or (d - v * t).length() > 8000: continue
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
-			parry[c.id] = parries and sim.rules.rally and rng.randf() < 0.65 * skill
+			parry[c.id] = parries and sim.rules.rally and rng.randf() < 0.65 * skill + parry_
 			brave[c.id] = grabs and rng.randf() < lerpf(-0.25, 0.30, skill) + brave_
 		if sim.tick - seen[c.id] >= react: return c
 	for q in sim.players:                          # чужой прицел лёг на меня: уйти с линии

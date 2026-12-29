@@ -194,7 +194,7 @@ func start(m: int) -> void:
 		if m >= 0 and not v.playing: v.play()
 	lesson = int(opt.get("lesson", "0"))
 	view.coach = false
-	if lesson >= DODGE: sim.sweep()
+	if lesson >= HUNT: sim.sweep()
 	if m < 0:
 		if opt.get("screen") == "result":                   # проверка: как выглядит итог
 			menu.mode = 1
@@ -266,6 +266,7 @@ func _physics_process(_dt: float) -> void:
 	if mode == 0:                                      # в разминке здоровье возвращается
 		for p in sim.players:
 			if p.hp < sim.rules.hp and p.safe == 1: p.hp = sim.rules.hp
+			if p.id != ME and not p.alive and sim.tick - p.struck > 150: sim.rise(p.id)      # и выбитый соперник возвращается
 	view.sync()
 	_react()
 	_teach()
@@ -293,6 +294,7 @@ func _finish(place: int) -> void:
 	menu.open("result")
 
 ## Разминка: приёмы по порядку, следующий открывается, когда получился прошлый.
+const HUNT := 3                  # ящики нужны только первым трём приёмам, дальше поле чистое
 const DODGE := 7                 # с этого приёма соперник сам бросает в тебя
 const LAST := 8                  # отбор
 const LESSONS := [
@@ -337,9 +339,10 @@ func _teach() -> void:
 			ladder.save()
 		_sound("perfect", -6)
 		hud.shout("Есть!", 0.8)
-		if lesson == DODGE: sim.sweep()                   # дальше нужно чистое поле
+		if lesson == HUNT: sim.sweep()                    # ядру нужен простор, а к сопернику не надо прокапываться
 	view.coach = lesson == LAST
-	for i in range(1, 4): bots[i].tutor = (lesson == DODGE or lesson == LAST) and i == _near()
+	var near := _near() if lesson == DODGE or lesson == LAST else -1
+	for i in range(1, 4): bots[i].tutor = i == near
 	hud.hint = LESSONS[lesson]
 
 ## Новый приём объясняется в тот миг, когда он случился, и только первые три раза.
@@ -350,12 +353,16 @@ func _nudge(key: String, text: String) -> void:
 	nudge_t = 100
 
 func _near() -> int:                                   # учит тот, кто ближе
-	var best := 1
-	for i in range(2, 4):
+	var me := sim.players[ME]
+	var best := -1
+	var gap := 1e18
+	for i in range(1, 4):
 		var a := sim.players[i]
-		var b := sim.players[best]
-		var me := sim.players[ME]
-		if Vector2(a.x - me.x, a.y - me.y).length() < Vector2(b.x - me.x, b.y - me.y).length() - 20000: best = i
+		if not a.alive: continue
+		var d := Vector2(a.x - me.x, a.y - me.y).length() - 20000.0 * float(bots[i].tutor)      # не меняется от каждого шага
+		if d < gap:
+			gap = d
+			best = i
 	return best
 
 ## Музыка: ход идёт всегда, второй слой нарастает, когда близко враг, накал или конец.

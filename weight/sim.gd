@@ -270,6 +270,24 @@ func _init(change := {}) -> void:
 		cores.append(c)
 	_build()
 
+## Разминка: выбитый возвращается в свой угол целым.
+func rise(i: int) -> void:
+	if players[i].alive or players[i].wreck > 0 or cores[i].hits() or (cores[i].state == HOLD and cores[i].by != i): return
+	var p := Player.new()
+	p.id = i
+	p.x = STARTS[i].x
+	p.y = STARTS[i].y
+	p.hp = rules.hp
+	p.face = angle(W * U / 2 - p.x, H * U / 2 - p.y)
+	players[i] = p
+	var c := Core.new()
+	c.id = i
+	c.by = i
+	c.x = p.x
+	c.y = p.y
+	cores[i] = c
+	events.append({"e": "rise", "p": i, "x": p.x, "y": p.y})
+
 func roll(n: int) -> int:                        # свой генератор: одинаков на всех машинах
 	dice = (dice * 1103515245 + 12345) & 0x7fffffff
 	return (dice >> 12) % n
