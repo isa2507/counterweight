@@ -23,6 +23,13 @@ func shot(s: Weight, i: int, x: float, y: float, power: int) -> Weight.Core:    
 	s._speed(c, s.rules.fly[power - 1])
 	return c
 
+func _brings(n: int) -> bool:                      # приходит ли с подвозом котёл
+	var z := Weight.new({"seed": n, "arena": 3, "chest": 0, "duel": false})
+	for t in 70 * 60:
+		z.step(STAY)
+		if z.cells.has(Weight.BOILER): return true
+	return false
+
 func throwing(held: int, a: int) -> Array: return [[0, 0, held, a, 0], Weight.NONE, Weight.NONE, Weight.NONE]
 
 func run(s: Weight, n: int, inp := STAY) -> Array:
@@ -334,6 +341,34 @@ func _init() -> void:
 	ev = run(s, 25) + run(s, 2, HOLD) + run(s, 30)
 	ok("потом возвращается", c.state == Weight.HOME, c.state)
 
+	# швартовая тумба: отскок не тратится, полная дальность заново, быстрее, и полоса на полу не врёт
+	s = clear()
+	put(s, 0, 4.5, 4.5)
+	put(s, 1, 14.5, 8.5); put(s, 2, 14.5, 0.5); put(s, 3, 0.5, 8.5)
+	block(s, 7, 4, Weight.POST)
+	block(s, 3, 4, Weight.POST)
+	c = s.cores[0]
+	run(s, 14, throwing(1, 0))
+	var lane: PackedVector2Array = s.path(s.players[0].x, s.players[0].y, 0, 1, s.reach(s.players[0])).pts
+	s.players[0].y = 85000                             # бросил и ушёл с дороги
+	s.step(throwing(0, 0))
+	c.y = 45000
+	var was := absi(c.vx)
+	var fast := 0
+	var springs := 0
+	while c.state == Weight.FLY:
+		for e in run(s, 1): if e.e == "bounce" and e.post >= 0: springs += 1
+		if c.posts > 0 and c.state == Weight.FLY: fast = absi(c.vx)
+	ok("тумба пружинит дважды за бросок, третья уже как колонна", springs == 2 and c.bounces == 1, [springs, c.bounces])
+	ok("от тумбы ядро летит быстрее", absi(fast - was * s.rules.kick / 100) < 3, [was, fast])
+	ok("полоса прицела ведёт туда же и от тумбы", lane.size() == 5 and absi(int(lane[4].x) - c.x) < 400, [lane, c.x])
+	s = Weight.new({"seed": 2, "arena": 3})
+	s.players[1].alive = false; s.players[2].alive = false
+	s._duel()
+	run(s, 100)
+	ok("в доке восемь тумб, и дуэль их не убирает", s.cells.count(Weight.POST) == 8 and s.cells.count(Weight.CRATE) == 0, s.cells.count(Weight.POST))
+	ok("подвоз не приносит в док котлы", not range(8).any(func(n): return _brings(n)))
+
 	# замки на стенах
 	s = Weight.new({"seed": 3})
 	var gates := s.cells.count(Weight.GATE)
@@ -440,7 +475,7 @@ func _init() -> void:
 	var even := true
 	var full := 0
 	for n in 60:
-		var z := Weight.new({"seed": n, "arena": n % 3})
+		var z := Weight.new({"seed": n, "arena": n % 4})
 		for i in z.cells.size():
 			var v := Vector2i(i % 15, i / 15)
 			for q: Vector2i in Weight.mirrors(v):
@@ -458,7 +493,7 @@ func _init() -> void:
 	var wrong := {"ядро в колонне": 0, "боец в ящике": 0, "за бортом": 0, "нечётный подвоз": 0}
 	var leaks := 0                                    # до любого соперника нужно сломать хотя бы один кованый ящик
 	for n in 60:
-		var z := Weight.new({"seed": 500 + n, "arena": n % 3})
+		var z := Weight.new({"seed": 500 + n, "arena": n % 4})
 		var seen := {0: true}
 		var q := [0]
 		while not q.is_empty():
@@ -471,7 +506,7 @@ func _init() -> void:
 		if seen.has(14) or seen.has(8 * 15) or seen.has(8 * 15 + 14): leaks += 1
 	ok("четверти отделены запертыми стенами: раньше срока к сопернику не попасть", leaks == 0, leaks)
 
-	for turn_ in 6:
+	for turn_ in 8:
 		var z := Weight.new({"seed": 5, "arena": turn_ / 2})
 		var bots := []
 		for i in 4: bots.append(WeightBot.new(i, 77 + i, 0.6))
@@ -481,7 +516,7 @@ func _init() -> void:
 			z.step(bots.map(func(v): return v.think(z)))
 			for k in z.cores:
 				sum = hash([sum, k.x, k.y, k.heat, k.state])
-				if k.state == Weight.FLY and z.at(k.x / 10000, k.y / 10000) == Weight.PILLAR: wrong["ядро в колонне"] += 1
+				if k.state == Weight.FLY and z.at(k.x / 10000, k.y / 10000) in [Weight.PILLAR, Weight.POST]: wrong["ядро в колонне"] += 1
 				if k.x < z.x0 or k.x > z.x1 or k.y < z.y0 or k.y > z.y1: wrong["за бортом"] += 1
 			for p in z.players:
 				for u in 3: peak[u] = maxi(peak[u], p.up[u])
@@ -490,7 +525,7 @@ func _init() -> void:
 				if in_box[p.id] > 40: wrong["боец в ящике"] += 1
 		marks.append([sum, z.tick, z.winner])
 	ok("усиления не выше трёх уровней", peak.max() <= 3, peak)
-	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5], marks)
+	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5] and marks[6] == marks[7], marks)
 	ok("никто не застревает и не вылетает", wrong.values().max() == 0, wrong)
 	s = clear({"press": [4, 6, 8, 10]})
 	run(s, 11 * 60)

@@ -317,7 +317,33 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 		if not _line(sim, p, a, lv, Vector2(p.x, p.y) + lead): continue
 		best = d.length() * (1.0 + 0.4 * q.hp)
 		_to = a
+	if _to < 0 and sim.cells.has(Weight.POST): _to = _bank(sim, p, lv)
 	return _to
+
+## Прямой дороги нет: попасть от швартовой тумбы. Считается редко, это дорого; слабый бот тумбы не замечает.
+var _way := -1
+var _way_at := -99
+func _bank(sim: Weight, p: Weight.Player, lv: int) -> int:
+	if sim.tick - _way_at < 24: return _way
+	_way_at = sim.tick
+	_way = -1
+	if rng.randf() > skill: return -1
+	for i in sim.cells.size():
+		if sim.cells[i] != Weight.POST: continue
+		var m := Weight.mid(i)
+		var d := Vector2(m.x - p.x, m.y - p.y)
+		if d.length() > sim.reach(p): continue
+		for off: float in [-2600.0, 0.0, 2600.0]:
+			var to := d + d.normalized().orthogonal() * off
+			var a := Weight.angle(int(to.x), int(to.y))
+			var pts: PackedVector2Array = sim.path(p.x, p.y, a, lv, sim.reach(p)).pts
+			for q in sim.players:
+				if q.id == me or not q.alive or q.safe > 40: continue
+				for k in range(1, pts.size() - 1):
+					if Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), pts[k], pts[k + 1]).distance_to(Vector2(q.x, q.y)) < 5000:
+						_way = a
+						return a
+	return -1
 
 func _line(sim: Weight, p: Weight.Player, a: int, power: int, to: Vector2) -> bool:
 	var way := sim.path(p.x, p.y, a, power, sim.reach(p))

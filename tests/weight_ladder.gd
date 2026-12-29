@@ -34,9 +34,29 @@ func _init() -> void:
 	l.result(1, [], -1)
 	l.result(1, [], -1)
 	ok("вершина: дальше некуда, но ничего не ломается", l.rank == 9 and l.top() == -1 and l.has_metal(4))
+	# лиги
+	var cups := {}
+	for i in 10: cups[WeightLadder.league(i)] = cups.get(WeightLadder.league(i), 0) + 1
+	ok("пять лиг по два ранга", cups.size() == 5 and cups.values().all(func(k): return k == 2) and WeightLadder.LEAGUES.size() == 5, cups)
+	l = fresh({"points": 95, "rank": 1})
+	ok("до Портовой лиги док закрыт", not l.has_arena(3) and not l.has_arena(2))
+	r = l.result(1, [], -1)
+	ok("Портовая лига открывает док и медь, следующий бой сразу в доке", l.rank == 2 and l.has_arena(3) and l.has_metal(1) and l.arena == 3 and not l.has_arena(2), [l.rank, l.arena])
+	var all := {}
+	for q in WeightLadder.RANKS:
+		for g: Array in q[3]: all["%s%d" % g] = all.get("%s%d" % g, 0) + 1
+	ok("каждая награда лестницы одна и ровно раз", all.size() == 10 and all.values().all(func(k): return k == 1), all)
+	var old := fresh()
+	ok("запись версии 5: Цех, открытый на 4-м ранге, остаётся", old.unpack('{"points":200,"rank":3,"arena":2}') and old.shop and old.has_arena(2) and old.arena == 2)
+	var again := fresh()
+	ok("и после новой записи тоже", again.unpack(old.pack()) and again.has_arena(2))
+	var low := fresh()
+	ok("а новичку Цех раньше времени не открыт", low.unpack('{"points":120,"rank":2,"arena":2}') and not low.has_arena(2) and low.arena == 0)
+	var now := fresh({"points": 200, "rank": 3})
+	ok("у новой записи Цех открывает 5-й ранг", low.unpack(now.pack()) and not low.has_arena(2))
 	var fair := true
 	for n in 300:
-		l = fresh({"rank": n % 10, "points": WeightLadder.RANKS[n % 10][1], "foe": (n % 9) - 1, "arena": n % 3})
+		l = fresh({"rank": n % 10, "points": WeightLadder.RANKS[n % 10][1], "foe": (n % 9) - 1, "arena": n % 4})
 		l.draw_next()
 		var three := {}
 		for i in l.next: three[i] = true

@@ -227,6 +227,7 @@ func _draw_pad() -> void:
 	for i in 4:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
+	if side > 170: pad.draw_rect(Rect2(side / 2 - 50, 231, 100, 42), Color(INK, 0.72))      # под таймером край арены
 	_text(bold, Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
 	if active or menu.screen == "pause":
 		var q := pause_pos()

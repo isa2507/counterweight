@@ -11,10 +11,11 @@ const EMBER := Color("d8542f")
 const HOT := WeightHud.EMBER
 const STEEL := Color("3a3337")
 const POWER := ["обычные", "сильные", "чемпионские"]
-const TOUR := ["по очереди", "литейная", "котельная", "цех"]
+const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док"]
 var ladder: WeightLadder
 var hud: WeightHud
 var faces: Texture2D
+var cups: Texture2D
 var screen := ""                      # "", home, result, looks, free, pause
 var mode := 1                         # чей это итог или пауза
 var head := ""                        # заголовок итога
@@ -68,7 +69,7 @@ func _tap(what: String) -> void:
 	elif what == "power": power = (power + 1) % POWER.size()
 	elif what == "tour":
 		tour = (tour + 1) % TOUR.size()
-		if tour > 0 and not ladder.has_arena(tour - 1): tour = 0
+		while tour > 0 and not ladder.has_arena(tour - 1): tour = (tour + 1) % TOUR.size()
 	elif what in ["looks", "free"]: open(what)
 	elif what == "back":
 		if screen == "looks": ladder.save()
@@ -104,6 +105,10 @@ func _pic(k: int, at: Vector2, size: float, rot := 0.0, col := Color.WHITE) -> v
 func _face(i: int, r: Rect2, col := Color.WHITE) -> void:
 	draw_texture_rect_region(faces, r, Rect2((i % 3) * 320 + 1, (i / 3) * 320 + 1, 318, 318), col)
 
+## Кубок лиги. Ещё не взятый - тёмный силуэт.
+func _cup(n: int, at: Vector2, size: float, have := true) -> void:
+	draw_texture_rect_region(cups, Rect2(at - Vector2(size, size) / 2, Vector2(size, size)), Rect2(n * 256 + 1, 1, 254, 254), Color.WHITE if have else Color(0.20, 0.17, 0.19))
+
 func _man(at: Vector2, size: float, helm: int, core: int, metal: int, turn := -PI / 2) -> void:
 	var tint := WeightView.METAL[metal]
 	_pic(WeightView.SHADOW, at + Vector2(0.10, 0.13) * size, size)
@@ -134,7 +139,9 @@ func _draw() -> void:
 			_text(hud.font, o + Vector2(0, y), "Боёв %d, побед %d" % [ladder.fights, ladder.wins] + (", подряд %d" % ladder.streak if ladder.streak > 1 else ""), 23, DIM, 1)
 			if ladder.fights == 0: _para(hud.font, Rect2(o + Vector2(0, y + 28), Vector2(half, 90)), "Побеждай и поднимайся. Чем выше ранг, тем сильнее соперники. По пути открываются ядра, броня и новая арена.", 21, DIM)
 			elif ladder.streak > 0: _text(hud.font, o + Vector2(0, y + 38), "Выиграешь ещё раз: +%d за серию" % mini(WeightLadder.STREAK * ladder.streak, 15), 23, HOT, 1)
-			if ladder.fights > 0: _man(o + Vector2(66, 508), 112, ladder.helm, ladder.core, ladder.metal)
+			if ladder.fights > 0:
+				_man(o + Vector2(66, 508), 112, ladder.helm, ladder.core, ladder.metal)
+				_road(o + Vector2(206, 458), half - 206)
 			var bw := (half - 24) / 3
 			_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Доспехи", "looks", false, 23)
 			_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Разминка", "drill", not ladder.drill and ladder.fights == 0, 23)
@@ -158,18 +165,11 @@ func _draw() -> void:
 
 ## Знак ранга, полоса и что откроется дальше.
 func _rank(at: Vector2, w: float, pts: float, rank: int, flash := 0.0) -> void:
-	var c := at + Vector2(58, 62)
-	var col: Color = [Color("8d8286"), Color("8d8286"), Color("c5764a"), Color("c5764a"), Color("c5764a"), Color("c9a45c"), Color("c9a45c"), Color("d5dbe0"), Color("d5dbe0"), Color("f0c65a")][rank]
-	draw_circle(c, 60, Color("120f11"), true, -1, true)
-	draw_circle(c, 55, col.darkened(0.35), true, -1, true)
-	draw_arc(c, 50, 0, TAU, 48, col, 7, true)
-	draw_circle(c, 40, Color("1f1a1d"), true, -1, true)
-	for i in WeightLadder.RANKS.size():               # зубцы: по одному за ранг
-		var a := -PI / 2 + i * TAU / 10
-		draw_circle(c + Vector2.from_angle(a) * 50, 5.5, BONE if i <= rank else Color("2a2427"), true, -1, true)
-	if flash > 0: draw_arc(c, 60 + 60 * (1 - flash), 0, TAU, 48, Color(HOT, flash), 8, true)
-	_text(hud.bold, c, str(rank + 1), 46, col.lightened(0.35))
-	_text(hud.font, at + Vector2(140, 30), "Ранг", 21, DIM, 1)
+	var n := WeightLadder.league(rank)
+	_cup(n, at + Vector2(60, 58), 132 + 34 * flash)
+	if flash > 0: draw_arc(at + Vector2(60, 58), 66 + 60 * (1 - flash), 0, TAU, 48, Color(HOT, flash), 8, true)
+	_text(hud.font, at + Vector2(140, 30), WeightLadder.LEAGUES[n], 21, DIM, 1)
+	_text(hud.font, at + Vector2(w, 30), "ранг %d из %d" % [rank + 1, WeightLadder.RANKS.size()], 19, DIM, 2)
 	_text(hud.bold, at + Vector2(140, 72), WeightLadder.RANKS[rank][0], 44, BONE, 1, w - 140)
 	var lo: int = WeightLadder.RANKS[rank][1]
 	var hi: int = WeightLadder.RANKS[rank + 1][1] if rank + 1 < WeightLadder.RANKS.size() else -1
@@ -181,6 +181,18 @@ func _rank(at: Vector2, w: float, pts: float, rank: int, flash := 0.0) -> void:
 		_text(hud.bold, at + Vector2(w, 122), "ещё %d" % (hi - int(pts)), 22, HOT, 2)
 		_text(hud.font, at + Vector2(0, 190), "Дальше «%s»: %s" % [WeightLadder.RANKS[rank + 1][0], WeightLadder.gift(rank + 1)], 22, DIM, 1, w)
 	else: _text(hud.font, at + Vector2(0, 190), "Вершина лестницы. Очков: %d" % int(pts), 21, DIM, 1, w)
+
+## Пять кубков: где ты сейчас и что впереди.
+func _road(at: Vector2, w: float) -> void:
+	var step := w / 5
+	var now := WeightLadder.league(ladder.rank)
+	draw_rect(Rect2(at + Vector2(step / 2, 46), Vector2(step * 4, 6)), Color("3a3235"))
+	draw_rect(Rect2(at + Vector2(step / 2, 46), Vector2(step * now, 6)), HOT)
+	for n in 5:
+		var c := at + Vector2(step * (n + 0.5), 44)
+		if n == now: draw_rect(Rect2(c - Vector2(step / 2, 40), Vector2(step, 80)), Color(HOT, 0.16))
+		_cup(n, c, step * (1.12 if n == now else 0.94), n <= now)
+		_text(hud.font, c + Vector2(0, 58), str(WeightLadder.RANKS[n * 2][1]), 17, BONE if n == now else DIM)
 
 ## Кто в следующем бою: три соперника, у каждого счёт до его шлема.
 func _next(r: Rect2, go_: String) -> void:
@@ -238,7 +250,9 @@ func _result(o: Vector2, w: float, half: float) -> void:
 	if rang > 0:
 		var r := Rect2(o + Vector2(0, 514), Vector2(half, 62))
 		_slab(r, Color("7a2f16"))
-		_text(hud.bold, r.position + Vector2(18, 30), "Новый ранг! Открыто: " + WeightLadder.gift(rang), 23, BONE, 1, half - 36)
+		var up := WeightLadder.league(rang)
+		_text(hud.bold, r.position + Vector2(18, 20), WeightLadder.LEAGUES[up] + "!" if up > WeightLadder.league(won.rank_from) else "Новый ранг!", 24, BONE, 1, half - 36)
+		_text(hud.font, r.position + Vector2(18, 45), "Открыто: " + WeightLadder.gift(rang), 20, BONE, 1, half - 36)
 	elif not won.helms.is_empty():
 		var i: int = won.helms[0]
 		var r := Rect2(o + Vector2(0, 514), Vector2(half, 62))

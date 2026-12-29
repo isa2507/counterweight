@@ -1,5 +1,5 @@
 // Рисует всю картинку «Противовеса» тем же canvas-кодом, что и схемы: пол и один атлас.
-// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, atlas.webp (портреты: faces.py; свои черновики - с папкой в аргументе)
+// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, floor4.webp, atlas.webp (портреты: faces.py; свои черновики - с папкой в аргументе)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '../../assets/weight/');
 const draw = () => {
@@ -65,6 +65,22 @@ for (const x of [2.5, 12.5]) for (const y of [3, 6]) { g.save(); g.translate(x, 
 }
 return F };
 const F = hall(false), F2 = hall(true), F3 = hall(false, true);
+// ---------- док: мокрый настил над тёмной водой ----------
+const pier = () => { seed = 11; const F = mk(15 * P, 9 * P); g = F.getContext('2d'); g.scale(P, P); g.lineCap = 'round'; g.lineJoin = 'round';
+	g.fillStyle = '#071216'; g.fillRect(0, 0, 15, 9);
+	for (let y = 0; y < 27; y++) for (let x = -floor(rr(0, 3)); x < 15;) { const l = 2 + floor(rr(0, 3)), k = rr(-1, 1), b = y / 3, c = [40, 58, 61].map((v, i) => floor(v + k * 6 + (i ? 0 : rr(-3, 5)))), a = x + .012;
+		g.save(); g.beginPath(); g.roundRect(a, b + .016, l - .024, .301, .025); g.clip(); g.fillStyle = lin(0, b, 0, b + .33, `rgb(${c.map(v => v + 5)})`, `rgb(${c})`, `rgb(${c.map(v => v - 7)})`); g.fillRect(a, b, l, .34);
+		for (let i = 0; i < l * 5; i++) { const u = a + rr(0, l), v = b + rr(.03, .3), w = rr(.2, .9); g.strokeStyle = rnd() < .4 ? '#ffffff0b' : '#04090b38'; g.lineWidth = rr(.004, .012); g.beginPath(); g.moveTo(u, v); g.quadraticCurveTo(u + w / 2, v + rr(-.025, .025), u + w, v); g.stroke() }
+		if (rnd() < .3) { const u = a + rr(.3, l - .3), v = b + rr(.1, .22); ell(u, v, .05, .028, '#060c0e99'); arc(u, v, .075, 0, TAU, '#060c0e55', .01) }
+		line([[a + .02, b + .026], [a + l - .05, b + .026]], '#ffffff14', .012); g.restore();
+		for (const u of [a + .07, a + l - .1]) for (const v of [b + .09, b + .25]) { disc(u + .008, v + .01, .018, '#04080a'); disc(u, v, .014, '#7f8a88'); } x += l }
+	for (let x = 1; x < 15; x++) line([[x, 0], [x, 9]], '#04090b3a', .03);      // клетки видно и на досках
+	for (let y = 1; y < 9; y++) line([[0, y], [15, y]], '#04090b55', .03);
+	for (let i = 0; i < 16; i++) { const a = rr(0, 15), b = rr(0, 9), q = rr(.3, .8); g.save(); g.translate(a, b); g.scale(1.7, .8); disc(0, 0, q, rad(0, 0, q, [0, '#8fd0d816'], [.7, '#8fd0d80c'], [1, '#8fd0d800'])); g.restore() }      // лужи
+	g.save(); g.translate(7.5, 4.5); g.globalAlpha = .5; const rope = (r, w) => { arc(0, 0, r, 0, TAU, '#050a0c', w + .05); arc(0, 0, r, 0, TAU, '#8f8263', w); g.setLineDash([.05, .07]); arc(0, 0, r, 0, TAU, '#4d4532', w); g.setLineDash([]) };
+	rope(1.3, .1); const anchor = (c, w) => { line([[0, -.7], [0, .8]], c, w); line([[-.36, -.42], [.36, -.42]], c, w); arc(0, .1, .7, .35, PI - .35, c, w); arc(0, -.86, .14, 0, TAU, c, w * .7); for (const s of [-1, 1]) poly([[s * .84, .1], [s * .84, .52], [s * .48, .32]], c) }; anchor('#050a0c', .19); anchor('#7c8b88', .12); g.restore();
+	return F };
+const F4 = pier();
 
 // ---------- атлас: клетки 320 px, 200 px на клетку поля ----------
 const C = 320, A = mk(C * 7, C * 8), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
@@ -210,6 +226,16 @@ at(52, () => { // сундук: чугунный, в латунной оковк
 	g.strokeStyle = '#0b090a'; g.lineWidth = .1; g.strokeRect(-.44, -.37, .88, .76); g.strokeStyle = gold; g.lineWidth = .066; g.strokeRect(-.44, -.37, .88, .76); line([[-.465, .38], [-.465, -.395], [.45, -.395]], '#fff2ccaa', .014);
 	slab(-.15, .08, .3, .32, '#0b090a', .05); slab(-.128, .1, .256, .28, gold, .04); disc(0, .21, .05, '#0b090a'); poly([[-.022, .22], [.022, .22], [.034, .33], [-.034, .33]], '#0b090a'); arc(0, .1, .1, PI, TAU, '#0b090a', .06); arc(0, .1, .1, PI, TAU, '#d9d0d9', .03) });
 
+at(53, () => { // швартовая тумба: чугунная плита, бухта каната, шляпка
+	const box = (r, f, q) => { g.fillStyle = f; g.beginPath(); g.roundRect(-r, -r, 2 * r, 2 * r, q); g.fill() };
+	box(.475, '#0a0d0f', .1); box(.45, lin(-.4, -.4, .4, .4, '#6d7a7e', '#465156', '#2b3338'), .09); box(.40, '#1a2125', .08);
+	for (const [a, b] of [[-.385, -.385], [.385, -.385], [-.385, .385], [.385, .385]]) rivet(a, b, .035);
+	for (const r of [.345, .265, .185]) { arc(0, 0, r, 0, TAU, '#1d160b', .098); arc(0, 0, r, 0, TAU, '#c9b27c', .076); arc(0, 0, r + .012, .4, 2.6, '#7d6a41', .04); arc(0, 0, r - .012, 3.5, 5.6, '#efdfb0', .022);
+		const n = Math.round(r * 62); for (let i = 0; i < n; i++) { const a = i * TAU / n; line([[(r - .036) * cos(a), (r - .036) * sin(a)], [(r + .036) * cos(a + .1), (r + .036) * sin(a + .1)]], '#5b4a27', .013) } }
+	disc(0, 0, .165, '#0a0d0f'); disc(0, 0, .145, steel(-.02, -.02, .15)); arc(0, 0, .09, 3.6, 5.2, '#ffffff66', .02) });
+at(54, () => { // вода у дока, стыкуется плиткой 1.52 клетки
+	const w = .76; g.fillStyle = '#0c3b45'; g.fillRect(-.8, -.8, 1.6, 1.6);
+	seed = 19; for (const [c, l, n] of [['#0a313b', .07, 7], ['#14525c', .035, 8], ['#2f8087', .014, 5]]) for (let i = 0; i < n; i++) { const x = rr(-w, w), y = rr(-w, w), a = rr(.14, .34), t = rr(-.05, .05); for (const dx of [-2 * w, 0, 2 * w]) for (const dy of [-2 * w, 0, 2 * w]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(x + dx - a, y + dy + t); g.quadraticCurveTo(x + dx - a / 2, y + dy - .09, x + dx, y + dy); g.quadraticCurveTo(x + dx + a / 2, y + dy + .09, x + dx + a, y + dy - t); g.stroke() } } });
 // ---------- портреты: шлемы спереди, 0 - твой ----------
 const E = 320, B = mk(E * 3, E * 3), face = (i, f) => { const G = mk(E, E); g = G.getContext('2d'); g.translate(E / 2, E / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; bust(); f(); B.getContext('2d').drawImage(G, (i % 3) * E, floor(i / 3) * E) };
 const K = '#110e11', shine = '#f4ecf4';
@@ -245,12 +271,12 @@ face(6, () => { g.save(); g.translate(0, -.02); for (let i = 0; i < 12; i++) { g
 face(7, () => { dome(.31, -.36, .42); path(() => { g.moveTo(-.4, -.5); g.lineTo(.3, -.5); g.quadraticCurveTo(.44, -.48, .68, -.4); g.quadraticCurveTo(.46, -.26, .3, -.24); g.lineTo(.24, -.12); g.lineTo(-.28, -.12); g.lineTo(-.32, -.24); g.lineTo(-.4, -.27) }, lin(0, -.5, 0, -.1, '#c4bcc6', '#7e7681', '#37323a')); line([[-.39, -.49], [.29, -.49]], shine + 'aa', .02); g.fillStyle = K; g.fillRect(-.31, -.45, .09, .06); line([[-.3, -.245], [.3, -.245]], K + '99', .018);
 	slot([[-.28, .0], [.28, .0], [.26, .11], [-.26, .11]], [[-.23, .035], [-.05, .035], [-.05, .075], [-.22, .075]]); g.save(); g.beginPath(); g.rect(.02, 0, .24, .11); g.clip(); glow([[.23, .035], [.05, .035], [.05, .075], [.22, .075]]); g.restore(); path(() => { g.moveTo(-.2, .22); g.lineTo(.2, .22); g.lineTo(.16, .44); g.lineTo(-.16, .44) }, lin(-.2, .2, .2, .44, '#8f8792', '#443e47'), .022); for (let i = -1; i < 2; i++) line([[i * .09, .27], [i * .08, .39]], K, .026) });
 face(8, () => { dome(.38); lit_(.38); eyes(); for (const [c, w] of [[K, .13], ['#c9baa5', .075]]) { line([[0, -.36], [0, .4]], c, w); line([[-.17, -.2], [.17, -.2]], c, w); arc(0, .14, .3, .35, PI - .35, c, w); arc(0, -.45, .07, 0, TAU, c, w * .62) } for (const s of [-1, 1]) path(() => { g.moveTo(s * .34, .12); g.lineTo(s * .37, .31); g.lineTo(s * .2, .26) }, '#c9baa5', .022); line([[-.02, -.34], [-.02, .4]], '#fff6e4aa', .014); for (const s of [-1, 1]) rivet(s * .3, -.1, .024) });
-return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png')];
+return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png'), F4.toDataURL('image/webp', .86), F4.toDataURL('image/png')];
 };
 (async () => {
 	const b = await chromium.launch(), p = await b.newPage(); p.on('pageerror', e => console.log(e.message));
 	const r = (await p.evaluate(draw)).map(s => Buffer.from(s.split(',')[1], 'base64'));
-	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]);
-	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]) }
+	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]); fs.writeFileSync(out + 'floor4.webp', r[10]);
+	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]); fs.writeFileSync(process.argv[2] + 'floor4.png', r[11]) }
 	console.log('пол', r[0].length >> 10, 'КБ, атлас', r[1].length >> 10, 'КБ'); await b.close();
 })();

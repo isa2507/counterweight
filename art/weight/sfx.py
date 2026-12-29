@@ -68,3 +68,4 @@ def raw(name, x, g):
     with wave.open(O + name + '.wav', 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(R); w.writeframes((x * 32767).astype('<i2').tobytes())
 raw('music_1', loop(*L1), .85); raw('music_2', loop(*L2), .85)
 save('steam', add(noise(.62, 1400, 9800) * np.minimum(1, T(.62) / .015) * np.exp(-T(.62) * 5.5), .5 * noise(.3, 200, 1200) * env(.3, .004, 14)), .7)
+save('post', add(1.0 * low(.24, 330, 120, 15), .7 * bell(.34, 392, 15, (1, 2.0, 2.9)), .5 * noise(.09, 300, 2600) * env(.09, .001, 45), late(.35 * bell(.2, 590, 22, (1, 2.0)), .05)))      # швартовая тумба: канат пружинит

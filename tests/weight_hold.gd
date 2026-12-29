@@ -5,7 +5,7 @@ func _init() -> void:
 	var bad := 0
 	var n := 0
 	for m in range(int(a[0]), int(a[1])):
-		var z := Weight.new({"seed": m, "arena": m % 3})
+		var z := Weight.new({"seed": m, "arena": m % 4})
 		var bots := []
 		var who := range(8)
 		seed(m)

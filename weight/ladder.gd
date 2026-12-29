@@ -4,20 +4,23 @@ extends RefCounted
 
 ## Ранг: [имя, с какого числа очков, сила ботов, что открывает].
 const RANKS := [
-	["Новичок", 0, 0.30, null],
-	["Подручный", 40, 0.38, ["core", 1]],
-	["Кочегар", 100, 0.45, ["metal", 1]],
-	["Литейщик", 180, 0.52, ["arena", 2]],
-	["Кузнец", 280, 0.59, ["core", 2]],
-	["Цепник", 400, 0.66, ["metal", 2]],
-	["Молотобоец", 540, 0.73, ["core", 3]],
-	["Мастер", 700, 0.80, ["metal", 3]],
-	["Гроссмейстер", 880, 0.87, ["core", 4]],
-	["Чемпион", 1080, 0.94, ["metal", 4]],
+	["Новичок", 0, 0.30, []],
+	["Подручный", 40, 0.38, [["core", 1]]],
+	["Кочегар", 100, 0.45, [["arena", 3], ["metal", 1]]],
+	["Литейщик", 180, 0.52, [["core", 2]]],
+	["Кузнец", 280, 0.59, [["arena", 2]]],
+	["Цепник", 400, 0.66, [["metal", 2]]],
+	["Молотобоец", 540, 0.73, [["core", 3]]],
+	["Мастер", 700, 0.80, [["metal", 3]]],
+	["Гроссмейстер", 880, 0.87, [["core", 4]]],
+	["Чемпион", 1080, 0.94, [["metal", 4]]],
 ]
+## Лиги: по два ранга, у каждой свой кубок. Кубок, как и ранг, не отнимают.
+const LEAGUES := ["Медная лига", "Портовая лига", "Механическая лига", "Полярная лига", "Обсидиановая лига"]
+static func league(r: int) -> int: return r / 2
 const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
 const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото"]
-const ARENAS := ["Литейная", "Котельная", "Цех"]
+const ARENAS := ["Литейная", "Котельная", "Цех", "Цепной док"]
 const PRIZE := [30, 14, 2, -6]        # очки за место
 const EARLY := [30, 14, 4, 0]         # на первых двух рангах не отнимаем
 const KILL := 3
@@ -53,6 +56,7 @@ var drill := false                    # разминку прошёл
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1
+var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
 var keep := true                      # для проверок: не сохранять
 
@@ -69,19 +73,20 @@ func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
 func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
 func has_metal(i: int) -> bool: return i == 0 or _opened("metal", i)
 func has_helm(i: int) -> bool: return i == 0 or taken[i - 1] >= TROPHY
-func has_arena(i: int) -> bool: return i < 2 or _opened("arena", i)
+func has_arena(i: int) -> bool: return i < 2 or _opened("arena", i) or (i == 2 and shop)
 
 func _opened(kind: String, i: int) -> bool: return rank >= rank_of(kind, i)
 
 static func rank_of(kind: String, i: int) -> int:
 	for r in RANKS.size():
-		if RANKS[r][3] != null and RANKS[r][3][0] == kind and RANKS[r][3][1] == i: return r
+		if RANKS[r][3].has([kind, i]): return r
 	return 0
 
 static func gift(r: int) -> String:              # что открывает ранг, словами
-	var g = RANKS[r][3]
-	if g == null: return ""
-	return {"core": "ядро «%s»" % CORES[g[1]], "metal": "броня «%s»" % METALS[g[1]], "arena": "арена «%s»" % ARENAS[g[1]]}[g[0]]
+	var out := []
+	for g: Array in RANKS[r][3]:
+		out.append("%s «%s»" % [{"core": "ядро", "metal": "броня", "arena": "арена"}[g[0]], {"core": CORES, "metal": METALS, "arena": ARENAS}[g[0]][g[1]]])
+	return ", ".join(out)
 
 ## Кто и где в следующем бою. Обидчик приходит обязательно.
 func draw_next() -> void:
@@ -122,11 +127,14 @@ func result(place: int, beaten: Array, killer: int) -> Dictionary:
 		lost[killer] += 1
 	elif foe >= 0 and beaten.has(foe): foe = -1
 	draw_next()
+	if rank > old_rank:                              # открылась арена: следующий бой сразу на ней
+		for g: Array in RANKS[rank][3]:
+			if g[0] == "arena": arena = g[1]
 	save()
 	return {"rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "count", "next", "arena"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "count", "next", "arena", "shop"]
 
 func pack() -> String:
 	var d := {}
@@ -145,11 +153,13 @@ func unpack(t: String) -> bool:
 		else: set(k, int(d[k]))
 	points = maxi(0, points)                         # чужая или старая запись не должна уронить игру
 	rank = clampi(rank, 0, RANKS.size() - 1)
+	if not d.has("shop"): shop = rank >= 3           # запись версии 5
 	foe = clampi(foe, -1, RIVALS.size() - 1)
 	helm = clampi(helm, 0, RIVALS.size())
 	core = clampi(core, 0, CORES.size() - 1)
 	metal = clampi(metal, 0, METALS.size() - 1)
 	arena = clampi(arena, 0, ARENAS.size() - 1)
+	if not has_arena(arena): arena = 0
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	return true
 

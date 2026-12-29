@@ -7,13 +7,14 @@ extends Node2D
 const TEAM: Array[Color] = [Color("4aa3ff"), Color("55c48c"), Color("d6d257"), Color("b487f2")]
 const BONE := Color("efe6d8")
 const EMBER := Color("ff7a45")
-enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRACKS, RIM, GLOW, SPARK, RING, SMOKE, SHARD, SCAR, SPEED, HEAT, PLATE, SOCKET, WALL, FLAME, CHEVRON, SOLID, UNDER, PILLAR, CRATE_A, CRATE_B, IRON, BOILER, BOILING, LINKS, SHIELD, GRATE, CHIP, JET, DOME, PUMP, SLOTS, VALVE, SPIKE, GEAR, ANVIL, ANCHOR, RIBS, THORN, STONE, FACET, LOCKED, CHEST }
+enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRACKS, RIM, GLOW, SPARK, RING, SMOKE, SHARD, SCAR, SPEED, HEAT, PLATE, SOCKET, WALL, FLAME, CHEVRON, SOLID, UNDER, PILLAR, CRATE_A, CRATE_B, IRON, BOILER, BOILING, LINKS, SHIELD, GRATE, CHIP, JET, DOME, PUMP, SLOTS, VALVE, SPIKE, GEAR, ANVIL, ANCHOR, RIBS, THORN, STONE, FACET, LOCKED, CHEST, MOOR, WATER }
 const ICON := [SPEED, HEAT, LINKS, SHIELD, PLATE]
 const TINT: Array[Color] = [Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a"), Color("cfd8ff"), Color("efe6d8"), Color("c9f07c")]
 const HELMS := [HORN, GRILL, BELL, WEDGE, VALVE, SPIKE, GEAR, ANVIL, ANCHOR]      # как в WeightLadder: 0 свой, дальше соперники
 const CORES := [CORE, RIBS, THORN, STONE, FACET]
 const METAL: Array[Color] = [Color(1.28, 1.22, 1.24), Color(1.62, 1.02, 0.76), Color(1.55, 1.30, 0.76), Color(1.75, 1.80, 1.88), Color(2.05, 1.52, 0.55)]
 const WOOD := Color("d9a273")
+const SHADE := Color(0.72, 0.70, 0.72)      # край арены темнее поля: взгляд остаётся в бою
 const MAN := 0.93                # бойцу нужно место между ящиками
 
 class Layer:
@@ -26,7 +27,8 @@ var me := 0
 var atlas: Texture2D
 var world := Node2D.new()
 var floor_ := Sprite2D.new()
-var floors: Array[Texture2D] = []     # литейная, котельная, цех
+var floors: Array[Texture2D] = []     # как в WeightLadder.ARENAS
+var sides: Texture2D                  # края арен, по 128 px на арену
 var layers := {}
 var prev := []                   # положения на прошлом тике: бойцы, затем ядра
 var cur := []
@@ -36,7 +38,9 @@ var scars := []                  # следы на полу
 var rings := []
 var jets := []                   # взрывы котлов: крест из струй
 var flash := [0.0, 0.0, 0.0, 0.0]
+var jolt := [{}, {}, {}, {}]     # удар: сбитый на миг вязнет в точке удара, кадр при этом идёт
 var gone := {}
+var boing := {}                  # тумба -> сколько ещё дрожит
 var shake := 0.0
 var whirl := [0.0, 0.0, 0.0, 0.0]   # угол раскрутки ядра вокруг бойца
 var box := Rect2(0, 0, 1280, 720)
@@ -65,7 +69,8 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	atlas = picture("atlas")
 	add_child(world)
-	floors = [picture("floor"), picture("floor2"), picture("floor3")]
+	floors = [picture("floor"), picture("floor2"), picture("floor3"), picture("floor4")]
+	sides = picture("sides")
 	floor_.texture = floors[0]
 	floor_.centered = false
 	floor_.scale = Vector2(15, 9) / floor_.texture.get_size()
@@ -82,8 +87,9 @@ func _ready() -> void:
 
 func start(s: Weight) -> void:
 	sim = s
-	bits.clear(); scars.clear(); rings.clear(); gone.clear(); jets.clear();
+	bits.clear(); scars.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	flash = [0.0, 0.0, 0.0, 0.0]
+	jolt = [{}, {}, {}, {}]
 	trails.clear()
 	for c in sim.cores: trails.append([])
 	cur = _where()
@@ -154,7 +160,12 @@ func _react() -> void:                           # громко звучит т�
 			"throw":
 				_spray(at, 3 + 2 * e.power, 5.0, hot(e.power), Vector2.from_angle(e.a * TAU / Weight.N))
 				if e.power == 3: shake = maxf(shake, 0.05)
-			"bounce": _spray(at, 5, 4.0, hot(e.power))
+			"bounce":
+				_spray(at, 5, 4.0, hot(e.power))
+				if e.post >= 0:                            # тумба пружинит: вздрагивает и толкает кольцо
+					boing[e.post] = 1.0
+					_ring(at_cell(e.post), 1.5, Color("f0dcae"), 0.32)
+					_spray(at, 7, 7.0, Color("f0dcae"))
 			"break":
 				_chips(at, 9, 5.0)
 				if e.get("iron", false): _shards(at, 4, Color("8b939b"), Vector2.from_angle(randf() * TAU))
@@ -217,6 +228,9 @@ func _react() -> void:                           # громко звучит т�
 				_shards(cur[e.p], 4 * e.dmg, TEAM[e.p].lerp(Color.WHITE, 0.15), d)
 				_ring(at, 0.9 + 0.35 * e.dmg, BONE, 0.32)
 				flash[e.p] = 1.0
+				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": d, "k": float(e.dmg)}
+				for n in e.dmg * 2:                        # росчерки поперёк удара
+					bits.append({"k": SPARK, "p": at, "v": d.rotated((1 if n % 2 else -1) * (0.9 + 0.25 * n)) * (9.0 + 2.0 * e.dmg), "t": 0.0, "life": 0.16, "c": BONE, "s": 0.5, "drag": 7.0})
 				shake = maxf(shake, 0.05 * e.dmg)
 			"out":
 				_shards(at, 16, TEAM[e.p], Vector2.RIGHT.rotated(randf() * TAU))
@@ -241,7 +255,11 @@ func _process(dt: float) -> void:
 		return
 	clock += dt
 	shake = maxf(0, shake - dt * (0.25 + shake * 3.0))
-	for i in 4: flash[i] = maxf(0, flash[i] - dt * 5.0)
+	for i in 4:
+		flash[i] = maxf(0, flash[i] - dt * 5.0)
+		if not jolt[i].is_empty():
+			jolt[i].t += dt
+			if jolt[i].t > 0.19: jolt[i] = {}
 	for b: Dictionary in bits:
 		b.t += dt
 		b.p += b.v * dt
@@ -254,6 +272,9 @@ func _process(dt: float) -> void:
 	for j: Dictionary in jets: j.t += dt
 	jets = jets.filter(func(j): return j.t < 0.5)
 	for s: Dictionary in scars: s.t += dt
+	for i: int in boing.keys():
+		boing[i] -= dt * 3.2
+		if boing[i] <= 0: boing.erase(i)
 	for c in sim.cores:                            # чем сильнее раскручено, тем быстрее кружит
 		if c.state == Weight.HOLD: whirl[c.id] += dt * [0, 7.0, 11.0, 17.0][sim.level(c.heat)]
 	# камера подбирается к полю, когда борта сходятся
@@ -322,7 +343,7 @@ func _lanes(l: Node2D) -> void:
 	aim_hit = -1
 	for c in sim.cores:                              # летящее ядро: остаток пути виден всем
 		if c.state == Weight.FLY:
-			var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces)
+			var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts)
 			way.pts[0] = pos(4 + c.id) * Weight.U
 			_lane(l, way.pts, hot(c.power), 0.30, false)
 	for p in sim.players:
@@ -383,7 +404,8 @@ func _paint_blocks(l: Node2D) -> void:
 		var k := sim.cells[i]
 		if k == Weight.FREE: continue
 		var at := at_cell(i)
-		if k == Weight.PILLAR: put(l, PUMP if sim.rules.arena == 1 else PILLAR, at, 0, 1, Color.WHITE.darkened(0.14 if sim.rules.arena == 1 else 0.0))
+		if k == Weight.POST: put(l, MOOR, at, 0, 1.0, Color(0.92, 0.92, 0.92))
+		elif k == Weight.PILLAR: put(l, PUMP if sim.rules.arena == 1 else PILLAR, at, 0, 1, Color.WHITE.darkened(0.14 if sim.rules.arena == 1 else 0.0))
 		elif k == Weight.IRON: put(l, IRON, at, 0, 1.02)
 		elif k == Weight.GATE: put(l, LOCKED, at, 0, 1.0)
 		elif k == Weight.CHEST: continue
@@ -471,6 +493,10 @@ func _core(l: Node2D, i: int) -> void:
 
 func _man(l: Node2D, p: Weight.Player) -> void:
 	var at := pos(p.id)
+	if not jolt[p.id].is_empty():                     # 0,07 с дрожит на месте удара, потом его срывает
+		var j: Dictionary = jolt[p.id]
+		var stay: Vector2 = j.at + j.d * 0.05 * j.k * sin(j.t * 110.0)
+		at = stay if j.t < 0.07 else stay.lerp(at, minf(1.0, (j.t - 0.07) / 0.10))
 	var rot := p.face * TAU / Weight.N
 	var col := TEAM[p.id]
 	var a := 1.0 if p.safe == 0 or p.safe > sim.rules.safe - 8 else (0.55 if (p.safe / 5) % 2 else 1.0)
@@ -496,6 +522,8 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 		put(l, RING, at, 0, 1.0, Color(0.6, 0.95, 1.0, 0.95) if p.grab > 0 else Color(0.5, 0.45, 0.45, 0.5))
 
 func _paint_fire(l: Node2D) -> void:
+	for i: int in boing:
+		if sim.cells[i] == Weight.POST: put(l, MOOR, at_cell(i), 0, 1.0 + 0.13 * boing[i] * sin(boing[i] * 19.0), Color.WHITE.lerp(Color(1.5, 1.4, 1.2), boing[i]))
 	for i in 4:                                    # короткий огненный след только за опасным ядром
 		var c := sim.cores[i]
 		if not c.hits(): continue
@@ -569,13 +597,27 @@ func _paint_walls(l: Node2D) -> void:
 	var b := Vector2(sim.x1, sim.y1) / Weight.U
 	var src := Rect2(2 * 320 + 8, 3 * 320 + 8, 304, 304)
 	const M := 7.0                                   # борта уходят за край экрана
+	var n_ := int(sim.rules.arena)
+	if n_ == 3:                                      # док стоит в воде
+		for k in 5:                                     # плитки идут от борта наружу, поэтому на настил не заходят
+			for y in 7:
+				for q: Rect2 in [Rect2(a.x - 1.52 * (k + 1), 1.52 * y - 0.8, 1.53, 1.53), Rect2(b.x + 1.52 * k, 1.52 * y - 0.8, 1.53, 1.53)]:
+					l.draw_texture_rect_region(atlas, q, Rect2((WATER % 7) * 320 + 8, (WATER / 7) * 320 + 8, 304, 304))
 	for r: Rect2 in [Rect2(-M, -M, 15 + 2 * M, a.y + M), Rect2(-M, b.y, 15 + 2 * M, 9 + M - b.y)]:
 		var x := r.position.x
 		while x < r.end.x:
 			l.draw_texture_rect_region(atlas, Rect2(x, r.position.y, 1.6, r.size.y), Rect2(src.position, Vector2(304, 304)))
 			x += 1.6
-	for r: Rect2 in [Rect2(-M, a.y, a.x + M, b.y - a.y), Rect2(b.x, a.y, 15 + M - b.x, b.y - a.y)]:
-		l.draw_texture_rect_region(atlas, r, src)
+	if n_ != 3:
+		for r: Rect2 in [Rect2(-M, a.y, a.x + M, b.y - a.y), Rect2(b.x, a.y, 15 + M - b.x, b.y - a.y)]:
+			l.draw_texture_rect_region(atlas, r, src)
+	const SIDE := 1.2                                # край арены с карты: 1024 px на 9,6 клетки
+	var from := Rect2(n_ * 128 + 1, 1024 * (a.y + 0.3) / 9.6, 126, 1024 * (b.y - a.y) / 9.6)
+	var shade := SHADE.darkened(0.32) if n_ == 1 else SHADE      # огонь на краю котельной не спорит с огнём удара
+	l.draw_texture_rect_region(sides, Rect2(a.x - SIDE - 0.18, a.y, SIDE, b.y - a.y), from, shade)
+	l.draw_set_transform(Vector2(b.x + 0.18, 0), 0, Vector2(-1, 1))
+	l.draw_texture_rect_region(sides, Rect2(-SIDE, a.y, SIDE, b.y - a.y), from, shade)
+	l.draw_set_transform(Vector2.ZERO)
 	l.draw_rect(Rect2(a, b - a).grow(0.07), Color("0c0a0c"), false, 0.16)
 	l.draw_rect(Rect2(a, b - a).grow(0.17), Color("6d6163"), false, 0.07)
 	l.draw_rect(Rect2(a, b - a).grow(0.215), Color("a3958f"), false, 0.02)

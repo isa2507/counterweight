@@ -18,7 +18,7 @@ const PR := 3600              # радиус бойца
 const BR := 3500              # половина бойца при проходе между ящиками
 const FULL := 3000            # предел раскрутки
 enum { SPEED, HEAT, CHAIN, SHIELD, PLATE }        # что выпадает: ход, жар, цепь, щит, починка
-enum { FREE, PILLAR, CRATE, BOILER, LIT, IRON, CHEST, GATE }   # что стоит в клетке; IRON - кованый ящик: держит силу 2; CHEST - сундук; GATE - запертый ящик в стене между четвертями
+enum { FREE, PILLAR, CRATE, BOILER, LIT, IRON, CHEST, GATE, POST }   # что стоит в клетке; IRON - кованый ящик: держит силу 2; CHEST - сундук; GATE - запертый ящик в стене между четвертями; POST - швартовая тумба: ядро от неё пружинит
 enum { HOME, HOLD, FLY, LIE, BACK, DRAG }         # ядро: у ног, раскручено в руках, летит, лежит, рывок назад, само катится назад
 const NONE := [0, 0, 0, -1, 0, 0]                 # пустой ввод: ход x, y; держит бросок; угол прицела; отбор; к ядру
 const CANCEL := -2                                # вместо угла: отпустил, вернув палец в середину, бросок отменён
@@ -27,7 +27,7 @@ const CANCEL := -2                                # вместо угла: от�
 const RULES := {
 	"seed": 0,
 	"map": -1,                 # -1 выбирает seed
-	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки), 2 цех (и то и другое)
+	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки), 2 цех (и то и другое), 3 док (швартовые тумбы)
 	"hp": 3,
 	"walk": 310,
 	"carry": 60,               # % скорости, пока раскручиваешь
@@ -38,6 +38,9 @@ const RULES := {
 	"fly": [380, 460, 540],    # скорость полёта по силе
 	"range": [42000, 48000, 54000, 60000],   # дальность по уровням цепи
 	"bounces": 1,
+	"post": 45000,             # тумба: отскок не тратится, и ядро снова летит на столько
+	"post_max": 2,             # больше двух тумб подряд за бросок не бывает
+	"kick": 130,               # и на столько процентов быстрее
 	"lie": 45,                 # сколько лежит, прежде чем само покатится назад
 	"stuck": 70,               # застряло в ящике или котле: столько его не вырвать
 	"pull": 1500,              # «К ядру»: с такой скоростью цепь несёт бойца, в полёте его не задеть
@@ -84,7 +87,7 @@ const HUB := 4 * W + 7        # середина поля
 const DROP := 80              # подвоз: тень видна столько тиков до падения
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const STARTS: Array[Vector2i] = [Vector2i(5000, 5000), Vector2i(145000, 85000), Vector2i(145000, 5000), Vector2i(5000, 85000)]
-## Четверть поля: [колонны, котлы, решётки первой половины, решётки второй]. Остальные три четверти - отражения, поэтому углы равны.
+## Четверть поля: [колонны, котлы, решётки первой половины, решётки второй, швартовые тумбы]. Остальные три четверти - отражения, поэтому углы равны.
 const ARENAS := [
 	[
 		[[Vector2i(2, 2), Vector2i(5, 2), Vector2i(7, 3), Vector2i(3, 4), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(4, 1)], [], []],
@@ -98,6 +101,10 @@ const ARENAS := [
 	[
 		[[Vector2i(2, 1), Vector2i(4, 3), Vector2i(6, 1), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(4, 1)], [Vector2i(2, 3)], [Vector2i(6, 3), Vector2i(7, 0)]],
 		[[Vector2i(1, 2), Vector2i(3, 3), Vector2i(5, 1), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(3, 1)], [Vector2i(5, 3)], [Vector2i(7, 4), Vector2i(4, 2)]],
+	],
+	[
+		[[Vector2i(4, 1), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [Vector2i(2, 2), Vector2i(5, 3)]],
+		[[Vector2i(1, 2), Vector2i(4, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [], [], [Vector2i(3, 3), Vector2i(6, 1)]],
 	],
 ]
 
@@ -162,6 +169,7 @@ class Core:
 	var over := 0
 	var left := 0             # сколько ещё лететь
 	var bounces := 0
+	var posts := 0            # сколько тумб уже задело этим броском
 	var t := 0
 	var stuck := 0            # застряло: рвануть нельзя, лететь к нему можно
 	var warm := 0             # ещё горячее после полёта хозяина: раскрутка начнётся с силы 2
@@ -253,6 +261,9 @@ func _build() -> void:
 	for half in 2:
 		for v: Vector2i in maps[map][2 + half]:
 			for q: Vector2i in mirrors(v): grates[q.y * W + q.x] = half
+	if maps[map].size() > 4:
+		for v: Vector2i in maps[map][4]:
+			for q: Vector2i in mirrors(v): cells[q.y * W + q.x] = POST
 	var hard := []                                 # кованые: в них лежит лучшее
 	var soft := []
 	var shared := []
@@ -322,7 +333,7 @@ func at(cx: int, cy: int) -> int:                # что в клетке; за 
 
 func empty(cx: int, cy: int) -> bool: return at(cx, cy) == FREE
 
-static func solid(what: int) -> bool: return what == PILLAR or what == GATE      # не ломается, ядро отскакивает
+static func solid(what: int) -> bool: return what == PILLAR or what == GATE or what == POST      # не ломается, ядро отскакивает
 
 func near(p: Player, x: int, y: int, d: int) -> bool:
 	return (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) < d * d
@@ -389,7 +400,7 @@ func final() -> bool: return phase == PRESS.size() - 1
 func heat_rate() -> int: return 200 if final() else (150 if duel > 0 else 100)
 
 ## Куда улетит ядро: {pts, crates}. Тот же расчёт, что и в полёте. Каждый ящик забирает единицу силы.
-func path(x: int, y: int, a: int, power: int, length: int, bounced := 0) -> Dictionary:
+func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts := 0) -> Dictionary:
 	var pts := PackedVector2Array([Vector2(x, y)])
 	var skip := {}
 	var dent := -1
@@ -414,10 +425,16 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0) -> Dict
 			dent = h.z
 			break
 		if h.z >= 0 and not solid(cells[h.z]): break
-		bounced += 1
+		var spring: bool = h.z >= 0 and cells[h.z] == POST and posts < rules.post_max
+		if spring: posts += 1
+		else: bounced += 1
 		if bounced > rules.bounces: break
 		pts.append(Vector2(x, y))
-		if h.y == 0: dx = -dx
+		a = (N / 2 - a if h.y == 0 else -a) & (N - 1)
+		if spring:
+			dx = co(a) * int(rules.post) / ONE
+			dy = si(a) * int(rules.post) / ONE
+		elif h.y == 0: dx = -dx
 		else: dy = -dy
 	pts.append(Vector2(x, y))
 	return {"pts": pts, "crates": skip.keys(), "power": power, "dent": dent}
@@ -617,7 +634,7 @@ func can_pull(p: Player) -> bool:
 	var x := c.x
 	var y := c.y
 	if c.state == FLY:                             # ещё летит: важно, где упадёт
-		var way: PackedVector2Array = path(c.x, c.y, c.ang, c.power, c.left, c.bounces).pts
+		var way: PackedVector2Array = path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts).pts
 		x = int(way[way.size() - 1].x)
 		y = int(way[way.size() - 1].y)
 	return not near(p, x, y, rules.pull_min) and cast(p.x, p.y, (x - p.x) * 85 / 100, (y - p.y) * 85 / 100).x > T1
@@ -733,6 +750,7 @@ func _throw(p: Player, slip: bool) -> void:
 	c.y = p.y
 	c.state = FLY
 	c.bounces = 0
+	c.posts = 0
 	c.broke = 0
 	c.left = reach(p)
 	_speed(c, rules.fly[c.power - 1])
@@ -857,7 +875,7 @@ func _break(i: int, by: int) -> void:
 ## Разминка: убрать все ящики и котлы.
 func sweep() -> void:
 	for i in cells.size():
-		if cells[i] == FREE or cells[i] == PILLAR: continue
+		if cells[i] == FREE or cells[i] == PILLAR or cells[i] == POST: continue
 		var m := mid(i)
 		events.append({"e": "crush", "x": m.x, "y": m.y})
 		_clear(i)
@@ -874,7 +892,7 @@ func _light(i: int, fuse: int, by: int) -> void:
 
 ## Удар о ящик съедает единицу силы, о колонну или борт - один отскок, котёл поджигается.
 func _fly(c: Core) -> void:
-	var v := per(rules.fly[clampi(level(c.heat), 1, 3) - 1])
+	var v: int = per(rules.fly[clampi(level(c.heat), 1, 3) - 1]) * (rules.kick if c.posts > 0 else 100) / 100
 	var d := mini(v, c.left)
 	var dx := co(c.ang) * d / ONE
 	var dy := si(c.ang) * d / ONE
@@ -912,7 +930,11 @@ func _fly(c: Core) -> void:
 			_light(h.z, rules.fuse, c.by)
 			_land(c, rules.stuck)
 			return
-		c.bounces += 1
+		var spring: bool = h.z >= 0 and cells[h.z] == POST and c.posts < rules.post_max
+		if spring:
+			c.posts += 1
+			c.left = maxi(0, int(rules.post) - root(dx * dx + dy * dy))
+		else: c.bounces += 1
 		if c.bounces > rules.bounces:
 			_land(c)
 			return
@@ -922,7 +944,7 @@ func _fly(c: Core) -> void:
 		else:
 			dy = -dy
 			c.ang = -c.ang & (N - 1)
-		events.append({"e": "bounce", "c": c.id, "x": c.x, "y": c.y, "power": c.power})
+		events.append({"e": "bounce", "c": c.id, "x": c.x, "y": c.y, "power": c.power, "post": h.z if spring else -1})
 	c.vx = co(c.ang) * v / ONE
 	c.vy = si(c.ang) * v / ONE
 	if c.left <= 0 and c.state == FLY:
@@ -995,7 +1017,7 @@ func _touch(c: Core) -> void:
 			c.hurt.append(p.id)
 			players[c.by].backs += 1
 		var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
-		_hit(p, c.by, c.power, "fly" if c.state == FLY else "back", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, c.bounces, c.broke)
+		_hit(p, c.by, c.power, "fly" if c.state == FLY else "back", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, c.bounces + c.posts, c.broke)
 		if c.state == FLY: _land(c)
 
 func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0) -> void:
@@ -1137,7 +1159,7 @@ func _items() -> void:
 ## Чтобы арена не пустела: сверху опускаются ящики, а когда котлов не осталось, то и котлы.
 func _supply() -> void:
 	if rules.blocks and duel == 0 and tick >= rules.supply[0] and (tick - rules.supply[0]) % int(rules.supply[1]) == 0:
-		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) or not grates.is_empty() else BOILER]:
+		for kind: int in [CRATE, CRATE if supplies % 2 == 0 or cells.has(BOILER) or not grates.is_empty() or cells.has(POST) else BOILER]:
 			for n in 40:
 				var v := Vector2i(roll(8), roll(5))
 				var m := v * U + Vector2i(U / 2, U / 2)

@@ -36,7 +36,7 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -59,6 +59,7 @@ func _ready() -> void:
 	hud.menu.go.connect(_go)
 	hud.menu.ladder = ladder
 	hud.menu.faces = view.picture("faces")
+	hud.menu.cups = view.picture("cups")
 	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=")
@@ -130,9 +131,9 @@ func start(m: int) -> void:
 	elif m < 0: rules["arena"] = randi() % 2
 	elif m == 1: rules["arena"] = ladder.arena
 	elif m == 2:
-		var n := 3 if ladder.has_arena(2) else 2
-		rules["arena"] = menu.tour - 1 if menu.tour > 0 else turn % n
-		if menu.tour == 0: turn = (turn + 1) % n
+		var open := range(WeightLadder.ARENAS.size()).filter(ladder.has_arena)
+		rules["arena"] = menu.tour - 1 if menu.tour > 0 else open[turn % open.size()]
+		if menu.tour == 0: turn += 1
 	sim = Weight.new(rules)
 	rivals = ladder.next.duplicate() if m == 1 else [0, 1, 2]
 	if m == 2 or m < 0:
@@ -359,7 +360,9 @@ func _react() -> void:
 			"spin": if mine: _sound("grab", -9, 0.95)
 			"throw": _sound("throw", v - 4, 0.8 + 0.16 * e.power)
 			"back": _sound("yank", v - 6)
-			"bounce": if e.c == ME: _sound("bounce", -13, randf_range(0.9, 1.1))
+			"bounce":
+				if e.post >= 0: _sound("post", -7 if e.c == ME else -15, randf_range(0.95, 1.08))
+				elif e.c == ME: _sound("bounce", -13, randf_range(0.9, 1.1))
 			"break":
 				_sound("wood", v - 4, randf_range(0.88, 1.14))
 				if e.p == ME: _buzz(8)
