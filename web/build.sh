@@ -8,21 +8,35 @@ set -e
 cd "$(dirname "$0")/.."
 if [ "$1" = demo ]; then export OUT=build/demo SCENE=res://demo/style.tscn TITLE="Импульс: образец стиля" ABOUT="Играбельный образец новой графики мобильной арены «Импульс»: небольшой остров с ящиками, кустами в бочках, кристаллами и импульсной катушкой. Сверху кнопки гардероба (шапка, волосы, лицо, одежда, обувь, цвет) и крупный план героя, слева стик, справа кнопка установки катушки. Мультяшный стиль с тёмным контуром, вид сверху, жанр как у Bomberman."
 elif [ "$1" = fight ]; then export OUT=build/fight SCENE=res://fight/main.tscn TITLE="Импульс: тест боя" ABOUT="Играбельный тест боевой системы мобильной арены «Импульс»: четыре игрока, одна арена. Катушка после задержки пускает волну тока по медным жилам пола в четыре стороны; чем ближе к катушке, тем дальше отбрасывает. Сверху кнопки показательных сцен: толчок, цепь, край, столкновение, удержание. Слева стик, справа кнопка катушки. Жанр: арена на выживание, похоже на Bomberman с отталкиванием."
-elif [ "$1" = weight ]; then export OUT=build/weight SCENE=res://weight/main.tscn TITLE="Противовес" ABOUT="Играбельный прототип мобильной арены «Противовес» (проект «Импульс»): четыре бойца в кованой броне, вид строго сверху, бой до последнего против трёх ботов. Пять лиг с кубками по два ранга: восемь соперников с именами и своими повадками, реванш, трофейные шлемы, ядра и броня меняют только вид, прогресс сохраняется. Пять арен: литейная с котлами, котельная с паровыми решётками, цепной док со швартовыми тумбами, от которых ядро отскакивает с разгоном, цех, ледяная кузня, где скользят. Удар отбрасывает, боец проламывает собой ящики. Зажимаешь кнопку броска и тянешь туда, куда бить: ядро на цепи раскручивается до силы 1, 2 или 3. Пока оно лежит, нажатие рвёт его назад, кнопка «К ядру» подтягивает бойца. Отбор: трудный приём, перехват чужого ядра на лету. Стены между углами заперты до 0:40, на 1:10 в середину падает сундук, когда остались двое, начинается дуэль. Разминка из семи шагов. Стик слева, только горизонтально. Жанр: арена на выживание, как Bomberman."
+elif [ "$1" = weight ]; then export OUT=build/weight SCENE=res://weight/main.tscn TITLE="COUNTERWEIGHT" ABOUT="Стальная арена для четырёх бойцов. Раскрути ядро на цепи, перехвати чужой бросок и останься последним на арене. Пять лиг и пять арен. Одиночная игра против трёх ботов."
 else export OUT=build/web SCENE=res://game/main.tscn TITLE="Импульс: прототип" ABOUT="Играбельный прототип мобильной арены «Импульс»: четыре героя на парящем острове ставят электрические катушки, волна тока выбрасывает соперников в пропасть. Матч против трёх ботов, стик слева и кнопка справа, яркая мультяшная 3D-графика. Жанр: арена на выживание, похоже на Bomberman с отталкиванием."; fi
 rm -rf $OUT && mkdir -p $OUT
-timeout 100 godot --headless --export-release Web $OUT/index.html </dev/null 2>&1 | grep -iE 'error|fail' || true
+export_cmd=(godot --headless --export-release Web "$OUT/index.html")
+if command -v timeout >/dev/null 2>&1; then
+    timeout 100 "${export_cmd[@]}" </dev/null
+else
+    "${export_cmd[@]}" </dev/null
+fi
+for file in index.html index.js index.wasm; do
+    [ -s "$OUT/$file" ] || { echo "Не создан $OUT/$file" >&2; exit 1; }
+done
 rm -f $OUT/*.png $OUT/*.pck $OUT/*.import
 PICS=assets/tex/*.png; [ "$1" = fight ] && PICS="assets/fight/*.webp assets/fight/shapes.json assets/tex/face_*.png"
 [ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav"
 [ "$1" = weight ] && cp art/weight/thumb.jpg art/weight/splash.jpg $OUT/
-cp -r --parents assets/Rubik.ttf assets/sfx/*.wav $PICS $OUT/
+# На macOS у cp нет --parents. Для каждого файла сохраняем путь внутри assets/.
+for asset in assets/Rubik.ttf assets/sfx/*.wav $PICS; do
+    mkdir -p "$OUT/${asset%/*}"
+    cp "$asset" "$OUT/$asset"
+done
 python3 - <<'P'
 import base64, glob, json, os, re, struct
 out = os.environ['OUT']
 fs = ['project.godot', '.godot/global_script_class_cache.cfg', *glob.glob('core/*.gd'), *glob.glob('game/*.gd'), *glob.glob('game/*.tscn'), *glob.glob('game/shaders/*.gdshader'), *glob.glob('demo/*.gd'), *glob.glob('demo/*.tscn'), *glob.glob('fight/*.gd'), *glob.glob('fight/*.tscn'), *glob.glob('fight/shaders/*.gdshader'), *glob.glob('weight/*.gd'), *glob.glob('weight/*.tscn')]
 texts = {f: open(f).read() for f in fs}
 texts['project.godot'] = re.sub(r'run/main_scene=".*"', f'run/main_scene="{os.environ["SCENE"]}"', texts['project.godot'])
+if out.endswith('weight'):
+    texts['project.godot'] = re.sub(r'boot_splash/bg_color=.*', 'boot_splash/bg_color=Color(0.055, 0.047, 0.043, 1)', texts['project.godot'])
 json.dump(texts, open(f'{out}/game.json', 'w'), ensure_ascii=False, indent=0)
 # модели: .glb хостинг не отдаёт, поэтому тот же glTF пишем текстом с вложенным буфером
 fight = out.endswith('fight')
@@ -36,11 +50,20 @@ os.chdir(out)
 h = open('index.html').read()
 bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(glob.glob('assets/weight/*'))]
 h = h.replace('/*WASM*/0/**/', str(os.path.getsize('index.wasm'))).replace('/*FILES*/[]/**/', json.dumps(bins)).replace('/*TITLE*/', os.environ['TITLE']).replace('/*ABOUT*/', os.environ['ABOUT'])
-if weight: h = h.replace('</title>', '</title>\n<link rel="artifact-thumbnail" href="thumb.jpg">', 1).replace('#8fdcf6', '#1a1719').replace('#241f47', '#efe6d8').replace('#fff6e6', '#2b2528').replace('#ffd23f', '#d8542f').replace('>Импульс<', '>Противовес<')
-# заставка: слева сверху на картинке спокойное место под название и полосу
-h = h.replace('/*STYLE*/', '''#load{place-content:start;justify-items:start;text-align:left;gap:12px;padding:max(20px,6vh) max(44px,6vw);color:#f5ebdc;background:#1a1719 url(splash.jpg) 50% 30%/cover;text-shadow:0 2px 6px #120c14}
-@media (orientation:portrait){#load{background-position:22% 50%}}
-''' if weight else '')
+# Веб-заставка COUNTERWEIGHT
+if weight:
+    from pathlib import Path
+    root = Path('../..')
+    read = lambda name: (root / name).read_text(encoding='utf-8')
+    body = read('web/weight-load.html').replace('{{CW_TITLE}}', read('art/weight/title.svg'))
+    css = read('web/weight-load.css')
+    start = h.index('<!--CW_LOAD_BEGIN-->')
+    end = h.index('<!--CW_LOAD_END-->', start) + len('<!--CW_LOAD_END-->')
+    h = h[:start] + body + h[end:]
+    h = h.replace('</title>', '</title>\n<link rel="artifact-thumbnail" href="thumb.jpg">\n<link rel="preload" as="image" href="splash.jpg">', 1)
+else:
+    css = ''
+h = h.replace('/*STYLE*/', css)
 open('index.html', 'w').write(h)
 P
 find $OUT -type f | xargs du -ch | tail -1

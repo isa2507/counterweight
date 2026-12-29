@@ -16,7 +16,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#8fdcf6;touch-action:n
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
+<!--CW_LOAD_BEGIN-->
 <div id="load">Импульс<div id="bar"><i></i></div><p id="msg">Загружаем арену</p></div>
+<!--CW_LOAD_END-->
 <script>
 { // телефоны с тройной плотностью рисуют в двойной: глазу то же, а пикселей в 2,25 раза меньше
   const real = window.devicePixelRatio || 1;
@@ -34,6 +36,11 @@ const conf = $GODOT_CONFIG;
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), msg = document.getElementById('msg');
 // Страница грузит обычные файлы: движок .wasm, тексты игры из game.json, звуки и шрифт.
 const WASM = /*WASM*/0/**/, FILES = /*FILES*/[]/**/;
+const pct = document.getElementById('pct');
+const progress = n => {
+  bar.style.width = n + '%';
+  if (pct) pct.textContent = Math.floor(n) + '%';
+};
 const real = window.fetch.bind(window);
 window.fetch = async (u, o) => {
   const r = await real(u, o);
@@ -45,7 +52,7 @@ window.fetch = async (u, o) => {
       const { done, value } = await rd.read();
       if (done) return c.close();
       got += value.length;
-      bar.style.width = Math.min(96, got / WASM * 96) + '%';
+      progress(Math.min(96, got / WASM * 96));
       c.enqueue(value);
     }
   }), { headers: { 'Content-Type': 'application/wasm' } });
@@ -81,10 +88,14 @@ async function boot() {
   await Promise.race([cloud, new Promise(r => setTimeout(r, 1500))]);
   await eng.start({});
 }
-const fail = e => { msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };
-const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
-if (miss.length) fail('браузер не поддерживает ' + miss.join(', '));
-else boot().then(() => { bar.style.width = '100%'; load.remove(); document.getElementById('canvas').focus(); }, fail);
+const fail = e => { if (pct) load.classList.add('failed'); msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };
+if (typeof Engine === 'undefined') {
+  fail('не загрузился движок. Проверьте подключение и обновите страницу.');
+} else {
+  const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+  if (miss.length) fail('браузер не поддерживает ' + miss.join(', '));
+  else boot().then(() => { progress(100); load.remove(); document.getElementById('canvas').focus(); }, fail);
+}
 }
 </script>
 </body>

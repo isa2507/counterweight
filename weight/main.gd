@@ -38,6 +38,7 @@ var moored := false                   # своё ядро уже отскаки�
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
+	get_window().title = "COUNTERWEIGHT"
 	Engine.physics_ticks_per_second = Weight.TPS
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
@@ -65,6 +66,8 @@ func _ready() -> void:
 	hud.menu.go.connect(_go)
 	hud.menu.ladder = ladder
 	hud.menu.faces = view.picture("faces")
+	if FileAccess.file_exists("res://assets/weight/wordmark.webp"):
+		hud.menu.wordmark = view.picture("wordmark")
 	hud.menu.cups = view.picture("cups")
 	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():

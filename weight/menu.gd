@@ -16,6 +16,7 @@ const TOUR := ["по очереди", "литейная", "котельная", 
 var ladder: WeightLadder
 var hud: WeightHud
 var faces: Texture2D
+var wordmark: Texture2D
 var cups: Texture2D
 var screen := ""                      # "", home, result, looks, free, pause
 var mode := 1                         # чей это итог или пауза
@@ -140,7 +141,12 @@ func _draw() -> void:
 	var half := minf(500, w * 0.42)
 	match screen:
 		"home":
-			_text(hud.bold, o + Vector2(0, 74), "Противовес", 62, BONE, 1)
+			if wordmark:
+				var logo_w := minf(half, 460.0)
+				var logo_h := logo_w * wordmark.get_height() / wordmark.get_width()
+				draw_texture_rect(wordmark, Rect2(o + Vector2(0, 74.0 - logo_h * 0.5), Vector2(logo_w, logo_h)), false)
+			else:
+				_text(hud.bold, o + Vector2(0, 74), "COUNTERWEIGHT", 52, BONE, 1, half)
 			_rank(o + Vector2(0, 142), half, ladder.points, ladder.rank)
 			var y := 372.0
 			_text(hud.font, o + Vector2(0, y), "Боёв %d, побед %d" % [ladder.fights, ladder.wins] + (", подряд %d" % ladder.streak if ladder.streak > 1 else ""), 23, DIM, 1)
