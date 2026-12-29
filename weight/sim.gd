@@ -19,7 +19,7 @@ const BR := 3500              # половина бойца при проход�
 const FULL := 3000            # предел раскрутки
 enum { SPEED, HEAT, CHAIN, SHIELD, PLATE }        # что выпадает: ход, жар, цепь, щит, починка
 enum { FREE, PILLAR, CRATE, BOILER, LIT, IRON, CHEST, GATE, POST }   # что стоит в клетке; IRON - кованый ящик: держит силу 2; CHEST - сундук; GATE - запертый ящик в стене между четвертями; POST - швартовая тумба: ядро от неё пружинит
-enum { HOME, HOLD, FLY, LIE, BACK, DRAG }         # ядро: у ног, раскручено в руках, летит, лежит, рывок назад, само катится назад
+enum { HOME, HOLD, FLY, LIE, BACK, DRAG, CLING }  # ядро: у ног, раскручено в руках, летит, лежит, рывок назад, само катится назад, вцепилось в бойца
 const NONE := [0, 0, 0, -1, 0, 0]                 # пустой ввод: ход x, y; держит бросок; угол прицела; отбор; к ядру
 const CANCEL := -2                                # вместо угла: отпустил, вернув палец в середину, бросок отменён
 
@@ -36,7 +36,7 @@ const RULES := {
 	"wind": 12,                # удара без замаха не бывает: короткое касание бросит через 0,2 с
 	"over": 120,               # столько можно держать силу 3, потом срывается само
 	"fly": [380, 460, 540],    # скорость полёта по силе
-	"range": [42000, 48000, 54000, 60000],   # дальность по уровням цепи
+	"range": [42000, 50000, 58000, 66000],   # дальность по уровням цепи
 	"bounces": 1,
 	"post": 45000,             # тумба: отскок не тратится, и ядро снова летит на столько
 	"post_max": 2,             # больше двух тумб подряд за бросок не бывает
@@ -55,6 +55,16 @@ const RULES := {
 	"tap": 8,                  # отпустил раньше и не тянул: бросок сам ищет ближайшего, без упреждения. Дольше - передумал
 	"back": 800,               # рывок кнопкой: бьёт всех на пути
 	"drag": 480,               # возврат сам собой: безвреден
+	"grip": 66,                # зацеп: удар силой 1 цепляет врага цепью на столько, потяни и отпусти - швырнёшь. 0 - без зацепа
+	"grip_max": 2,             # цепляет удар до этой силы включительно
+	"daze": 12,                # столько зацепленный не может ответить; потом любой его бросок рвёт цепь
+	"sling": [30000, 36000, 42000, 48000],   # на столько летит брошенный враг, по уровням цепи
+	"sling_v": 1500,
+	"sling_hurt": [9000, 26000],   # разгон: пролетел меньше первого - не больно, больше второго - минус два деления
+	"rally": true,             # ядро в ядро: равные отлетают в руки раскалёнными на ступень выше, слабое сильное отбивает в хозяина. false - слабое падает
+	"clash": 8000,             # с такого расстояния ядра сталкиваются
+	"snap": 1100,              # с такой скоростью цепь возвращает ядро после сшибки и швырка
+	"hot": 80,                 # столько тиков ядро после сшибки остаётся раскалённым у ног
 	"grab": 5,                 # отбор: ядро должно коснуться в эти тики после нажатия (0,08 с)
 	"grab_reach": 1500,
 	"grab_cone": 455,          # и прийти спереди: в пределах 40 градусов от взгляда
@@ -66,8 +76,9 @@ const RULES := {
 	"chain_fuse": 30,          # котёл, задетый взрывом
 	"blast": 3,                # длина струй в клетках
 	"blast_dmg": 2,
-	"run_up": [100, 108, 116, 124],
-	"heat_up": [100, 115, 130, 145],
+	"run_up": [100, 113, 126, 139],      # усиления: на каждое деление ход, раскрутка
+	"heat_up": [100, 130, 165, 200],
+	"back_up": [100, 130, 160, 190],     # и как быстро цепь возвращает ядро
 	"fill": 95,                # % клеток с ящиками
 	"walls": true,             # стены между четвертями; в разминке их нет
 	"gate": 40 * 60,           # до этого мига стены заперты, не пробить; потом замки спадают, остаются кованые ящики. 0 - без замков
@@ -154,6 +165,17 @@ class Player:
 	var irons := 0            # кованых ящиков разбито
 	var quick := false        # этим нажатием раскрутка и началась: короткое касание считается быстрым тапом
 	var hook := false         # решил лететь к ядру, ждёт, пока оно упадёт
+	var prey := -1            # кого держу на цепи
+	var prey_t := 0
+	var grip := -1            # кто держит на цепи меня
+	var daze := 0             # оглушён зацепом
+	var sling := 0            # швырнули: столько ещё лететь
+	var sling_a := 0
+	var sling_far := 0        # сколько уже пролетел
+	var sling_by := -1
+	var slings := 0           # сколько раз швырнул
+	var slams := 0            # и сколько из них впечатал
+	var rallies := 0          # сшибок ядер
 	var pull := 0             # цепь несёт к ядру, столько тиков ещё можно
 	var pull_cd := 0
 	var pulls := 0
@@ -185,7 +207,10 @@ class Core:
 	var posts := 0            # сколько тумб уже задело этим броском
 	var t := 0
 	var stuck := 0            # застряло: рвануть нельзя, лететь к нему можно
-	var warm := 0             # ещё горячее после полёта хозяина: раскрутка начнётся с силы 2
+	var warm := 0             # ещё горячее после полёта хозяина или сшибки: раскрутка начнётся сразу с силы warm_lv
+	var warm_lv := 2
+	var snap := false         # цепь возвращает быстро
+	var on := -1              # в кого вцепилось
 	var hurt := []            # кого уже задел этим возвратом
 	var broke := 0
 
@@ -520,14 +545,20 @@ func _player(p: Player, inp: Array) -> void:
 	p.grab_cd = maxi(0, p.grab_cd - 1)
 	p.open = maxi(0, p.open - 1)
 	p.pull_cd = maxi(0, p.pull_cd - 1)
-	var held: bool = inp[2] > 0 and p.open == 0
+	p.daze = maxi(0, p.daze - 1)
+	var held: bool = inp[2] > 0 and p.open == 0 and p.daze == 0
+	if p.sling > 0:                                # летит на чужой цепи: ничего не может
+		_slung(p)
+		p.down = held
+		return
 	if inp.size() > 5 and inp[5] > 0 and can_pull(p): p.hook = true
 	if p.hook: _hook(p)
 	if p.pull > 0:
 		_reel(p, held)
 		p.down = held
 		return
-	if held and not p.down and not p.hook: _button(p)
+	if p.prey >= 0: _swing(p, held, inp[3])
+	elif held and not p.down and not p.hook: _button(p)
 	elif held and p.core < 0 and not p.hook and cores[p.id].state == HOME: _hold(p, cores[p.id])      # удар выбил ядро, а кнопку держишь: раскрутка с начала
 	if p.core >= 0:
 		var loose := p.down and not held
@@ -547,7 +578,8 @@ func _player(p: Player, inp: Array) -> void:
 		sx = sx * 100 / l
 		sy = sy * 100 / l
 	var v: int = per(rules.walk) * rules.run_up[p.up[SPEED]] / 100
-	if p.core >= 0: v = v * rules.carry / 100
+	if p.core >= 0 or p.prey >= 0: v = v * rules.carry / 100
+	if p.grip >= 0: v = v * 25 / 100
 	if p.open > 0: v = v * 25 / 100
 	var ox := p.x
 	var oy := p.y
@@ -720,7 +752,7 @@ func _apart() -> void:
 		for j in range(i + 1, PLAYERS):
 			var a := players[i]
 			var b := players[j]
-			if not a.alive or not b.alive or not near(a, b.x, b.y, 2 * PR):
+			if not a.alive or not b.alive or a.sling > 0 or b.sling > 0 or not near(a, b.x, b.y, 2 * PR):
 				continue
 			var dx := b.x - a.x
 			var dy := b.y - a.y
@@ -742,6 +774,7 @@ func _button(p: Player) -> void:
 			if c.by == p.id and c.stuck == 0: _yank(p, c)      # рывок сразу по нажатию
 
 func _yank(p: Player, c: Core) -> void:
+	_free_grip(p)
 	c.state = BACK
 	c.power = 1
 	c.hurt = []
@@ -751,7 +784,7 @@ func _yank(p: Player, c: Core) -> void:
 ## Можно ли лететь по цепи: ядро брошено, далеко, и дорога к нему чистая.
 func can_pull(p: Player) -> bool:
 	var c := cores[p.id]
-	if p.pull_cd > 0 or p.pull > 0 or p.hook or p.core >= 0 or p.open > 0 or c.by != p.id or (c.state != FLY and c.state != LIE): return false
+	if p.pull_cd > 0 or p.pull > 0 or p.hook or p.core >= 0 or p.open > 0 or p.daze > 0 or p.sling > 0 or c.by != p.id or (c.state != FLY and c.state != LIE): return false
 	var x := c.x
 	var y := c.y
 	if c.state == FLY:                             # ещё летит: важно, где упадёт
@@ -766,6 +799,7 @@ func _hook(p: Player) -> void:
 	if c.state == FLY and c.by == p.id: return
 	p.hook = false
 	if c.state != LIE or c.by != p.id: return
+	_free_grip(p)
 	p.pull = 60
 	p.pull_cd = rules.pull_cd
 	p.pulls += 1
@@ -811,6 +845,7 @@ func _reel(p: Player, held: bool) -> void:
 		p.pull = 0
 		if near(p, c.x, c.y, 9000):                    # поймал: ядро ещё горячее
 			c.warm = rules.warm
+			c.warm_lv = 2
 			if held: _hold(p, c)
 			else: c.state = HOME
 			events.append({"e": "home", "p": p.id, "x": c.x, "y": c.y, "hot": true})
@@ -818,6 +853,8 @@ func _reel(p: Player, held: bool) -> void:
 
 ## Быстрый тап: ближайший враг, до которого ядро долетит, иначе ящик прямо по ходу, иначе куда смотришь.
 func _auto(p: Player) -> int:
+	var in_ := incoming(p, 45) if rules.rally else -1      # летит в меня: тап встречает ядро ядром
+	if in_ >= 0 and cores[in_].state == FLY: return angle(cores[in_].x - p.x, cores[in_].y - p.y)
 	var best := reach(p)
 	var out := -1
 	for q in players:
@@ -843,7 +880,7 @@ func _hold(p: Player, c: Core) -> void:
 		return
 	c.state = HOLD
 	c.by = p.id
-	c.heat = rules.steps[1] if c.warm > 0 else 0
+	c.heat = rules.steps[c.warm_lv - 1] if c.warm > 0 else 0
 	c.warm = 0
 	c.wound = 0
 	c.over = 0
@@ -866,6 +903,7 @@ func _cancel(p: Player) -> void:
 	events.append({"e": "cancel", "p": p.id})
 
 func _throw(p: Player, slip: bool) -> void:
+	_free_grip(p)
 	var c := cores[p.core]
 	c.power = level(c.heat)
 	c.ang = p.way()
@@ -887,6 +925,188 @@ func _speed(c: Core, v: int) -> void:
 	c.vx = co(c.ang) * per(v) / ONE
 	c.vy = si(c.ang) * per(v) / ONE
 
+# ---------- зацеп и швырок ----------
+## Слабый удар цепляет: враг на твоей цепи, пока не швырнёшь его или он не ответит броском.
+func _grip(p: Player, q: Player, c: Core) -> void:
+	p.prey = q.id
+	p.prey_t = rules.grip
+	p.aim = -1
+	p.hook = false
+	q.grip = p.id
+	q.daze = rules.daze
+	c.state = CLING
+	c.on = q.id
+	c.vx = 0
+	c.vy = 0
+	events.append({"e": "grip", "p": p.id, "q": q.id, "x": q.x, "y": q.y})
+
+func _swing(p: Player, held: bool, a: int) -> void:
+	var q := players[p.prey]
+	p.prey_t -= 1
+	if not q.alive or q.grip != p.id: _let_go(p)
+	elif held:
+		p.aim = a
+		if p.prey_t <= 0: _sling(p, q)
+	elif p.down:
+		if a == CANCEL: _let_go(p)
+		else: _sling(p, q)
+	elif p.prey_t <= 0: _let_go(p)
+
+## Куда швырять, если палец не тянули: к себе.
+func sling_way(p: Player, q: Player) -> int: return p.aim if p.aim >= 0 else angle(p.x - q.x, p.y - q.y)
+
+func _sling(p: Player, q: Player) -> void:
+	q.sling_a = sling_way(p, q)
+	q.sling = rules.sling[p.up[CHAIN]]
+	q.sling_by = p.id
+	q.sling_far = 0
+	q.kx = 0                                        # остаток первого толчка не сбивает полёт
+	q.ky = 0
+	q.grip = -1
+	q.daze = 0
+	q.shover = p.id
+	q.shoved = tick
+	q.ram = 2
+	q.hook = false
+	if q.core >= 0:
+		if q.core == q.id: cores[q.core].state = HOME
+		else: _land(cores[q.core])
+		q.core = -1
+		q.aim = -1
+	p.prey = -1
+	p.aim = -1
+	p.slings += 1
+	events.append({"e": "sling", "p": p.id, "q": q.id, "x": q.x, "y": q.y, "a": q.sling_a})
+
+## Держащий отпустил или его сбили.
+func _let_go(p: Player) -> void:
+	var q := players[p.prey]
+	if q.grip == p.id: q.grip = -1
+	p.prey = -1
+	p.aim = -1
+	if cores[p.id].state == CLING: _land(cores[p.id])
+
+## Зацепленный ответил броском, рывком или улетел к ядру: цепь слетает.
+func _free_grip(p: Player) -> void:
+	if p.grip < 0: return
+	var by := players[p.grip]
+	events.append({"e": "free", "p": p.id, "q": by.id, "x": p.x, "y": p.y})
+	if by.prey == p.id: _let_go(by)
+	p.grip = -1
+
+## Что задевает тело в точке: клетка, -2 борт, -1 свободно.
+func _bump(x: int, y: int, skip: Dictionary) -> int:
+	if x < x0 + BR or x > x1 - BR or y < y0 + BR or y > y1 - BR: return -2
+	var out := -1
+	var best := 1 << 40
+	for cy in [(y - BR) / U, (y + BR - 1) / U]:
+		for cx in [(x - BR) / U, (x + BR - 1) / U]:
+			var i: int = cy * W + cx
+			if empty(cx, cy) or skip.has(i): continue
+			var d: int = (cx * U + U / 2 - x) * (cx * U + U / 2 - x) + (cy * U + U / 2 - y) * (cy * U + U / 2 - y)
+			if d < best:
+				best = d
+				out = i
+	return out
+
+## Шаг летящего тела: новое место и во что упёрлось (-1 - ни во что). По касательной скользит вдоль ящиков.
+func _leg(x: int, y: int, a: int, step_: int, skip: Dictionary) -> Vector3i:
+	var dx := co(a) * step_ / ONE
+	var dy := si(a) * step_ / ONE
+	var what := _bump(x + dx, y + dy, skip)
+	if what == -1: return Vector3i(x + dx, y + dy, -1)
+	if absi(dx) > absi(dy) * 2 and _bump(x + dx, y, skip) == -1: return Vector3i(x + dx, y, -1)
+	if absi(dy) > absi(dx) * 2 and _bump(x, y + dy, skip) == -1: return Vector3i(x, y + dy, -1)
+	return Vector3i(x, y, what)
+
+const LEG := 1250
+## Куда улетит боец, если швырнуть: {pts, hit, foe, crates, steam}. Тот же расчёт, что и в полёте.
+func sling_path(q: Player, a: int, length: int, by: int) -> Dictionary:
+	var x := q.x
+	var y := q.y
+	var skip := {}
+	var ram_ := 2
+	var out := {"pts": PackedVector2Array([Vector2(x, y)]), "hit": -1, "foe": -1, "crates": [], "steam": false, "dmg": 0}
+	var far := 0
+	while length > 0:
+		var s := _leg(x, y, a, LEG, skip)
+		if s.z >= 0 and cells[s.z] == CRATE and ram_ > 0:
+			ram_ -= 1
+			skip[s.z] = true
+			continue
+		if s.z != -1:
+			out.hit = s.z
+			break
+		for o in players:
+			if o.id != q.id and o.id != by and o.alive and near(o, s.x, s.y, 2 * PR): out.foe = o.id
+		if out.foe >= 0: break
+		x = s.x
+		y = s.y
+		length -= LEG
+		far += LEG
+		var i := cell(x, y)
+		if grates.has(i) and cells[i] == FREE and vent(i, (absi(x - q.x) + absi(y - q.y)) / 2500).x > 1: out.steam = true
+	out.pts.append(Vector2(x, y))
+	out.crates = skip.keys()
+	if out.hit != -1 or out.foe >= 0: out.dmg = pain(far, out.foe >= 0)
+	return out
+
+## Чем длиннее разгон, тем больнее удар. О бойца больно всегда.
+func pain(far: int, soft: bool) -> int:
+	return 2 if far >= rules.sling_hurt[1] else int(soft or far >= rules.sling_hurt[0])
+
+## Брошенный летит: простые ящики проламывает, о камень, железо, борт и других бойцов разбивается.
+func _slung(p: Player) -> void:
+	var ox := p.x
+	var oy := p.y
+	for n in per(rules.sling_v) / LEG:
+		var s := _leg(p.x, p.y, p.sling_a, LEG, {})
+		if s.z >= 0 and cells[s.z] == CRATE and p.ram > 0:
+			p.ram -= 1
+			_break(s.z, p.sling_by)
+			s = _leg(p.x, p.y, p.sling_a, LEG, {})
+			if s.z >= 0 and cells[s.z] == CRATE and p.ram > 0: continue
+		var foe: Player = null
+		for q in players:
+			if q.id != p.id and q.id != p.sling_by and q.alive and near(q, s.x, s.y, 2 * PR): foe = q
+		if s.z != -1 or foe != null:
+			_crash(p, s.z, foe)
+			break
+		p.x = s.x
+		p.y = s.y
+		p.sling -= LEG
+		p.sling_far += LEG
+		if p.sling <= 0:                               # никого и ничего не встретил: докатывается
+			p.sling = 0
+			p.kx = co(p.sling_a) * 700 / ONE
+			p.ky = si(p.sling_a) * 700 / ONE
+			p.ram = 0
+			break
+	p.vx = p.x - ox
+	p.vy = p.y - oy
+
+func _crash(p: Player, what: int, foe: Player) -> void:
+	var by := p.sling_by
+	var dx := co(p.sling_a) * 1000 / ONE
+	var dy := si(p.sling_a) * 1000 / ONE
+	p.sling = 0
+	var dmg := pain(p.sling_far, foe != null)
+	if dmg > 0: players[by].slams += 1
+	var side := absi(dx) > absi(dy)
+	events.append({"e": "slam", "p": p.id, "x": p.x, "y": p.y, "dx": signi(dx) if side else 0, "dy": 0 if side else signi(dy), "v": [900, 3000, 4200][dmg]})
+	if foe != null:                                # в другого бойца: достаётся обоим
+		if foe.safe == 0: _hit(foe, by, dmg, "bowl", dx, dy, foe.x, foe.y)
+	elif what >= 0:
+		var m := mid(what)
+		match cells[what]:
+			IRON:
+				cells[what] = CRATE
+				changed += 1
+				events.append({"e": "dent", "p": by, "x": m.x, "y": m.y})
+			BOILER: _light(what, rules.fuse, by)
+			CHEST: _crack(1, by)
+	if dmg > 0: _hit(p, by, dmg, "slam", -dx / 3, -dy / 3, p.x, p.y)
+
 # ---------- отбор ----------
 ## Самый трудный приём: чужое ядро должно коснуться бойца в считанные тики после нажатия и прийти спереди.
 func _grab(p: Player) -> void:
@@ -899,6 +1119,8 @@ func _grab(p: Player) -> void:
 
 func _catch(p: Player, c: Core) -> void:
 	var from := c.by
+	if p.prey >= 0: _let_go(p)
+	_free_grip(p)
 	if p.core >= 0: cores[p.core].state = HOME     # успел начать раскрутку своего: оно гаснет, руки заняты чужим
 	c.heat = rules.steps[mini(2, c.power)]         # отобранное сильнее на ступень
 	c.by = p.id
@@ -945,6 +1167,11 @@ func incoming(p: Player, soon: int) -> int:
 func _core(c: Core) -> void:
 	var own := players[c.id]
 	match c.state:
+		CLING:
+			var q := players[c.on]
+			c.x = q.x
+			c.y = q.y
+			if q.grip != c.id and not (q.sling > 0 and q.sling_by == c.id): _snap(c)
 		HOME:
 			_drag(c, own)
 			c.warm = maxi(0, c.warm - 1)
@@ -1077,25 +1304,35 @@ func _land(c: Core, stuck := 0) -> void:
 	events.append({"e": "land", "c": c.id, "x": c.x, "y": c.y})
 	c.state = LIE
 	c.by = c.id                                    # отобранное после броска возвращается хозяину
-	c.t = maxi(rules.lie, stuck)
+	c.t = maxi(int(rules.lie) * 100 / int(rules.back_up[players[c.id].up[CHAIN]]), stuck)
 	c.stuck = stuck
 	c.vx = 0
 	c.vy = 0
 
+## Цепь рвёт ядро назад, быстро и безвредно.
+func _snap(c: Core) -> void:
+	c.state = DRAG
+	c.snap = true
+	c.by = c.id
+	c.stuck = 0
+	c.power = 0
+
 ## Назад к хозяину напрямик, поверх ящиков и колонн. Рывок кнопкой бьёт всех на пути, возврат сам собой безвреден.
 func _return(c: Core, p: Player) -> void:
 	if not p.alive:
+		c.snap = false
 		_land(c)
 		return
 	var dx := p.x - c.x
 	var dy := p.y - c.y
 	var d := maxi(1, root(dx * dx + dy * dy))
-	var v := per(rules.back if c.state == BACK else rules.drag)
+	var v: int = per(rules.back if c.state == BACK else (rules.snap if c.snap else rules.drag)) * int(rules.back_up[p.up[CHAIN]]) / 100
 	c.vx = dx * v / d
 	c.vy = dy * v / d
 	c.heat = rules.steps[1] if c.state == BACK else 0
 	if d < 6000 + v:
-		if p.down and p.core < 0 and p.open == 0: _hold(p, c)     # держишь кнопку - сразу новая раскрутка
+		c.snap = false
+		if p.down and p.core < 0 and p.open == 0 and p.sling == 0: _hold(p, c)     # держишь кнопку - сразу новая раскрутка
 		else:
 			c.state = HOME
 			events.append({"e": "home", "p": p.id, "x": c.x, "y": c.y})
@@ -1103,7 +1340,7 @@ func _return(c: Core, p: Player) -> void:
 	c.x += c.vx
 	c.y += c.vy
 
-## Ядро в ядро на лету: слабое падает, сильное летит дальше, потеряв столько же силы.
+## Ядро в ядро на лету. Равные цепь рвёт хозяевам в руки, раскалёнными на ступень выше. Сильное падает, но отбивает слабое в его хозяина.
 func _clash() -> void:
 	for i in PLAYERS:
 		for j in range(i + 1, PLAYERS):
@@ -1113,13 +1350,61 @@ func _clash() -> void:
 				continue
 			var dx := b.x - a.x
 			var dy := b.y - a.y
-			if dx * dx + dy * dy >= (2 * CR + 500) * (2 * CR + 500):
+			if dx * dx + dy * dy >= int(rules.clash) * int(rules.clash):
 				continue
-			events.append({"e": "clash", "x": (a.x + b.x) / 2, "y": (a.y + b.y) / 2, "p": a.by, "q": b.by})
+			events.append({"e": "clash", "x": (a.x + b.x) / 2, "y": (a.y + b.y) / 2, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "won": -1 if a.power == b.power else (a.by if a.power > b.power else b.by)})
 			var k := mini(a.power, b.power)
+			if rules.rally:
+				if a.power == b.power: _even(a, b)
+				else: _deflect(a if a.power > b.power else b, a if a.power < b.power else b)
+				continue
 			for c: Core in [a, b]:
 				c.power -= k
 				if c.power <= 0: _land(c)
+
+func _even(a: Core, b: Core) -> void:
+	var lv := mini(3, a.power + 1)
+	for c: Core in [a, b]: players[c.by].rallies += 1
+	if a.power == 3:                               # третья сила в третью: взрыв. Ящики вокруг сносит, бойцов раскидывает, ядра остывают
+		var x := (a.x + b.x) / 2
+		var y := (a.y + b.y) / 2
+		events.append({"e": "boom", "x": x, "y": y, "p": a.by, "q": b.by})
+		for i in cells.size():
+			var m := mid(i)
+			if (cells[i] == CRATE or cells[i] == IRON) and absi(m.x - x) < 16000 and absi(m.y - y) < 16000: _break(i, -1)
+		for p in players:
+			if not p.alive or p.sling > 0 or not near(p, x, y, 40000): continue
+			var d := maxi(1, root((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)))
+			p.kx = (p.x - x) * 2200 / d
+			p.ky = (p.y - y) * 2200 / d
+		for c: Core in [a, b]:
+			_land(c)
+			c.heat = 0
+		return
+	for c: Core in [a, b]:
+		_snap(c)
+		c.warm = rules.hot
+		c.warm_lv = lv
+
+func _deflect(strong: Core, weak: Core) -> void:
+	var own := players[weak.id]
+	players[strong.by].rallies += 1
+	weak.by = strong.by
+	weak.power = strong.power
+	weak.heat = rules.steps[weak.power - 1]
+	_land(strong)
+	if not own.alive or weak.by == weak.id:
+		_land(weak)
+		return
+	var dx := own.x - weak.x
+	var dy := own.y - weak.y
+	weak.state = FLY
+	weak.ang = angle(dx, dy)
+	weak.left = root(dx * dx + dy * dy) + 12000
+	weak.bounces = 0
+	weak.posts = 0
+	weak.broke = 0
+	_speed(weak, rules.fly[weak.power - 1])
 
 func _touch(c: Core) -> void:
 	for n in PLAYERS:
@@ -1140,13 +1425,19 @@ func _touch(c: Core) -> void:
 			c.hurt.append(p.id)
 			players[c.by].backs += 1
 		var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
+		var hp := p.hp
+		var by := players[c.by]
 		_hit(p, c.by, c.power, "fly" if c.state == FLY else "back", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, c.bounces + c.posts, c.broke)
-		if c.state == FLY: _land(c)
+		if c.state != FLY: continue
+		if rules.grip > 0 and c.power <= rules.grip_max and c.id == c.by and p.alive and p.hp < hp and by.alive and by.core < 0 and by.prey < 0 and by.grip < 0 and by.pull == 0 and by.sling == 0: _grip(by, p, c)
+		else: _land(c)
 
 func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0) -> void:
 	p.safe = rules.safe
 	p.struck = tick
 	p.hook = false
+	p.sling = 0
+	if p.prey >= 0: _let_go(p)
 	if how == "fly" or how == "back":
 		p.shover = by
 		p.shoved = tick
@@ -1159,7 +1450,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	var force := clampi(dmg, 1, 3) - 1
 	dmg = mini(dmg, p.hp)
 	p.hp -= dmg
-	if p.hp <= 0: force = 2
+	if p.hp <= 0 and how != "slam": force = 2
 	var k: int = rules.knock[force] * 14 / 100          # с торможением 0,86 за тик пролетит ровно столько
 	p.kx = dx * k / 1000
 	p.ky = dy * k / 1000
@@ -1175,6 +1466,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "how": how, "x": x, "y": y, "dx": dx, "dy": dy, "bank": bank, "broke": broke, "kill": p.hp <= 0})
 	if p.hp > 0:
 		return
+	if p.grip >= 0: _free_grip(p)
 	p.alive = false
 	p.wreck = 45
 	p.place = 1 + players.filter(func(q): return q.alive).size()
@@ -1261,7 +1553,7 @@ func _steam() -> void:
 		if v.y == 0.0: events.append({"e": "steam", "x": m.x, "y": m.y})
 		for n in PLAYERS:
 			var p := players[ORDER[tick % 24][n]]
-			var spared: bool = p.safe > 0 and (p.shoved != p.struck or tick - p.struck < rules.scald)
+			var spared: bool = p.safe > 0 and p.sling == 0 and (p.shoved != p.struck or tick - p.struck < rules.scald)
 			if not p.alive or spared or p.pull > 0 or absi(p.x - m.x) > 5500 or absi(p.y - m.y) > 5500: continue
 			_hit(p, p.shover if tick - p.shoved < 90 else -1, 1, "steam", 0, 0, p.x, p.y)
 

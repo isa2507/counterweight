@@ -311,7 +311,130 @@ func _init() -> void:
 	shot(s, 0, 6, 4.5, 3); s.cores[0].ang = 0; s._speed(s.cores[0], 540)
 	shot(s, 1, 9, 4.5, 1)
 	ev = run(s, 30)
-	ok("сильное сбивает слабое и летит дальше, потеряв столько же", has(ev, "clash") == 1 and s.cores[1].state != Weight.FLY and s.cores[0].state == Weight.FLY and s.cores[0].power == 2, [has(ev, "clash"), s.cores[0].power])
+	ok("сильное отбивает слабое в хозяина со своей силой, а само падает", has(ev, "clash") == 1 and s.cores[0].state == Weight.LIE and s.cores[1].by == 0 and s.cores[1].power == 3 and s.cores[1].vx > 0, [has(ev, "clash"), s.cores[1].by, s.cores[1].power, s.cores[1].vx])
+	ev = run(s, 90)
+	ok("отбитое ядро бьёт своего хозяина", s.players[1].hp == 0 and s.players[0].kills == 1, [s.players[1].hp, s.players[0].kills])
+	s = clear({"rally": false})
+	put(s, 0, 2, 4.5); put(s, 1, 13, 4.5)
+	shot(s, 0, 6, 4.5, 3); s.cores[0].ang = 0; s._speed(s.cores[0], 540)
+	shot(s, 1, 9, 4.5, 1)
+	run(s, 30)
+	ok("перестрелку можно выключить: слабое просто падает", s.cores[1].state != Weight.FLY and s.cores[0].state == Weight.FLY and s.cores[0].power == 2, [s.cores[0].power])
+	var rise := []
+	for power in [1, 2, 3]:
+		s = clear()
+		put(s, 0, 4, 4.5); put(s, 1, 11, 4.5)
+		s.cells[4 * 15 + 7] = Weight.CRATE
+		s.cells[5 * 15 + 7] = Weight.CRATE
+		s.cells[4 * 15 + 7] = Weight.FREE
+		shot(s, 0, 6.5, 4.5, power); s.cores[0].ang = 0; s._speed(s.cores[0], 400)
+		shot(s, 1, 8.5, 4.5, power)
+		ev = run(s, 40)
+		rise.append([has(ev, "clash"), has(ev, "boom"), s.cores[0].warm_lv if s.cores[0].warm > 0 else 0, s.cores[1].warm_lv if s.cores[1].warm > 0 else 0, s.cells[5 * 15 + 7] == Weight.FREE, s.players[0].hp])
+	ok("равные вернулись раскалёнными на ступень выше, третья в третью - взрыв", rise == [[1, 0, 2, 2, false, 3], [1, 0, 3, 3, false, 3], [1, 1, 0, 0, true, 3]], rise)
+	s = clear()
+	put(s, 0, 4, 4.5); put(s, 1, 11, 4.5)
+	shot(s, 0, 6.5, 4.5, 1); s.cores[0].ang = 0; s._speed(s.cores[0], 400)
+	shot(s, 1, 8.5, 4.5, 1)
+	run(s, 40)
+	run(s, 14, throwing(1, 0))
+	ev = run(s, 2, throwing(0, 0))
+	ok("раскалённое сразу летит с силой 2", ev.filter(func(e): return e.e == "throw" and e.power == 2).size() == 1, ev)
+
+	# зацеп и швырок
+	var caught := func(rules := {}, gap := 3.0) -> Weight:
+		var z := clear(rules)
+		put(z, 0, 4.5, 4.5); put(z, 1, 4.5 + gap, 4.5); put(z, 2, 1, 8.5); put(z, 3, 14, 8.5)
+		shot(z, 0, 3.7 + gap, 4.5, 1); z.cores[0].ang = 0; z._speed(z.cores[0], 380)
+		run(z, 6)
+		return z
+	s = caught.call()
+	ok("слабый удар цепляет: снято одно деление, враг на цепи", s.players[1].hp == 2 and s.players[0].prey == 1 and s.players[1].grip == 0 and s.cores[0].state == Weight.CLING, [s.players[1].hp, s.players[0].prey, s.cores[0].state])
+	run(s, 6, throwing(1, 1024))
+	ev = run(s, 1, throwing(0, 1024))
+	ok("потянул и отпустил: полетел туда, куда тянул", has(ev, "sling") == 1 and s.players[1].sling > 0 and s.players[0].prey < 0)
+	ev = run(s, 40)
+	ok("долетел без стены: не больно", s.players[1].hp == 2 and s.players[1].y > 70000, [s.players[1].hp, s.players[1].y])
+	ok("ядро вернулось хозяину", s.cores[0].state == Weight.HOME, s.cores[0].state)
+	var pains := []
+	for wall in [7, 6, 5]:                          # колонна вплотную, через клетку и в конце длинного разгона
+		s = caught.call({"sling": [48000, 48000, 48000, 48000]})
+		s.cells[wall * 15 + 7] = Weight.PILLAR if wall != 7 else Weight.PILLAR
+		if wall == 7:
+			s.cells[7 * 15 + 7] = Weight.FREE
+		run(s, 6, throwing(1, 1024))
+		run(s, 1, throwing(0, 1024))
+		run(s, 40)
+		pains.append(2 - s.players[1].hp)
+	ok("чем длиннее разгон, тем больнее: вплотную 0, через клетку 1, через три 2", pains == [2, 1, 0], pains)
+	var lies := []                                  # линия перед швырком не врёт: место, урон и ящики те же
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = 5
+	for n in 300:
+		s = caught.call()
+		while s.players[1].kx != 0 or s.players[1].ky != 0: s.step(throwing(1, 0))
+		for i in s.cells.size():
+			var there := Weight.mid(i)
+			if rnd.randf() < 0.3 and absi(there.y - 45000) > 9000: s.cells[i] = [Weight.CRATE, Weight.IRON, Weight.PILLAR][rnd.randi() % 3]
+		var a := rnd.randi() % Weight.N
+		s.players[0].aim = a
+		s.players[0].up[Weight.CHAIN] = rnd.randi() % 4
+		var plan := s.sling_path(s.players[1], a, s.rules.sling[s.players[0].up[Weight.CHAIN]], 0)
+		var was_hp := s.players[1].hp
+		s.players[0].down = true
+		s.step([[0, 0, 0, a, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+		var broke := 0
+		while s.players[1].sling > 0:
+			s.step([Weight.NONE, Weight.NONE, Weight.NONE, Weight.NONE])
+			broke += s.events.filter(func(e): return e.e == "break").size()
+		var end: Vector2 = plan.pts[plan.pts.size() - 1]
+		var got := was_hp - s.players[1].hp
+		if s.near(s.players[0], int(end.x), int(end.y), 2 * Weight.PR + 500): continue      # упал на держащего: их раздвигает
+		if absf(end.x - s.players[1].x) + absf(end.y - s.players[1].y) > 2500 or got != plan.dmg: lies.append([n, end, s.players[1].x, s.players[1].y, plan.dmg, got])
+	ok("линия швырка показывает правду", lies.is_empty(), [lies.size(), lies.slice(0, 3)])
+	s = caught.call()
+	put(s, 2, 7.5, 6.6)
+	run(s, 6, throwing(1, 1024))
+	run(s, 1, throwing(0, 1024))
+	ev = run(s, 30)
+	ok("врагом сбивают другого: больно обоим", s.players[1].hp == 1 and s.players[2].hp == 2 and s.players[2].alive, [s.players[1].hp, s.players[2].hp])
+	s = caught.call()
+	s.cells[4 * 15 + 9] = Weight.CRATE
+	run(s, 6, throwing(1, 0))
+	run(s, 1, throwing(0, 0))
+	run(s, 30)
+	ok("простой ящик проламывает собой", s.cells[4 * 15 + 9] == Weight.FREE and s.players[1].hp == 2, s.players[1].hp)
+	s = caught.call()
+	var back := []
+	for t in 40: back += run(s, 1, [Weight.NONE, [0, 0, int(t < 30), 2048, 0], Weight.NONE, Weight.NONE])
+	ok("зацепленный ударил в ответ и вырвался", has(back, "free") == 1 and s.players[0].prey < 0 and s.players[1].grip < 0 and back.filter(func(e): return e.e == "throw" and e.p == 1).size() == 1)
+	s = caught.call()
+	ev = run(s, int(s.rules.grip) + 2)
+	ok("не швырнул вовремя: отпустил", has(ev, "sling") == 0 and s.players[0].prey < 0 and s.players[1].grip < 0 and s.players[1].hp == 2)
+	s = caught.call({"grip": 0})
+	ok("зацеп можно выключить", s.players[0].prey < 0 and s.players[1].hp == 2 and s.cores[0].state == Weight.LIE)
+	s = clear()
+	put(s, 0, 4.5, 4.5); put(s, 1, 7.5, 4.5)
+	shot(s, 0, 6.7, 4.5, 1); s.cores[0].ang = 0; s._speed(s.cores[0], 380)
+	s.players[1].shield = true
+	run(s, 6)
+	ok("щит спасает и от зацепа", s.players[0].prey < 0 and s.players[1].hp == 3)
+	s = caught.call()
+	shot(s, 2, 5.6, 4.5, 1); s.cores[2].ang = 2048; s._speed(s.cores[2], 380); s.cores[2].by = 2
+	run(s, 8)
+	ok("держащего ударили: цепь слетела", s.players[0].hp == 2 and s.players[1].grip < 0, [s.players[0].hp, s.players[1].grip])
+
+	# усиления чувствуются
+	var ran := []
+	for up in [0, 3]:
+		s = clear(); put(s, 0, 2, 4.5); s.players[0].up = [up, up, up]
+		run(s, 60, [[100, 0, 0, -1, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+		var ticks := 0
+		var z := clear(); put(z, 0, 2, 4.5); z.players[0].up = [up, up, up]
+		while (z.players[0].core < 0 or z.level(z.cores[0].heat) < 2) and ticks < 200:
+			z.step(throwing(1, 0)); ticks += 1
+		ran.append([s.players[0].x, ticks, z.reach(z.players[0])])
+	ok("полный набор: ход +39%%, раскрутка вдвое быстрее, бросок дальше в полтора раза", absf((ran[1][0] - 20000) / float(ran[0][0] - 20000) - 1.39) < 0.03 and ran[1][1] * 2 <= ran[0][1] + 3 and ran[1][2] * 100 / ran[0][2] > 150, ran)
 
 	# ящики и котлы
 	for q in [1, 2, 3]:
@@ -441,7 +564,7 @@ func _init() -> void:
 	put(s, 0, 3, 4.5); put(s, 1, 9, 8)
 	run(s, 90, throwing(1, 0))
 	shot(s, 1, 4.2, 4.5, 1)
-	var struck := run(s, 12, throwing(1, 0)).filter(func(e): return e.e == "hit" and e.p == 0)
+	var struck := run(s, 45, throwing(1, 0)).filter(func(e): return e.e == "hit" and e.p == 0)
 	ok("удар выбил ядро, кнопка зажата: раскрутка с начала и прицел тот же", struck.size() == 1 and s.players[0].core == 0 and s.players[0].aim == 0 and s.cores[0].heat < 900, [struck.size(), s.players[0].core, s.cores[0].heat])
 
 	# замки на стенах

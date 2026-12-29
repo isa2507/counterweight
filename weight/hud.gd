@@ -303,7 +303,9 @@ func _draw_fire(p: Weight.Player) -> void:
 	var hold := p.core >= 0
 	var caught := hold and p.core != 0
 	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
-	var ready := hold or away or core.state == Weight.HOME
+	var prey := p.prey >= 0                          # враг на моей цепи
+	var caged := p.grip >= 0 or p.sling > 0          # я на чужой
+	var ready := hold or away or prey or core.state == Weight.HOME
 	pad.draw_circle(c, 92, Color(INK, 0.55), true, -1, true)
 	var lv := sim.level(sim.cores[p.core].heat) if hold else 0
 	for n in 3:                                      # деления раскрутки
@@ -319,20 +321,30 @@ func _draw_fire(p: Weight.Player) -> void:
 	var stuck := away and core.stuck > 0            # в досках: рвать рано
 	if stuck: face = Color("4b444a")
 	if hold: face = WeightView.hot(lv)
+	if prey: face = BONE
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
 	pad.draw_circle(k, 58, face, true, -1, true)
-	if hold and pull != Vector2.ZERO:                # куда полетит
+	if (hold or prey) and pull != Vector2.ZERO:      # куда полетит
 		var d := pull.normalized()
 		var n := d.orthogonal()
 		var t := c + d * 122.0
 		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id == NOBODY else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
 	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 23, BONE, 0, 8)
-	if core.warm > 0 and core.state == Weight.HOME:   # прилетел: ядро горячее, раскрутка начнётся с силы 2
-		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * core.warm / float(sim.rules.warm), 40, WeightView.hot(2), 13, true)
+	if core.warm > 0 and core.state == Weight.HOME:   # ядро раскалено: раскрутка начнётся сразу с этой силы
+		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(sim.rules.warm)), 40, WeightView.hot(core.warm_lv), 13, true)
+		if not hold: _text(bold, c - Vector2(0, 116), "Раскалено: %d" % core.warm_lv, 25, WeightView.hot(core.warm_lv), 0, 8)
+	if prey:                                         # сколько ещё держит цепь
+		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * p.prey_t / float(sim.rules.grip), 40, BONE, 13, true)
+		word_ = "Швырни"
+		if pull == Vector2.ZERO: _text(bold, c - Vector2(0, 116), "тяни!", 27, BONE, 0, 8)
+	elif caged:
+		pad.draw_arc(c, 90 + 5 * sin(Time.get_ticks_msec() / 45.0), 0, TAU, 48, EMBER, 7, true)
+		word_ = "Бей!"
+		if p.grip >= 0: _text(bold, c - Vector2(0, 122), "Вырвись!", 27, EMBER, 0, 8)
 	if stuck: word_ = "Застряло"
-	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
+	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if (ready or prey) and not off and not away else BONE)
 
 ## Отбор: после промаха остывает по кругу.
 func _draw_grab(p: Weight.Player) -> void:

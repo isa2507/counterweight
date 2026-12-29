@@ -35,6 +35,9 @@ var paused := false
 var told := 0                    # подсказки первых боёв
 var frozen := 0                      # сколько боёв на льду уже начато: подсказка только в первом
 var moored := false                   # своё ядро уже отскакивало от тумбы: подсказка больше не нужна
+var learned := {}                 # новые приёмы: сколько раз уже подсказали за эту игру
+var nudge := ""                  # подсказка по событию, держится недолго
+var nudge_t := 0
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
@@ -68,6 +71,7 @@ func _ready() -> void:
 	hud.menu.faces = view.picture("faces")
 	if FileAccess.file_exists("res://assets/weight/wordmark.webp"):
 		hud.menu.wordmark = view.picture("wordmark")
+	hud.menu.seal = view.seal
 	hud.menu.cups = view.picture("cups")
 	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():
@@ -137,7 +141,7 @@ func start(m: int) -> void:
 	mode = m
 	paused = false
 	var menu := hud.menu
-	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999], "chest": 0, "duel": false} if m == 0 else {}
+	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999], "chest": 0, "duel": false, "grip": 300} if m == 0 else {}
 	rules["seed"] = int(opt.seed) if opt.has("seed") else randi() % 1000000
 	if opt.has("map"): rules["map"] = int(opt.map)
 	if opt.has("arena"): rules["arena"] = int(opt.arena)
@@ -184,12 +188,13 @@ func start(m: int) -> void:
 	beaten = []
 	killer = -1
 	told = 0
+	nudge_t = 0
 	heat_mix = 0.0
 	for v in music:
 		if m >= 0 and not v.playing: v.play()
 	lesson = int(opt.get("lesson", "0"))
 	view.coach = false
-	if lesson == LAST: sim.sweep()
+	if lesson >= DODGE: sim.sweep()
 	if m < 0:
 		if opt.get("screen") == "result":                   # проверка: как выглядит итог
 			menu.mode = 1
@@ -288,15 +293,18 @@ func _finish(place: int) -> void:
 	menu.open("result")
 
 ## Разминка: приёмы по порядку, следующий открывается, когда получился прошлый.
-const LAST := 6                  # отбор
+const DODGE := 7                 # с этого приёма соперник сам бросает в тебя
+const LAST := 8                  # отбор
 const LESSONS := [
-	"1 из 7. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
-	"2 из 7. Сломай 3 ящика. Из них падают усиления",
-	"3 из 7. Держи до цифры 2 и сломай кованый ящик, он с латунным замком",
-	"4 из 7. Брось ядро подальше и нажми «К ядру»: цепь пронесёт тебя к нему, в полёте тебя не задеть",
-	"5 из 7. Попади в соперника. Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди",
-	"6 из 7. Раскрути до 3: такой удар выбивает сразу",
-	"7 из 7. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
+	"1 из 9. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
+	"2 из 9. Сломай 3 ящика. Из них падают усиления",
+	"3 из 9. Держи до цифры 2 и сломай кованый ящик, он с латунным замком",
+	"4 из 9. Брось ядро подальше и нажми «К ядру»: цепь пронесёт тебя к нему, в полёте тебя не задеть",
+	"5 из 9. Попади в соперника. Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди",
+	"6 из 9. Попал? Враг на твоей цепи! Зажми БРОСОК, тяни туда, где есть место для разгона и стена в конце, и отпусти",
+	"7 из 9. Раскрути до 3: такой удар выбивает сразу",
+	"8 из 9. В тебя летит ядро? Коротко нажми БРОСОК: твоё собьёт его и вернётся раскалённым",
+	"9 из 9. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
 	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
 
 func _teach() -> void:
@@ -310,6 +318,10 @@ func _teach() -> void:
 		if sim.rules.chest > 0 and sim.duel == 0 and sim.tick > sim.rules.chest - 900 and sim.tick < sim.rules.chest: hud.tip = "Сундук: %d" % ((sim.rules.chest - sim.tick) / 60 + 1)
 		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
 		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 8 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
+		nudge_t = maxi(0, nudge_t - 1)
+		if nudge_t > 0:
+			hud.hint = nudge
+			return
 		if mode == 1 and ladder.fights > 2: return
 		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
 		elif sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:40. Пока ломай ящики и собирай усиления"
@@ -317,7 +329,7 @@ func _teach() -> void:
 		elif sim.tick > sim.rules.chest and sim.chest_hp > 0 and sim.tick < sim.rules.chest + 480: hud.hint = "Сундук держит силу 4. Внутри три усиления, хватает их любой"
 		if sim.tick > 1500: steamed = true
 		return
-	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.top >= 3, p.perfects >= 1, false][lesson]
+	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.slams >= 1, p.top >= 3, p.rallies >= 1, p.perfects >= 1, false][lesson]
 	if done:
 		lesson += 1
 		if lesson > LAST and not ladder.drill:
@@ -325,10 +337,17 @@ func _teach() -> void:
 			ladder.save()
 		_sound("perfect", -6)
 		hud.shout("Есть!", 0.8)
-		if lesson == LAST: sim.sweep()                    # для отбора нужно чистое поле
+		if lesson == DODGE: sim.sweep()                   # дальше нужно чистое поле
 	view.coach = lesson == LAST
-	for i in range(1, 4): bots[i].tutor = lesson == LAST and i == _near()
+	for i in range(1, 4): bots[i].tutor = (lesson == DODGE or lesson == LAST) and i == _near()
 	hud.hint = LESSONS[lesson]
+
+## Новый приём объясняется в тот миг, когда он случился, и только первые три раза.
+func _nudge(key: String, text: String) -> void:
+	if mode <= 0 or not hud.active or learned.get(key, 0) >= 3: return
+	learned[key] = learned.get(key, 0) + 1
+	nudge = text
+	nudge_t = 100
 
 func _near() -> int:                                   # учит тот, кто ближе
 	var best := 1
@@ -365,6 +384,11 @@ func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 	v.volume_db = vol
 	v.pitch_scale = pitch
 	v.play()
+
+func _deathblow(i: int) -> String:
+	for e: Dictionary in sim.events:
+		if e.e == "hit" and e.p == i and e.kill: return {"slam": "Впечатан!", "bowl": "Снёс!", "back": "Рывком в спину!"}.get(e.how, "Выбит!")
+	return "Выбит!"
 
 func _buzz(ms: int) -> void:
 	if hud.active: Input.vibrate_handheld(ms)
@@ -414,7 +438,41 @@ func _react() -> void:
 			"steam": puff = minf(puff, Vector2(e.x - p.x, e.y - p.y).length() / Weight.U)
 			"lit": _sound("hiss", -10)
 			"blast": _sound("blast", -4, randf_range(0.9, 1.08))
-			"clash": _sound("clash", v - 5, randf_range(0.92, 1.08))
+			"clash":                                   # каждая ступень перестрелки звучит выше
+				var in_it: bool = e.p == ME or e.q == ME
+				_sound("clash", 0.0 if in_it else -9.0, 0.82 + 0.17 * e.power)
+				if e.power > 1: _sound("clank", -3.0 if in_it else -12.0, 0.7 + 0.2 * e.power)
+				if in_it:
+					_buzz(20 * e.power)
+					if e.won == ME: hud.pop("Отбил!")
+					elif e.won >= 0:
+						hud.pop("Летит назад!")
+						_nudge("back", "Твоё ядро отбили обратно в тебя: уходи с полосы. Сильный бросок сбивает слабый")
+					else:
+						hud.pop("Сшибка!")
+						_nudge("even", "Равные ядра вернулись раскалёнными: следующий бросок на ступень сильнее. Бей первым!")
+			"boom":
+				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)
+				_sound("smash", -3.0, 0.8)
+				duck = 0.8
+				if e.p == ME or e.q == ME:
+					_buzz(90)
+					hud.shout("Взрыв!", 0.9)
+			"grip":
+				_sound("hook", 0.0 if e.p == ME or e.q == ME else -11.0, 0.9)
+				if e.p == ME:
+					hud.pop("На цепи!")
+					_nudge("grip", "Враг на твоей цепи! Зажми БРОСОК и тяни: чем длиннее разгон до стены, тем больнее")
+				elif e.q == ME:
+					_buzz(30)
+					_nudge("caged", "Тебя зацепили! Коротко нажми БРОСОК: любой ответный удар рвёт цепь")
+			"free":
+				_sound("snap", 0.0 if e.p == ME or e.q == ME else -11.0, 1.2)
+				if e.p == ME: hud.pop("Вырвался!")
+				elif e.q == ME: hud.pop("Сорвался")
+			"sling":
+				_sound("yank", 0.0 if e.p == ME or e.q == ME else -9.0, 0.7)
+				_sound("throw", -2.0 if e.p == ME or e.q == ME else -11.0, 0.7)
 			"grab": if mine: _sound("grab", -6, 1.5)
 			"perfect":
 				_sound("perfect", v)
@@ -435,8 +493,8 @@ func _react() -> void:
 					_buzz(35 * mini(e.dmg, 3))
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "Рывком!", "blast": "Котлом!", "steam": "Загнал в пар!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
-				elif e.p == ME and not e.kill: hud.pop("Паром: -1" if e.how == "steam" else "-%d" % e.dmg)
+					hud.pop({"back": "Рывком!", "blast": "Котлом!", "steam": "Загнал в пар!", "slam": "Впечатал: -%d" % e.dmg, "bowl": "Сбил вторым!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
+				elif e.p == ME and not e.kill: hud.pop("Паром: -1" if e.how == "steam" else ("Впечатали: -%d" % e.dmg if e.how == "slam" else "-%d" % e.dmg))
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)
@@ -446,7 +504,7 @@ func _react() -> void:
 				if e.by == ME and e.p != ME:
 					streak = streak + 1 if streak_t > 0 else 1
 					streak_t = 60 * 12
-					felled[e.p] = ["Выбит!", "Двойной!", "Тройной!"][mini(streak, 3) - 1]      # крикнем, когда тело долетит
+					felled[e.p] = [_deathblow(e.p), "Двойной!", "Тройной!"][mini(streak, 3) - 1]      # крикнем, когда тело долетит
 					beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false
@@ -456,7 +514,8 @@ func _react() -> void:
 			"pick":
 				if mine:
 					_sound("pick", -5, [1.12, 0.94, 0.84, 1.26, 1.0][e.kind])
-					hud.pop(["Быстрее ход", "Быстрее раскрутка", "Дальше бросок", "Щит", "Починка"][e.kind])
+					var up: int = p.up[e.kind] if e.kind < 3 else 0
+					hud.pop(["Ход +%d%%" % (int(sim.rules.run_up[up]) - 100), "Раскрутка +%d%%" % (int(sim.rules.heat_up[up]) - 100), "Цепь: дальше и быстрее", "Щит", "Починка"][e.kind])
 			"warn":
 				_sound("press", -4)
 				if mode > 0 and hud.active: hud.shout("Борта сходятся", 1.4)
