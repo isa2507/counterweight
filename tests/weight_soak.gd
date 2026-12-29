@@ -1,7 +1,7 @@
 extends SceneTree
 ## Матчи ботов «Противовеса»: длина, честность мест, чем бьют, цена усилений.
 ## godot --headless -s tests/weight_soak.gd -- <матчей> <seed> [{"правило": значение}] [навыки "0.6,0.6,0.6,0.6"] [особое]
-## особое: gift=ход,жар,цепь (игрок m%4 начинает с уровнями), nopick (он не собирает усиления), noparry
+## особое: gift=ход,жар,цепь (игрок m%4 начинает с уровнями), nopick (он не собирает усиления), nograb (не отбирает)
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
 	var n := int(a[0]) if a.size() > 0 else 20
@@ -12,7 +12,7 @@ func _init() -> void:
 		elif change[k] is float: change[k] = int(change[k])
 	var skills: Array = Array(a[3].split(",")).map(func(v): return float(v)) if a.size() > 3 and a[3] != "" else [0.6, 0.6, 0.6, 0.6]
 	var odd := a[4] if a.size() > 4 else ""
-	var r := {"n": n, "corner": [0, 0, 0, 0], "slot": [0, 0, 0, 0], "map": [0, 0, 0], "draws": 0, "len": [], "first_out": [], "second_out": [], "first_hit": [], "up": [0, 0, 0], "sh": 0, "fix": 0, "curse": 0, "how": {}, "kill": {}, "why": {}, "dmg": [0, 0, 0, 0], "ev": {}, "th": [0, 0, 0, 0], "hi": [0, 0, 0, 0], "left": [0, 0, 0, 0], "power": [0, 0, 0, 0], "lnt": [0, 0, 0, 0], "quiet": 0, "self": 0, "comeback": 0, "loose": 0, "life": 0, "still": 0}
+	var r := {"n": n, "corner": [0, 0, 0, 0], "slot": [0, 0, 0, 0], "map": [0, 0, 0], "draws": 0, "len": [], "first_out": [], "second_out": [], "first_hit": [], "up": [0, 0, 0], "sh": 0, "fix": 0, "how": {}, "kill": {}, "dmg": [0, 0, 0, 0], "ev": {}, "th": [0, 0, 0, 0], "hi": [0, 0, 0, 0], "left": [0, 0, 0, 0], "power": [0, 0, 0, 0], "lnt": [0, 0, 0, 0], "quiet": 0, "calm": [], "self": 0, "comeback": 0, "loose": 0, "busy": [0, 0, 0, 0, 0, 0], "loud": 0, "ticks": 0, "fly_t": [], "pow": [0, 0, 0, 0], "why": {}, "life": 0, "still": 0}
 	for m in n:
 		var rules := change.duplicate()
 		rules["seed"] = s0 + m
@@ -24,11 +24,13 @@ func _init() -> void:
 			if slot == 0:
 				if odd.begins_with("gift="): sim.players[i].up = Array(odd.trim_prefix("gift=").split(",")).map(func(v): return int(v))
 				if odd == "nopick": b.picks = false
-				if odd == "noparry": b.parries = false
+				if odd == "nograb": b.grabs = false
 			bots.append(b)
 		var low := {}
+		var born := {}
 		var hit := false
 		var last := 0
+		var gap := 0
 		while not sim.over:
 			var inp := []
 			for b in bots: inp.append(b.think(sim))
@@ -36,16 +38,24 @@ func _init() -> void:
 			if sim.tick % 1200 == 0 and sim.tick <= 4800:       # сколько ящиков и усилений на 20, 40, 60, 80 с
 				var q := sim.tick / 1200 - 1
 				r.lnt[q] += 1
-				for i in sim.cells: if i == Weight.CRATE or i == Weight.CRACK: r.left[q] += 1
+				for i in sim.cells: if i == Weight.CRATE: r.left[q] += 1
 				for p in sim.players: r.power[q] += p.up[0] + p.up[1] + p.up[2]
 			for p in sim.players:
 				if p.alive:
 					r.life += 1
-					if sim.cores[p.id].state == Weight.LOOSE or sim.cores[p.id].by != p.id: r.loose += 1
+					if sim.cores[p.id].by != p.id or not sim.cores[p.id].state in [Weight.HOME, Weight.HOLD]: r.loose += 1
 					if p.vx == 0 and p.vy == 0: r.still += 1
-					if p.hp == 1 and sim.players.any(func(q): return q.alive and q.hp >= 3): low[p.id] = true
+					if p.hp == 1 and sim.players.any(func(q): return q.alive and q.hp >= 2): low[p.id] = true
+			r.ticks += 1                                      # сколько опасного в кадре и сколько громких событий
+			r.busy[mini(5, sim.cores.filter(func(c): return c.hits()).size() + sim.lit.size())] += 1
 			for e in sim.events:
 				r.ev[e.e] = r.ev.get(e.e, 0) + 1
+				if e.e in ["break", "throw", "back", "blast", "lit", "clash", "hit", "block", "perfect", "pick", "out", "bounce", "land", "miss", "dropped"]: r.loud += 1
+				if e.e == "miss": r.why[e.why] = r.why.get(e.why, 0) + 1
+				if e.e == "throw":
+					born[e.p] = sim.tick
+					r.pow[e.power] += 1
+				if e.e == "hit" and e.how == "fly": r.fly_t.append(sim.tick - born.get(e.by, 0))
 				match e.e:
 					"throw": r.th[(e.p + m) % 4] += 1
 					"pick":
@@ -62,12 +72,14 @@ func _init() -> void:
 							hit = true
 							r.first_hit.append(sim.tick / 60)
 						r.quiet = maxi(r.quiet, sim.tick - last)
+						if last > 0: gap = maxi(gap, sim.tick - last)
 						last = sim.tick
 					"out":
 						var k := sim.players.filter(func(q): return q.alive).size()
 						if k == 3: r.first_out.append(sim.tick / 60)
 						if k == 2: r.second_out.append(sim.tick / 60)
 		r.len.append(sim.tick / 60)
+		r.calm.append(maxi(gap, sim.tick - last) / 60)
 		r.map[sim.map] += 1
 		if sim.winner < 0: r.draws += 1
 		else:

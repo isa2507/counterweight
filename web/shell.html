@@ -17,6 +17,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#8fdcf6;touch-action:n
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
 <div id="load">Импульс<div id="bar"><i></i></div><p id="msg">Загружаем арену</p></div>
+<script>
+{ // телефоны с тройной плотностью рисуют в двойной: глазу то же, а пикселей в 2,25 раза меньше
+  const real = window.devicePixelRatio || 1;
+  if (real > 2) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 2 });
+}
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 {

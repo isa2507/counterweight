@@ -1,5 +1,6 @@
 extends Node2D
 ## «Противовес»: один бой, четыре бойца, каждый за себя, у каждого своё ядро на цепи. Правила в weight/sim.gd.
+## Кадр никогда не останавливается нарочно: на телефоне это выглядит как зависание.
 
 const ME := 0
 var view := WeightView.new()
@@ -9,30 +10,32 @@ var bots: Array[WeightBot] = []
 var mode := -1                   # -1 показ за меню, 0 разминка, 1 бой, 2 сильные боты
 var last := 1
 var wait := 0
-var freeze := 0
 var after := 0
 var sounds := {}
 var voices: Array[AudioStreamPlayer] = []
 var voice := 0
 var opt := {}
 var lesson := 0
-var slow := 0                    # замедление после убийства
+var fresh := true            # первый бой: показать подсказку
 var streak := 0
 var streak_t := 0
-var was_white := false
+var was := 0
 var music: Array[AudioStreamPlayer] = []
 var heat_mix := 0.0
+var seen := 0                    # уже показанный шаг разминки
 
 func _ready() -> void:
 	Engine.physics_ticks_per_second = Weight.TPS
-	Engine.max_physics_steps_per_frame = 6
+	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "wave", "press", "out", "miss", "wood", "crack", "scrape", "hiss", "blast", "snap", "shield", "curse", "yank", "land", "white"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "wave", "press", "out", "miss", "wood", "crack", "hiss", "blast", "snap", "shield", "yank", "land", "white"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
-	for i in 14:
+	for n in sounds:                                   # звуки готовим заранее, иначе первый показ каждого даёт заминку
+		if AudioServer.has_method("register_stream_as_sample"): AudioServer.register_stream_as_sample(sounds[n])
+	for i in 10:
 		var v := AudioStreamPlayer.new()
 		add_child(v)
 		voices.append(v)
@@ -80,13 +83,13 @@ func _layout() -> void:
 func start(m: int) -> void:
 	mode = m
 	if m >= 0: last = m
-	var rules := {"press": [900, 901, 902, 903], "limit": 600} if m == 0 else {}
+	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "supply": [99999, 99999]} if m == 0 else {}
 	rules["seed"] = int(opt.seed) if opt.has("seed") else randi() % 1000000
 	if opt.has("map"): rules["map"] = int(opt.map)
 	sim = Weight.new(rules)
 	bots.clear()
 	for i in 4:
-		var b := WeightBot.new(i, randi(), float(opt.get("skill", [0.6, 0.3, 0.45, 0.85][m + 1])))
+		var b := WeightBot.new(i, randi(), float(opt.get("skill", [0.6, 0.3, 0.35, 0.8][m + 1])))
 		b.calm = m == 0
 		bots.append(b)
 	for t in int(opt.get("skip", "0")):
@@ -97,30 +100,39 @@ func start(m: int) -> void:
 	hud.reset()
 	hud.active = m >= 0 and not opt.has("auto")
 	after = 0
-	freeze = 0
-	slow = 0
+	seen = 0
 	streak = 0
 	heat_mix = 0.0
 	for v in music:
 		if m >= 0 and not v.playing: v.play()
-	lesson = 0 if m == 0 or not opt.has("auto") else 9
+	lesson = int(opt.get("lesson", "0"))
+	view.coach = false
+	if lesson == 5: sim.sweep()
 	if m < 0:
 		if not hud.clean:
-			hud.show_menu("Противовес", "Держи кнопку: ядро крутится, раскаляется и крушит ящики.\nОтпусти: полетит. Нажми снова: цепь рванёт его назад.\nРаскалил добела? Такой удар убивает сразу.")
+			hud.show_menu("Противовес", "Зажми бросок и тяни туда, куда бить.\nЧем дольше держишь, тем сильнее: 1, 2, 3.\nСила 3 выбивает с одного удара.")
 		wait = 0
 	else:
 		hud.hide_menu()
 		wait = 0 if opt.has("auto") else 40
 		if wait: hud.shout("Бой!" if m > 0 else "Разминка", 1.1)
 
-func _human() -> Vector3i:
+func _human() -> Array:
 	var s := hud.stick
 	var k := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - int(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - int(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if k != Vector2.ZERO: s = k.normalized()
-	if view.portrait: s = s.rotated(-PI / 2)       # поле повёрнуто, стик остаётся по экрану
-	return Vector3i(int(s.x * 100), int(s.y * 100), hud.held())
+	var h := hud.hands()
+	var pull: Vector2 = h[1]
+	if view.portrait:                              # поле повёрнуто, стик и прицел остаются по экрану
+		s = s.rotated(-PI / 2)
+		pull = pull.rotated(-PI / 2)
+	var a := -1
+	if h[2]: a = Weight.CANCEL
+	elif pull != Vector2.ZERO: a = Weight.angle(int(pull.x * 1000), int(pull.y * 1000))
+	if h[0] and a == Weight.CANCEL: a = -1
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E))]
 
 func _process(_dt: float) -> void:
 	hud.spot = view.world.to_global(view.pos(ME))
@@ -135,16 +147,10 @@ func _process(_dt: float) -> void:
 				get_tree().quit(), CONNECT_ONE_SHOT)
 
 func _physics_process(_dt: float) -> void:
-	if wait > 0 or freeze > 0:
-		wait = maxi(0, wait - 1)
-		freeze = maxi(0, freeze - 1)
+	if wait > 0:
+		wait -= 1
 		view.prev = view.cur
 		return
-	if slow > 0:
-		slow -= 1
-		if slow % 2: 
-			view.prev = view.cur
-			return
 	streak_t = maxi(0, streak_t - 1)
 	_mix()
 	if after > 0:
@@ -157,6 +163,9 @@ func _physics_process(_dt: float) -> void:
 	for i in 4:
 		inp.append(_human() if i == ME and hud.active else bots[i].think(sim))
 	sim.step(inp)
+	if mode == 0:                                      # в разминке здоровье возвращается
+		for p in sim.players:
+			if p.hp < sim.rules.hp and p.safe == 1: p.hp = sim.rules.hp
 	view.sync()
 	_react()
 	_teach()
@@ -173,29 +182,44 @@ func _finish() -> void:
 	hud.show_menu(head, _score(p))
 
 func _score(p: Weight.Player) -> String:
-	return "Бросков %d, попаданий %d (%d%%)\nЯщиков %d, выбито %d, сорвано цепей %d, перехватов %d" % [p.throws, p.hits, 100 * p.hits / maxi(1, p.throws), p.crates, p.kills, p.snaps, p.perfects]
+	return "Выбито %d, попаданий %d, из них рывком %d\nЯщиков %d, отборов %d из %d попыток" % [p.kills, p.hits, p.backs, p.crates, p.perfects, p.tries]
 
-## Подсказки идут за действиями игрока, а не по времени.
+## Разминка: шесть приёмов по порядку, следующий открывается, когда получился прошлый.
+const LESSONS := [
+	"1 из 6. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
+	"2 из 6. Сломай 3 ящика. Из них падают усиления",
+	"3 из 6. Держи дольше, до цифры 2: ядро пробьёт два ящика подряд",
+	"4 из 6. Попади в соперника. Целься чуть впереди него",
+	"5 из 6. Раскрути до 3: такой удар выбивает сразу",
+	"6 из 6. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
+	"Готово! Теперь ты знаешь всё. Можно в бой"]
+
 func _teach() -> void:
-	if not hud.active:
-		hud.hint = ""
-		return
+	hud.hint = ""
+	if not hud.active: return
 	var p := sim.players[ME]
-	match lesson:
-		0:
-			hud.hint = "Зажми кнопку: ядро раскалится и разобьёт ящики вокруг"
-			if p.crates >= 2: lesson = 1
-		1:
-			hud.hint = "Отпусти кнопку, и ядро полетит по пунктиру"
-			if p.throws >= 1: lesson = 2
-		2:
-			hud.hint = "Нажми снова: цепь рванёт ядро назад и ударит всех на пути"
-			if p.throws >= 3: lesson = 3
-		3:
-			hud.hint = "Раскалил добела, значит удар убивает сразу"
-			if p.throws >= 6: lesson = 4
-		_: hud.hint = ""
-	if not p.alive: hud.hint = ""
+	if mode > 0:                                       # в бою подсказка одна и только в самом начале
+		if p.throws > 0: fresh = false
+		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
+		return
+	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2, p.hits >= 1, p.top >= 3, p.perfects >= 1, false][lesson]
+	if done:
+		lesson += 1
+		_sound("perfect", -6)
+		hud.shout("Есть!", 0.8)
+		if lesson == 5: sim.sweep()                       # для отбора нужно чистое поле
+	view.coach = lesson == 5
+	for i in range(1, 4): bots[i].tutor = lesson == 5 and i == _near()
+	hud.hint = LESSONS[lesson]
+
+func _near() -> int:                                   # учит тот, кто ближе
+	var best := 1
+	for i in range(2, 4):
+		var a := sim.players[i]
+		var b := sim.players[best]
+		var me := sim.players[ME]
+		if Vector2(a.x - me.x, a.y - me.y).length() < Vector2(b.x - me.x, b.y - me.y).length() - 20000: best = i
+	return best
 
 ## Музыка: ход идёт всегда, второй слой нарастает, когда близко враг, накал или конец.
 func _mix() -> void:
@@ -203,7 +227,7 @@ func _mix() -> void:
 	if mode > 0:
 		var alive := sim.players.filter(func(q): return q.alive).size()
 		want = 0.35 * float(sim.tick > 60 * 60) + 0.35 * float(alive == 2)
-		if sim.cores.any(func(c): return c.live() and c.heat >= sim.rules.white): want += 0.4
+		if sim.cores.any(func(c): return c.state == Weight.HOLD and sim.level(c.heat) == 3): want += 0.3
 		var me := sim.players[ME]
 		if sim.players.any(func(q): return q.id != ME and q.alive and me.alive and sim.near(me, q.x, q.y, 50000)): want += 0.35
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
@@ -225,79 +249,59 @@ func _buzz(ms: int) -> void:
 	if hud.active: Input.vibrate_handheld(ms)
 
 func _react() -> void:
-	var white: bool = sim.players[ME].core >= 0 and sim.cores[sim.players[ME].core].heat >= sim.rules.white
-	if white and not was_white:
-		_sound("white", -8)
-		_buzz(12)
-	was_white = white
-	var woods := 0
+	var p := sim.players[ME]
+	var lv := sim.level(sim.cores[p.core].heat) if p.core >= 0 else 0
+	if lv > was and lv > 1:                            # новая ступень раскрутки слышна и чувствуется в руке
+		_sound("white" if lv == 3 else "grab", -7, 1.0 if lv == 3 else 1.35)
+		_buzz(8 * lv)
+	was = lv
 	for e: Dictionary in sim.events:
 		var mine: bool = e.get("p", -1) == ME or e.get("by", -1) == ME
-		var v := 0.0 if mine else -8.0                  # чужое звучит тише
+		var v := 0.0 if mine else -11.0                 # чужое звучит заметно тише
 		match e.e:
-			"spin": _sound("grab", v - 9, 1.0)
-			"throw": _sound("throw", v - 4, 0.85 + 0.4 * e.heat / 3000.0)
+			"spin": if mine: _sound("grab", -9, 0.95)
+			"throw": _sound("throw", v - 4, 0.8 + 0.16 * e.power)
 			"back": _sound("yank", v - 6)
-			"home": _sound("grab", v - 12, 0.8)
-			"land": _sound("land", -14)
-			"bounce": _sound("bounce", -13, randf_range(0.9, 1.1))
-			"scrape": if mine or e.get("c", -1) == ME: _sound("scrape", -16, randf_range(0.9, 1.15))
-			"crack": _sound("crack", -9, randf_range(0.9, 1.1))
+			"bounce": if e.c == ME: _sound("bounce", -13, randf_range(0.9, 1.1))
 			"break":
-				woods += 1
-				if woods < 3: _sound("wood", v - 4, randf_range(0.88, 1.14))
+				_sound("wood", v - 4, randf_range(0.88, 1.14))
 				if e.p == ME: _buzz(8)
-			"lit": _sound("hiss", -8)
-			"blast":
-				_sound("blast", -1, randf_range(0.9, 1.08))
-				if not hud.clean and mode >= 0: freeze = maxi(freeze, 2)
-			"clash": _sound("clash", v - 3, randf_range(0.92, 1.08))
-			"snap":
-				_sound("snap", v - 1)
-				if e.p == ME: hud.pop("Цепь сорвана!")
-				elif e.q == ME: hud.pop("Твою цепь сорвали")
-				if e.p == ME or e.q == ME:
-					_buzz(30)
-					if not hud.clean: freeze = 3
-			"forge": if e.p == ME: _sound("grab", -4, 1.2)
+			"lit": _sound("hiss", -10)
+			"blast": _sound("blast", -4, randf_range(0.9, 1.08))
+			"clash": _sound("clash", v - 5, randf_range(0.92, 1.08))
+			"grab": if mine: _sound("grab", -6, 1.5)
 			"perfect":
-				_sound("perfect", v - 2)
-				if mine:
-					hud.pop("Перехват!")
-					if not hud.clean: freeze = 4
+				_sound("perfect", v)
+				if e.p == ME: hud.shout("Отбор!", 1.0)
+				elif e.q == ME: hud.pop("Твоё ядро отобрали")
+				if e.p == ME or e.q == ME: _buzz(40)
+			"miss":
+				if e.p == ME:                                # чему учиться: рано, поздно или боком
+					_sound("miss", -8)
+					hud.pop({"early": "Рано", "late": "Поздно", "side": "Боком: лицом к ядру", "none": "Мимо"}[e.why])
 			"block":
 				_sound("shield", v - 2)
 				if e.p == ME: hud.pop("Щит спас")
 			"hit":
 				_sound("heavy" if e.dmg >= 2 else "hit", v)
 				if mine: _buzz(35 * mini(e.dmg, 3))
-				if mine and not hud.clean: freeze = 2 + mini(e.dmg, 3)
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "В спину!", "blast": "Котлом!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Сквозь ящик!" if e.broke > 0 else "-%d" % e.dmg))
+					hud.pop({"back": "Рывком!", "blast": "Котлом!"}.get(e.how, "Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg))
+				elif e.p == ME and not e.kill: hud.pop("-%d" % e.dmg)
 			"out":
 				_sound("out", v)
-				if not hud.clean and mode >= 0:
-					freeze = 7
-					slow = 44
 				if e.by == ME and e.p != ME:
 					streak = streak + 1 if streak_t > 0 else 1
-					streak_t = 60 * 8
+					streak_t = 60 * 12
 					hud.shout(["Выбит!", "Двойной!", "Тройной!"][mini(streak, 3) - 1], 1.3)
 				if e.p == ME and hud.active:
 					hud.active = false
 					hud.again.visible = true
 					hud.shout("Ты выбит", 1.6)
-			"miss": if mine: _sound("miss", -10)
 			"pick":
-				_sound("pick", v - 5, [1.12, 0.94, 0.84, 1.26, 1.0, 0.7][e.kind])
-				if mine: hud.pop(["Ход", "Жар", "Цепь", "Щит", "Починка", ""][e.kind])
-			"burst": _sound("crack", v, 0.7)
-			"curse":
-				_sound("curse", v - 2)
-				if e.p == ME: hud.pop(["Всё наоборот!", "Тяжёлые ноги"][e.kind])
-				elif e.q == ME: hud.pop("Проклятие врагу")
-			"supply": _sound("wave", -10)
-			"dropped": _sound("land", -9, 0.8)
+				if mine:
+					_sound("pick", -5, [1.12, 0.94, 0.84, 1.26, 1.0][e.kind])
+					hud.pop(["Быстрее ход", "Быстрее раскрутка", "Дальше бросок", "Щит", "Починка"][e.kind])
 			"warn":
 				_sound("press", -4)
 				if mode > 0 and hud.active: hud.shout("Борта сходятся", 1.4)

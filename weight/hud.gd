@@ -1,6 +1,6 @@
 class_name WeightHud
 extends CanvasLayer
-## Управление и надписи: стик слева, одна кнопка справа, плашки бойцов, меню и итог боя.
+## Управление и надписи: стик слева; справа бросок (зажать и тянуть туда, куда бить) и отбор; плашки, меню, итог.
 
 signal play(mode: int)
 
@@ -31,7 +31,15 @@ var stick_id := -1
 var stick_from := Vector2.ZERO
 var stick_at := Vector2.ZERO
 var fire_id := -1
+var fire_from := Vector2.ZERO
+var pull := Vector2.ZERO         # куда тянет кнопку броска
+var far := false                 # уже оттягивал: возврат пальца в середину отменяет бросок
 var tap := false                 # нажатие, которое успело закончиться между тиками
+var grab := false
+var grab_id := -1
+const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
+var warm := 0
+const REACH := 78.0              # на столько тянется ручка
 var big := ""
 var big_t := 0.0
 var hint := ""
@@ -141,16 +149,29 @@ func reset() -> void:
 	stick = Vector2.ZERO
 	stick_id = -1
 	fire_id = -1
+	grab_id = -1
+	pull = Vector2.ZERO
+	far = false
 	tap = false
+	grab = false
 
-func held() -> int:
+## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор]
+func hands() -> Array:
 	var h := fire_id >= 0 or tap or Input.is_physical_key_pressed(KEY_SPACE)
+	var out := [int(h), pull, far and pull == Vector2.ZERO, int(grab)]
 	tap = false
-	return int(h)
+	grab = false
+	if fire_id < 0 and not h:
+		pull = Vector2.ZERO
+		far = false
+	return out
 
 func fire_pos() -> Vector2:
 	var s := pad.size
 	return Vector2(s.x - 150, s.y - 170) if portrait else Vector2(s.x - maxf(118, side * 0.55), s.y - 150)
+
+func grab_pos() -> Vector2:
+	return Vector2(pad.size.x - 322, pad.size.y - 96) if portrait else fire_pos() + Vector2(0, -196)
 
 func home() -> Vector2:
 	var s := pad.size
@@ -168,14 +189,29 @@ func _input(e: InputEvent) -> void:
 					stick_id = e.index
 					stick_from = e.position
 					stick_at = e.position
+			elif e.position.distance_to(grab_pos()) < 84:
+				grab = true
+				grab_id = e.index
 			elif fire_id < 0:
 				fire_id = e.index
+				fire_from = e.position
+				pull = Vector2.ZERO
+				far = false
 				tap = true
 		elif e.index == stick_id:
 			stick_id = -1
 			stick = Vector2.ZERO
 		elif e.index == fire_id:
 			fire_id = -1
+		elif e.index == grab_id:
+			grab_id = -1
+	elif e is InputEventScreenDrag and e.index == fire_id:
+		var v: Vector2 = e.position - fire_from
+		if v.length() > REACH:                          # основа тянется за пальцем: развернуть прицел легко
+			fire_from = e.position - v.normalized() * REACH
+			v = e.position - fire_from
+		pull = v / REACH if v.length() > 20.0 else Vector2.ZERO
+		if v.length() > 34.0: far = true
 	elif e is InputEventScreenDrag and e.index == stick_id:
 		stick_at = e.position
 		var v := stick_at - stick_from
@@ -200,18 +236,25 @@ func _draw_pad() -> void:
 	if sim == null or clean:
 		return
 	var s := pad.size
+	if warm < WARM.size():                          # буквы всех размеров рисуются заранее, невидимо: иначе первая надпись в бою даёт заминку
+		var q: Array = WARM[warm]
+		_text(bold if q[2] else font, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:!?-×", q[0], Color(1, 1, 1, 0.004), 0, 0)
+		if q[1]: pad.draw_string_outline(bold, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789:!-", HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
+		warm += 1
 	for i in 4:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
 	_text(bold, Vector2(s.x / 2, 26) if portrait else (Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27)), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
 	if hint != "" and not menu.visible:
-		var f := mini(26, int(26.0 * (s.x - 70) / font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x))
-		var w := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x + 44
+		var most := s.x - 90 if portrait else minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
+		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
+		var w := minf(box.x, most) + 44
+		var h := box.y + 18
 		var low := spot.y > view_mid                  # подсказка всегда на другой половине поля
-		var y := (s.y - 300 if not low else 200.0) if portrait else (s.y - 46 if not low else (90.0 if side <= 170 else 46.0))
-		pad.draw_rect(Rect2(s.x / 2 - w / 2, y - 25, w, 50), Color(INK, 0.86))
-		pad.draw_rect(Rect2(s.x / 2 - w / 2, y - 25, 5, 50), EMBER)
-		_text(font, Vector2(s.x / 2, y), hint, f, BONE)
+		var y := (s.y - 270 - h if not low else 172.0) if portrait else (s.y - 21 - h if not low else (65.0 if side <= 170 else 21.0))
+		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, w, h), Color(INK, 0.88))
+		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, 5, h), EMBER)
+		pad.draw_multiline_string(font, Vector2(s.x / 2 - most / 2, y + 9 + font.get_ascent(26)), hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26, -1, BONE)
 	if word_t > 0 and not menu.visible:
 		_text(bold, spot - Vector2(0, 66 + 26 * (0.8 - word_t)), word, 27, Color(BONE, minf(1, word_t * 4)), 0, 8)
 	if big_t > 0 and not menu.visible:
@@ -225,33 +268,51 @@ func _draw_pad() -> void:
 	var k := b + stick * 74.0
 	pad.draw_circle(k, 41, Color("4b444a"), true, -1, true)
 	pad.draw_arc(k, 41, 0, TAU, 36, Color(BONE, 0.85), 4, true)
-	var c := fire_pos()                             # кнопка показывает накал, а подпись - что она сделает
+	_draw_fire(p)
+	_draw_grab(p)
+
+## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
+func _draw_fire(p: Weight.Player) -> void:
+	var c := fire_pos()
 	var core := sim.cores[0]
-	var spin := p.core >= 0
-	var lost := not spin and (core.state == Weight.LOOSE or core.by != 0)
-	var catch_ := not spin and sim.incoming(p, sim.rules.parry) >= 0
-	var r := 86.0 if fire_id < 0 else 81.0
-	var face := Color("d8542f")
-	if spin: face = Color("7a2f16")
-	elif catch_: face = Color("7fd6ea")
-	elif lost: face = Color("4b444a")
-	pad.draw_circle(c, r, Color(INK, 0.72), true, -1, true)
-	pad.draw_circle(c, r - 9, face, true, -1, true)
-	pad.draw_arc(c, r - 4, 0, TAU, 56, Color(DIM, 0.30), 9, true)
-	pad.draw_arc(c, r - 4, -PI / 2 + TAU * sim.rules.white / 3000.0, -PI / 2 + TAU, 14, Color(1, 1, 1, 0.55), 9, true)     # отсюда бросок убивает
-	if spin:
-		var h := sim.cores[p.core]
-		var col := WeightView.hot(h.heat)
-		if h.over > 0 and (h.over / 4) % 2: col = Color("ff5236")
-		pad.draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * maxf(0.02, h.heat / 3000.0), 56, col, 11, true)
-		_text(bold, c - Vector2(0, 0), "Насмерть" if h.heat >= sim.rules.white else "Бросай", 25 if h.heat < sim.rules.white else 23, Color.WHITE if h.heat >= sim.rules.white else BONE)
-	elif lost and core.state == Weight.LOOSE:
-		pad.draw_arc(c, r - 4, -PI / 2, -PI / 2 + TAU * (1.0 - clampf(core.forge / float(sim.rules.forge), 0, 1)), 40, team[0], 9, true)
-		_text(bold, c, "Лови!" if catch_ else "Сорвано", 23, BONE)
-	else:
-		_text(bold, c, "Лови!" if catch_ else ["Крути", "", "Назад", "Назад", "Держи", ""][core.state], 28, Color("1c1210"))
-	for mark: float in [sim.rules.warm / 3000.0, sim.rules.white / 3000.0]:
-		pad.draw_arc(c, r - 4, -PI / 2 + TAU * mark - 0.03, -PI / 2 + TAU * mark + 0.03, 4, INK, 13, true)
+	var hold := p.core >= 0
+	var caught := hold and p.core != 0
+	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
+	var ready := hold or away or core.state == Weight.HOME
+	pad.draw_circle(c, 92, Color(INK, 0.55), true, -1, true)
+	var lv := sim.level(sim.cores[p.core].heat) if hold else 0
+	for n in 3:                                      # деления раскрутки
+		var a: float = sim.rules.steps[n]
+		var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
+		var from := -PI / 2 + n * TAU / 3 + 0.06
+		var part := clampf((sim.cores[p.core].heat - a) / (b - a), 0, 1) if hold else 0.0
+		pad.draw_arc(c, 84, from, from + TAU / 3 - 0.12, 20, Color(DIM, 0.25), 11, true)
+		if part > 0: pad.draw_arc(c, 84, from, from + (TAU / 3 - 0.12) * part, 20, WeightView.hot(lv), 13, true)
+	var k := c + pull * 46.0
+	var face := Color("d8542f") if ready else Color("4b444a")
+	if away: face = Color("8a5a48")
+	if hold: face = WeightView.hot(lv)
+	var off := hold and far and pull == Vector2.ZERO
+	if off: face = Color("4b444a")
+	pad.draw_circle(k, 58, face, true, -1, true)
+	if hold and pull != Vector2.ZERO:                # куда полетит
+		var d := pull.normalized()
+		var n := d.orthogonal()
+		var t := c + d * 122.0
+		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
+	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id < 0 else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
+	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
+
+## Отбор: после промаха остывает по кругу.
+func _draw_grab(p: Weight.Player) -> void:
+	var c := grab_pos()
+	var cd := p.grab_cd / float(sim.rules.grab_cd)
+	var can := cd <= 0 and p.core < 0 and p.open == 0
+	pad.draw_circle(c, 60, Color(INK, 0.55), true, -1, true)
+	pad.draw_circle(c, 50 if grab_id < 0 else 46, Color("7fd6ea") if can else Color("3c4a50"), true, -1, true)
+	if cd > 0: pad.draw_arc(c, 55, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 36, Color("7fd6ea"), 8, true)
+	else: pad.draw_arc(c, 55, 0, TAU, 36, Color(BONE, 0.7), 4, true)
+	_text(bold, c, "Отбор", 21, Color("10272d") if can else DIM)
 
 ## Плашка: имя, пластины, усиления, выбитые.
 func _plate(i: int, s: Vector2) -> void:
@@ -279,7 +340,7 @@ func _plate(i: int, s: Vector2) -> void:
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
 	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))
 	_text(bold, Vector2(x + 16, y + 17), NAMES[i], 19, Color(BONE, on), 1)
-	if p.kills > 0 and (tall or p.curse < 0):
+	if p.kills > 0:
 		_text(bold, Vector2(x + w - 10, y + (17 if tall else 37)), "×%d" % p.kills, 19 if tall else 16, Color(EMBER, on), 2)
 	var n: int = sim.rules.hp
 	var bw := (w - 26) / n if tall else 17.0
@@ -287,7 +348,6 @@ func _plate(i: int, s: Vector2) -> void:
 		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp else Color("4a4043"))
 	var tail := x + w - (46 if p.kills > 0 else 16)
 	if p.shield: _icon(Vector2(tail, y + 17) if tall else Vector2(x + w - 13, y + 14), WeightView.SHIELD, 34 if tall else 24, on)
-	if p.curse >= 0: _icon(Vector2(tail - 26, y + 17) if tall else Vector2(x + w - 13, y + 37), WeightView.SKULL, 34 if tall else 24, on)
 	for u in 3:                                      # ход, жар, цепь: по три уровня
 		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 131 + u * 32, y + 24)
 		_icon(o, WeightView.ICON[u], 28 if tall else 26, on if p.up[u] > 0 else on * 0.35)
