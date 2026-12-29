@@ -32,6 +32,8 @@ var taps := false             # для замеров: бьёт только т�
 var pulls := true             # для замеров: подтягивается ли
 var steady := 0               # сколько тиков враг уже на прицеле
 var seen := {}
+var thrown := 0               # сколько бросков уже сделал
+var thrown_at := 0            # и когда был последний
 var brave := {}               # решил ли отбирать это ядро
 var dist := PackedInt32Array()
 var from := PackedInt32Array()
@@ -162,11 +164,18 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 			if v > best:
 				best = v
 				out = i
+	if p.throws != thrown:
+		thrown = p.throws
+		thrown_at = sim.tick
+	var bored := sim.duel > 0 and foe != null and armed and sim.tick - maxi(thrown_at, sim.duel) > 240      # оба ждут за колонной: пора выходить
 	for i in dist.size():
 		if dist[i] < 0: continue
 		var x := i % W
 		var y := i / W
 		var v := -1.0 * dist[i] + rng.randf() * 0.8
+		if bored:
+			v += 0.6 * dist[i]
+			if not _sees(sim, Vector2(x + 0.5, y + 0.5), Vector2(foe.x, foe.y) / U): v -= 12.0
 		if fight and i == here: v -= 3.0                   # в бою стоять нельзя
 		if sim.grates.has(i): v -= 2.5
 		if sly:                                              # враг между мной и моим ядром: рывок ударит в спину
@@ -193,6 +202,13 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 			best = v
 			out = i
 	return out
+
+func _sees(sim: Weight, a: Vector2, b: Vector2) -> bool:
+	var n := int(a.distance_to(b) * 2.0) + 1
+	for k in range(1, n):
+		var q := a.lerp(b, float(k) / n)
+		if Weight.solid(sim.at(int(q.x), int(q.y))): return false
+	return true
 
 func _follow(sim: Weight, p: Weight.Player, here: int) -> Vector2:
 	if goal < 0 or goal >= dist.size() or dist[goal] < 0:

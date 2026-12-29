@@ -377,14 +377,20 @@ func _process(dt: float) -> void:
 	if drawn != sim.changed:
 		drawn = sim.changed
 		layers.blocks.queue_redraw()
+		layers.frost.queue_redraw()
 
 func put(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WHITE, flat := Vector2.ONE) -> void:
 	l.draw_set_transform(at, rot, flat * s)
 	l.draw_texture_rect_region(atlas, Rect2(-0.775, -0.775, 1.55, 1.55), Rect2((k % 7) * 320 + 5, (k / 7) * 320 + 5, 310, 310), col)     # поля в 5 px: соседний рисунок не просвечивает
 
+## То же без пустых полей рисунка: для того, что лежит на поле десятками. half - половина стороны в клетках.
+func _trim(l: Node2D, k: int, at: Vector2, rot: float, s: float, half: float) -> void:
+	l.draw_set_transform(at, rot, Vector2(s, s))
+	l.draw_texture_rect_region(atlas, Rect2(-half, -half, half * 2, half * 2), Rect2((k % 7) * 320 + 160 - half * 200, (k / 7) * 320 + 160 - half * 200, half * 400, half * 400))
+
 func _paint_frost(l: Node2D) -> void:
 	for i: int in sim.ice:                           # лёд: светлые плиты, по краю кромка
-		put(l, ICE, at_cell(i), PI * ((i * 7 + i / 15) % 2))
+		if sim.cells[i] == Weight.FREE: _trim(l, ICE, at_cell(i), PI * ((i * 7 + i / 15) % 2), 1.0, 0.51)      # под ящиком не видно
 	l.draw_set_transform(Vector2.ZERO)
 	for i: int in sim.ice:
 		for n in 4:
@@ -540,7 +546,7 @@ func _paint_blocks(l: Node2D) -> void:
 		else:
 			var kind := CRATE_B if (i * 7 + i / 15 * 3) % 5 < 2 else CRATE_A      # рисунок досок чередуется, на игру не влияет
 			put(l, kind, at, PI / 2 * ((i * 5 + i / 15) % 4) if kind == CRATE_A else 0.0, 1.02 * up, Color.WHITE.darkened(((i * 13) % 7) * 0.028))
-		if cold and k != Weight.GATE and (i * 11 + i / 15) % 3 > 0: put(l, SNOW, at, PI / 2 * ((i * 3) % 4), up)      # снег на двух из трёх
+		if cold and k != Weight.GATE and (i * 11 + i / 15) % 5 < 3: _trim(l, SNOW, at, PI / 2 * ((i * 3) % 4), up, 0.57)      # снег на трёх из пяти
 	if sim.chest_hp > 0:                             # чем меньше держит, тем больше трещин
 		var hurt: float = 1.0 - sim.chest_hp / float(sim.rules.chest_hp)
 		put(l, CHEST, at_cell(Weight.HUB), 0, 1.14)
