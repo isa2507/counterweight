@@ -23,6 +23,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#8fdcf6;touch-action:n
   if (real > 2) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 2 });
 }
 </script>
+<script>
+for (const n of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(n, e => { window.fingers = e.touches.length }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden && window.nap) window.nap() });
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 {

@@ -21,19 +21,21 @@ var active := false              # управляет человек
 var clean := false
 var turn := Control.new()       # просьба повернуть телефон: игра только горизонтальная
 var side := 0.0                  # ширина свободной полосы сбоку от поля
+const NOBODY := 1 << 40          # пальца нет. Именно не -1: телефон нумерует пальцы любыми целыми, бывают и отрицательные
 var stick := Vector2.ZERO
-var stick_id := -1
+var stick_id := NOBODY
 var stick_from := Vector2.ZERO
 var stick_at := Vector2.ZERO
-var fire_id := -1
+var fire_id := NOBODY
 var fire_from := Vector2.ZERO
 var pull := Vector2.ZERO         # куда тянет кнопку броска
 var far := false                 # уже оттягивал: возврат пальца в середину отменяет бросок
+var void_ := false               # пальцы убрала сама игра (пауза, поворот): бросок отменить, а не выпустить
 var tap := false                 # нажатие, которое успело закончиться между тиками
 var grab := false
-var grab_id := -1
+var grab_id := NOBODY
 var leap := false                # нажал «К ядру»
-var leap_id := -1
+var leap_id := NOBODY
 var leap_t := 0.0                # кнопка появляется не рывком
 var tip := ""                    # маленькая строка под часами
 const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
@@ -95,26 +97,30 @@ func pop(t: String) -> void:
 func reset() -> void:
 	word_t = 0.0
 	stick = Vector2.ZERO
-	stick_id = -1
-	fire_id = -1
-	grab_id = -1
+	stick_id = NOBODY
+	fire_id = NOBODY
+	grab_id = NOBODY
+	void_ = true
 	pull = Vector2.ZERO
 	far = false
 	tap = false
 	grab = false
 	leap = false
-	leap_id = -1
+	leap_id = NOBODY
 	leap_t = 0.0
 	big_t = 0.0
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру»]
 func hands() -> Array:
-	var h := fire_id >= 0 or tap or Input.is_physical_key_pressed(KEY_SPACE)
+	if void_:
+		void_ = false
+		return [0, Vector2.ZERO, true, 0, 0]
+	var h := fire_id != NOBODY or tap or Input.is_physical_key_pressed(KEY_SPACE)
 	var out := [int(h), pull, far and pull == Vector2.ZERO, int(grab), int(leap)]
 	tap = false
 	grab = false
 	leap = false
-	if fire_id < 0 and not h:
+	if fire_id == NOBODY and not h:
 		pull = Vector2.ZERO
 		far = false
 	return out
@@ -136,16 +142,33 @@ func home() -> Vector2:
 	var s := pad.size
 	return Vector2(maxf(124, side * 0.55), s.y - 150)
 
+## Телефон не всегда сообщает, что палец убрали (шторка, звонок). Сверяемся, сколько пальцев на стекле на самом деле.
+func _lost(right: bool) -> void:
+	if not OS.has_feature("web"): return
+	var held := [stick_id, fire_id, grab_id, leap_id].filter(func(i): return i != NOBODY).size()
+	if held == 0: return
+	var real := int(JavaScriptBridge.eval("window.fingers || 99", true))
+	if real > held: return
+	if real == 1 or not right:
+		stick_id = NOBODY
+		stick = Vector2.ZERO
+	if real == 1 or right:
+		if fire_id != NOBODY: void_ = true
+		fire_id = NOBODY
+		grab_id = NOBODY
+		leap_id = NOBODY
+
 func _input(e: InputEvent) -> void:
-	if not active or turn.visible:
+	if not active or turn.visible or menu.visible:      # на паузе касания только для меню
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
+			_lost(e.position.x >= pad.size.x * 0.5)
 			if e.position.distance_to(pause_pos()) < 44:
 				pause.emit()
 				return
 			if e.position.x < pad.size.x * 0.5:
-				if stick_id < 0:
+				if stick_id == NOBODY:
 					stick_id = e.index
 					stick_from = e.position
 					stick_at = e.position
@@ -155,21 +178,21 @@ func _input(e: InputEvent) -> void:
 			elif leap_t > 0.3 and e.position.distance_to(leap_pos()) < 62:
 				leap = true
 				leap_id = e.index
-			elif fire_id < 0:
+			elif fire_id == NOBODY:
 				fire_id = e.index
 				fire_from = e.position
 				pull = Vector2.ZERO
 				far = false
 				tap = true
 		elif e.index == stick_id:
-			stick_id = -1
+			stick_id = NOBODY
 			stick = Vector2.ZERO
 		elif e.index == fire_id:
-			fire_id = -1
+			fire_id = NOBODY
 		elif e.index == grab_id:
-			grab_id = -1
+			grab_id = NOBODY
 		elif e.index == leap_id:
-			leap_id = -1
+			leap_id = NOBODY
 	elif e is InputEventScreenDrag and e.index == fire_id:
 		var v: Vector2 = e.position - fire_from
 		if v.length() > REACH:                          # основа тянется за пальцем: развернуть прицел легко
@@ -263,7 +286,7 @@ func _draw_pad() -> void:
 	if not active or not sim.players[0].alive:
 		return
 	var p := sim.players[0]
-	var b := stick_from if stick_id >= 0 else home()
+	var b := stick_from if stick_id != NOBODY else home()
 	pad.draw_circle(b, 88, Color(INK, 0.42), true, -1, true)
 	pad.draw_arc(b, 88, 0, TAU, 48, Color(DIM, 0.55), 3, true)
 	var k := b + stick * 74.0
@@ -304,7 +327,7 @@ func _draw_fire(p: Weight.Player) -> void:
 		var n := d.orthogonal()
 		var t := c + d * 122.0
 		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
-	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id < 0 else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
+	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id == NOBODY else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
 	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 23, BONE, 0, 8)
 	if core.warm > 0 and core.state == Weight.HOME:   # прилетел: ядро горячее, раскрутка начнётся с силы 2
 		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * core.warm / float(sim.rules.warm), 40, WeightView.hot(2), 13, true)
@@ -317,7 +340,7 @@ func _draw_grab(p: Weight.Player) -> void:
 	var cd := p.grab_cd / float(sim.rules.grab_cd)
 	var can := cd <= 0 and p.core < 0 and p.open == 0
 	pad.draw_circle(c, 60, Color(INK, 0.55), true, -1, true)
-	pad.draw_circle(c, 50 if grab_id < 0 else 46, Color("7fd6ea") if can else Color("3c4a50"), true, -1, true)
+	pad.draw_circle(c, 50 if grab_id == NOBODY else 46, Color("7fd6ea") if can else Color("3c4a50"), true, -1, true)
 	if cd > 0: pad.draw_arc(c, 55, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 36, Color("7fd6ea"), 8, true)
 	else: pad.draw_arc(c, 55, 0, TAU, 36, Color(BONE, 0.7), 4, true)
 	_text(bold, c, "Отбор", 21, Color("10272d") if can else DIM)
@@ -327,7 +350,7 @@ func _draw_leap(p: Weight.Player) -> void:
 	var c := leap_pos()
 	var k := leap_t * (1.0 + 0.05 * sin(Time.get_ticks_msec() / 90.0))
 	pad.draw_circle(c, 52 * k, Color(INK, 0.6 * leap_t), true, -1, true)
-	pad.draw_circle(c, (40 if leap_id >= 0 else 44) * k, Color(BONE if not p.hook else EMBER, leap_t), true, -1, true)
+	pad.draw_circle(c, (40 if leap_id != NOBODY else 44) * k, Color(BONE if not p.hook else EMBER, leap_t), true, -1, true)
 	if leap_t > 0.6: _text(bold, c, "К ядру" if not p.hook else "Сейчас", 19, Color("1c1210"))
 
 ## Плашка: имя, пластины, усиления, выбитые.

@@ -431,6 +431,18 @@ func _init() -> void:
 	ok("по льду сбитый летит вдвое дальше", 125000 - s.players[0].x > 36000 and 125000 - s.players[0].x < 44000, 125000 - s.players[0].x)
 	s = Weight.new({"seed": 1, "arena": 4})
 	ok("лёд лежит одинаково у всех углов", not s.ice.is_empty() and s.ice.keys().all(func(i): return s.ice.has(134 - i) and s.ice.has(i / 15 * 15 + 14 - i % 15)) and not s.ice.has(0))
+	s = clear({"arena": 4})
+	s.cells[1 * 15 + 4] = Weight.PILLAR
+	put(s, 0, 3.76, 0.65)                          # правым плечом цепляет колонну, под ногами лёд, идёт вниз
+	for i in 135: s.ice[i] = true
+	run(s, 60, [[0, 100, 0, -1, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("на льду боец обходит угол, а не прилипает", s.players[0].y > 20000, [s.players[0].x, s.players[0].y])
+	s = clear()
+	put(s, 0, 3, 4.5); put(s, 1, 9, 8)
+	run(s, 90, throwing(1, 0))
+	shot(s, 1, 4.2, 4.5, 1)
+	var struck := run(s, 12, throwing(1, 0)).filter(func(e): return e.e == "hit" and e.p == 0)
+	ok("удар выбил ядро, кнопка зажата: раскрутка с начала и прицел тот же", struck.size() == 1 and s.players[0].core == 0 and s.players[0].aim == 0 and s.cores[0].heat < 900, [struck.size(), s.players[0].core, s.cores[0].heat])
 
 	# замки на стенах
 	s = Weight.new({"seed": 3})

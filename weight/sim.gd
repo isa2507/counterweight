@@ -528,6 +528,7 @@ func _player(p: Player, inp: Array) -> void:
 		p.down = held
 		return
 	if held and not p.down and not p.hook: _button(p)
+	elif held and p.core < 0 and not p.hook and cores[p.id].state == HOME: _hold(p, cores[p.id])      # удар выбил ядро, а кнопку держишь: раскрутка с начала
 	if p.core >= 0:
 		var loose := p.down and not held
 		if held and not p.late: p.aim = inp[3]
@@ -559,10 +560,17 @@ func _player(p: Player, inp: Array) -> void:
 
 ## Ход. На льду скорость не меняется сразу: разгоняешься и тормозишь скольжением.
 func _glide(p: Player, dx: int, dy: int, led: bool) -> void:
+	var fx := dx
+	var fy := dy
 	if ice.has(cell(p.x, p.y)):
 		var k: int = rules.ice_push if led and p.core < 0 else rules.ice_glide
 		dx = dx * int(rules.ice_run) / 100 * 16
 		dy = dy * int(rules.ice_run) / 100 * 16
+		var l := root(dx * dx + dy * dy)
+		if led and l > 0:                            # вбок от стика гаснет втрое быстрее: можно свернуть в проход
+			var side := (p.ix * -dy + p.iy * dx) / l
+			p.ix -= side * -dy / l * 2 * k / 100
+			p.iy -= side * dx / l * 2 * k / 100
 		p.ix += (dx - p.ix) * k / 100
 		p.iy += (dy - p.iy) * k / 100
 	else:
@@ -573,6 +581,7 @@ func _glide(p: Player, dx: int, dy: int, led: bool) -> void:
 	var ox := p.x
 	var oy := p.y
 	_walk(p, p.ix / 16, p.iy / 16)
+	if led and (p.ix != 0 or p.iy != 0) and (p.x == ox if absi(fx) > absi(fy) else p.y == oy): _walk(p, fx, fy)      # упёрся в угол: обходит обычным шагом, а не скольжением с нуля
 	if absi(p.x - ox) * 2 < absi(p.ix / 16): p.ix = (p.x - ox) * 16      # упёрся: скольжение погасло
 	if absi(p.y - oy) * 2 < absi(p.iy / 16): p.iy = (p.y - oy) * 16
 
@@ -795,6 +804,8 @@ func _reel(p: Player, held: bool) -> void:
 	elif not _blocked(p.x, y) and absi(dy) > 3000: p.y = y
 	p.vx = p.x - ox
 	p.vy = p.y - oy
+	p.ix = 0
+	p.iy = 0
 	p.face = angle(dx, dy)
 	if d < 6500 + v or absi(p.vx) + absi(p.vy) < 300:
 		p.pull = 0

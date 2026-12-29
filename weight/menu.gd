@@ -10,6 +10,7 @@ const DIM := WeightHud.DIM
 const EMBER := Color("d8542f")
 const HOT := WeightHud.EMBER
 const STEEL := Color("3a3337")
+const VERSION := "7.1"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -24,6 +25,7 @@ var lines: PackedStringArray = []     # цифры боя
 var t := 0.0                          # сколько экран открыт
 var areas := []                       # [прямоугольник, что нажато]
 var down := ""
+var finger := 0                       # какой палец нажал: второй палец на экране не мешает
 var power := 0                        # вольный бой: сила ботов
 var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
@@ -52,12 +54,17 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
-	if not e is InputEventMouseButton or e.button_index != MOUSE_BUTTON_LEFT or t < 0.25: return
+	var touch := e is InputEventScreenTouch
+	if not touch and not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.device != InputEvent.DEVICE_ID_EMULATION): return
+	if t < 0.25: return
+	var id: int = e.index if touch else 0
 	var hit := ""
 	for a: Array in areas:
 		if a[0].has_point(e.position): hit = a[1]
-	if e.pressed: down = hit
-	else:
+	if e.pressed:
+		down = hit
+		finger = id
+	elif id == finger:
 		if hit != "" and hit == down: _tap(hit)
 		down = ""
 
@@ -146,6 +153,7 @@ func _draw() -> void:
 			_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Доспехи", "looks", false, 23)
 			_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Разминка", "drill", not ladder.drill and ladder.fights == 0, 23)
 			_btn(Rect2(o + Vector2(2 * bw + 24, 590), Vector2(bw, 78)), "Вольный бой", "free", false, 23)
+			_text(hud.font, o + Vector2(0, 694), "Версия " + VERSION, 16, Color(DIM, 0.7), 1)
 			_next(Rect2(o + Vector2(half + 44, 52), Vector2(w - half - 44, 616)), "В бой")
 		"result": _result(o, w, half)
 		"looks": _looks(o, w)

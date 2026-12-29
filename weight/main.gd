@@ -17,7 +17,8 @@ var opt := {}
 var lesson := 0
 var fresh := true            # первый бой: показать подсказку
 var streak := 0
-var felled := {}
+var felled := {}                 # кого выбил я, пока тело ещё летит: что крикнуть
+var nap: JavaScriptObject
 var duck := 0.0
 var tune := -60.0
 var streak_t := 0
@@ -80,6 +81,9 @@ func _ready() -> void:
 		var q: PackedStringArray = opt.near.split(",")
 		view.lens = Rect2(float(q[0]), float(q[1]), float(q[2]), float(q[3]))
 	get_window().size_changed.connect(_layout)
+	if OS.has_feature("web"):                          # свернул браузер или ответил на звонок: бой ждёт на паузе
+		nap = JavaScriptBridge.create_callback(func(_a): _pause())
+		JavaScriptBridge.get_interface("window").nap = nap
 	start(int(opt.get("mode", "-1")))
 	_layout()
 
@@ -123,6 +127,7 @@ func _pause() -> void:
 func _resume() -> void:
 	paused = false
 	hud.menu.close()
+	hud.reset()
 	wait = 20
 
 func start(m: int) -> void:
@@ -165,6 +170,8 @@ func start(m: int) -> void:
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
 	hud.reset()
+	hud.sting = 0.0
+	hud.hurt = [0.0, 0.0, 0.0, 0.0]
 	hud.hint = ""
 	hud.tip = ""
 	hud.active = m >= 0 and not opt.has("auto")
