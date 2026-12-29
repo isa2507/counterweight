@@ -15,7 +15,7 @@ timeout 100 godot --headless --export-release Web $OUT/index.html </dev/null 2>&
 rm -f $OUT/*.png $OUT/*.pck $OUT/*.import
 PICS=assets/tex/*.png; [ "$1" = fight ] && PICS="assets/fight/*.webp assets/fight/shapes.json assets/tex/face_*.png"
 [ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav"
-[ "$1" = weight ] && cp art/weight/thumb.jpg $OUT/
+[ "$1" = weight ] && cp art/weight/thumb.jpg art/weight/splash.jpg $OUT/
 cp -r --parents assets/Rubik.ttf assets/sfx/*.wav $PICS $OUT/
 python3 - <<'P'
 import base64, glob, json, os, re, struct
@@ -37,6 +37,10 @@ h = open('index.html').read()
 bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(glob.glob('assets/weight/*'))]
 h = h.replace('/*WASM*/0/**/', str(os.path.getsize('index.wasm'))).replace('/*FILES*/[]/**/', json.dumps(bins)).replace('/*TITLE*/', os.environ['TITLE']).replace('/*ABOUT*/', os.environ['ABOUT'])
 if weight: h = h.replace('</title>', '</title>\n<link rel="artifact-thumbnail" href="thumb.jpg">', 1).replace('#8fdcf6', '#1a1719').replace('#241f47', '#efe6d8').replace('#fff6e6', '#2b2528').replace('#ffd23f', '#d8542f').replace('>Импульс<', '>Противовес<')
+# заставка: слева сверху на картинке спокойное место под название и полосу
+h = h.replace('/*STYLE*/', '''#load{place-content:start;justify-items:start;text-align:left;gap:12px;padding:max(20px,6vh) max(44px,6vw);color:#f5ebdc;background:#1a1719 url(splash.jpg) 50% 30%/cover;text-shadow:0 2px 6px #120c14}
+@media (orientation:portrait){#load{background-position:22% 50%}}
+''' if weight else '')
 open('index.html', 'w').write(h)
 P
 find $OUT -type f | xargs du -ch | tail -1

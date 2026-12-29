@@ -1,5 +1,5 @@
 // Рисует всю картинку «Противовеса» тем же canvas-кодом, что и схемы: пол и один атлас.
-// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, atlas.webp, faces.webp
+// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, atlas.webp (портреты: faces.py; свои черновики - с папкой в аргументе)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '../../assets/weight/');
 const draw = () => {
@@ -250,7 +250,7 @@ return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toData
 (async () => {
 	const b = await chromium.launch(), p = await b.newPage(); p.on('pageerror', e => console.log(e.message));
 	const r = (await p.evaluate(draw)).map(s => Buffer.from(s.split(',')[1], 'base64'));
-	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]); fs.writeFileSync(out + 'faces.webp', r[7]);
+	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]);
 	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]) }
 	console.log('пол', r[0].length >> 10, 'КБ, атлас', r[1].length >> 10, 'КБ'); await b.close();
 })();
