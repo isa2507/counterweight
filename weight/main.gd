@@ -29,6 +29,7 @@ var beaten := []                 # кого выбил ты
 var killer := -1                 # кто выбил тебя
 var paused := false
 var told := 0                    # подсказки первых боёв
+var moored := false                   # своё ядро уже отскакивало от тумбы: подсказка больше не нужна
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
@@ -288,6 +289,7 @@ func _teach() -> void:
 		var gate := int(sim.rules.gate) - sim.tick
 		hud.tip = "Стены: %d" % (gate / 60 + 1) if gate > 0 else ""
 		if sim.rules.chest > 0 and sim.duel == 0 and sim.tick > sim.rules.chest - 900 and sim.tick < sim.rules.chest: hud.tip = "Сундук: %d" % ((sim.rules.chest - sim.tick) / 60 + 1)
+		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
 		if mode == 1 and ladder.fights > 2: return
 		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
 		elif sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:40. Пока ломай ящики и собирай усиления"
@@ -361,6 +363,7 @@ func _react() -> void:
 			"throw": _sound("throw", v - 4, 0.8 + 0.16 * e.power)
 			"back": _sound("yank", v - 6)
 			"bounce":
+				if e.post >= 0 and e.c == ME: moored = true
 				if e.post >= 0: _sound("post", -7 if e.c == ME else -15, randf_range(0.95, 1.08))
 				elif e.c == ME: _sound("bounce", -13, randf_range(0.9, 1.1))
 			"break":

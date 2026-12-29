@@ -613,7 +613,7 @@ func _paint_walls(l: Node2D) -> void:
 			l.draw_texture_rect_region(atlas, r, src)
 	const SIDE := 1.2                                # край арены с карты: 1024 px на 9,6 клетки
 	var from := Rect2(n_ * 128 + 1, 1024 * (a.y + 0.3) / 9.6, 126, 1024 * (b.y - a.y) / 9.6)
-	var shade := SHADE.darkened(0.32) if n_ == 1 else SHADE      # огонь на краю котельной не спорит с огнём удара
+	var shade := Color(0.36, 0.43, 0.46) if n_ == 1 else SHADE      # огонь на краю котельной не спорит с огнём удара
 	l.draw_texture_rect_region(sides, Rect2(a.x - SIDE - 0.18, a.y, SIDE, b.y - a.y), from, shade)
 	l.draw_set_transform(Vector2(b.x + 0.18, 0), 0, Vector2(-1, 1))
 	l.draw_texture_rect_region(sides, Rect2(-SIDE, a.y, SIDE, b.y - a.y), from, shade)

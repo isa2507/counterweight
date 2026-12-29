@@ -137,7 +137,7 @@ func _draw() -> void:
 			_rank(o + Vector2(0, 142), half, ladder.points, ladder.rank)
 			var y := 372.0
 			_text(hud.font, o + Vector2(0, y), "Боёв %d, побед %d" % [ladder.fights, ladder.wins] + (", подряд %d" % ladder.streak if ladder.streak > 1 else ""), 23, DIM, 1)
-			if ladder.fights == 0: _para(hud.font, Rect2(o + Vector2(0, y + 28), Vector2(half, 90)), "Побеждай и поднимайся. Чем выше ранг, тем сильнее соперники. По пути открываются ядра, броня и новая арена.", 21, DIM)
+			if ladder.fights == 0: _para(hud.font, Rect2(o + Vector2(0, y + 28), Vector2(half, 90)), "Побеждай и поднимайся. Чем выше ранг, тем сильнее соперники. По пути открываются ядра, броня и новые арены.", 21, DIM)
 			elif ladder.streak > 0: _text(hud.font, o + Vector2(0, y + 38), "Выиграешь ещё раз: +%d за серию" % mini(WeightLadder.STREAK * ladder.streak, 15), 23, HOT, 1)
 			if ladder.fights > 0:
 				_man(o + Vector2(66, 508), 112, ladder.helm, ladder.core, ladder.metal)
