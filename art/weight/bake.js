@@ -1,5 +1,5 @@
 // Рисует всю картинку «Противовеса» тем же canvas-кодом, что и схемы: пол и один атлас.
-// node art/weight/bake.js  ->  assets/weight/floor.webp, atlas.webp
+// node art/weight/bake.js  ->  assets/weight/floor.webp, floor2.webp, floor3.webp, atlas.webp, faces.webp
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const out = path.join(__dirname, '../../assets/weight/');
 const draw = () => {
@@ -16,9 +16,20 @@ const line = (p, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); p
 const arc = (x, y, r, a, b, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, r, a, b); g.stroke() };
 const rivet = (x, y, r) => { disc(x + r * .35, y + r * .45, r, '#0d0b0d99'); disc(x, y, r, '#5a5156'); disc(x - r * .28, y - r * .3, r * .45, '#8d8286') };
 
-// ---------- пол 15x9: литейная и котельная ----------
-const P = 128, hall = steam => { seed = 7; const F = mk(15 * P, 9 * P); g = F.getContext('2d'); g.scale(P, P); g.lineCap = 'round'; g.lineJoin = 'round';
+// ---------- пол 15x9: литейная, котельная и цех ----------
+const P = 128, hall = (steam, brick) => { seed = 7; const F = mk(15 * P, 9 * P); g = F.getContext('2d'); g.scale(P, P); g.lineCap = 'round'; g.lineJoin = 'round';
 g.fillStyle = steam ? '#12191b' : '#1b181b'; g.fillRect(0, 0, 15, 9);
+if (brick) { // цех: старый кирпич ёлочкой, поперёк цепные пути
+	g.fillStyle = '#171010'; g.fillRect(0, 0, 15, 9);
+	for (let y = 0; y < 27; y++) for (let x = -1; x < 30; x++) { const k = rr(-1, 1), a = x * .5 + (y % 2) * .25, b = y / 3, c = [63, 44, 40].map((v, i) => floor(v + k * 5 + (i ? 0 : rr(-3, 4))));
+		g.fillStyle = `rgb(${c})`; g.beginPath(); g.roundRect(a + .014, b + .014, .472, .305, .02); g.fill(); line([[a + .025, b + .3], [a + .025, b + .025], [a + .47, b + .025]], '#ffffff12', .012); line([[a + .03, b + .312], [a + .478, b + .312]], '#00000040', .016);
+		if (rnd() < .16) { const u = a + rr(.1, .4), v = b + rr(.08, .25); disc(u, v, rr(.015, .04), '#120b0b66') } }
+	for (let i = 0; i < 26; i++) { const a = rr(0, 15), b = rr(0, 9), q = rr(.4, 1); disc(a, b, q, rad(a, b, q, [0, '#0d08083d'], [1, '#0d080800'])) }
+	for (const y of [2.5, 6.5]) { line([[0, y - .13], [15, y - .13]], '#0f0a0b', .05); line([[0, y + .13], [15, y + .13]], '#0f0a0b', .05); line([[0, y - .14], [15, y - .14]], '#7a6c6a55', .018); line([[0, y + .12], [15, y + .12]], '#7a6c6a55', .018); for (let x = .2; x < 15; x += .5) line([[x, y - .2], [x, y + .2]], '#1b1213aa', .06) }
+	g.save(); g.translate(7.5, 4.5); disc(0, .02, 1.36, '#00000055'); disc(0, 0, 1.3, '#120c0d'); disc(0, 0, 1.22, lin(-1, -1, 1, 1, '#5b4a45', '#3a2d2b', '#221a1a')); // шестерня
+	for (let i = 0; i < 16; i++) { g.save(); g.rotate(i * TAU / 16); g.fillStyle = '#120c0d'; g.fillRect(1.0, -.1, .2, .2); g.restore() } disc(0, 0, .92, '#120c0d'); disc(0, 0, .88, lin(-1, -1, 1, 1, '#4b3b38', '#2a201f'));
+	for (let i = 0; i < 6; i++) { const a = i * TAU / 6; disc(.55 * cos(a), .55 * sin(a), .17, '#120c0d') } disc(0, 0, .22, '#120c0d'); disc(0, 0, .17, '#6e5a4a'); arc(0, 0, .8, 3.4, 5, '#ffe6d022', .03); g.restore();
+	return F }
 for (let y = 0; y < 9; y++) for (let x = 0; x < 15; x++) {
 	const k = rr(-1, 1), odd = (x + y) % 2, base = steam ? (odd ? [43, 56, 60] : [37, 49, 53]) : (odd ? [62, 56, 61] : [56, 50, 55]), c = base.map(v => floor(v + k * 2.4));
 	g.save(); g.translate(x, y);
@@ -53,10 +64,10 @@ for (const x of [2.5, 12.5]) for (const y of [3, 6]) { g.save(); g.translate(x, 
 	arc(0, 0, .68, PI * .75, PI * 1.72, '#a9c4c822', .05); line([[-.12, .1], [.5, -.42]], '#0a0f10', .08); line([[-.12, .1], [.5, -.42]], '#8fa3a688', .04); disc(0, 0, .13, '#0a0f10'); disc(0, 0, .1, '#5c5140'); g.restore();
 }
 return F };
-const F = hall(false), F2 = hall(true);
+const F = hall(false), F2 = hall(true), F3 = hall(false, true);
 
 // ---------- атлас: клетки 320 px, 200 px на клетку поля ----------
-const C = 320, A = mk(C * 7, C * 6), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
+const C = 320, A = mk(C * 7, C * 8), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
 const steel = (x, y, r) => rad(x - r * .35, y - r * .4, r * 1.6, [0, '#a39ca6'], [.35, '#77707a'], [.8, '#3f3a42'], [1, '#2a262c']);
 // бойцы смотрят вправо
 at(0, () => { g.filter = 'blur(10px)'; ell(.02, .02, .42, .46, '#080608c0'); g.filter = 'none' });
@@ -157,12 +168,89 @@ at(40, () => { // колонна котельной: насос с латунн�
 	for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + .2; disc(.262 * cos(a), .262 * sin(a), .036, '#0b1012'); disc(.262 * cos(a), .262 * sin(a), .026, '#9ba6a8') }
 	disc(0, 0, .2, '#0b1012'); disc(0, 0, .185, rad(-.07, -.08, .3, [0, '#a4b4b7'], [.6, '#4f5e62'], [1, '#273134'])); arc(0, 0, .12, 0, TAU, '#0b101299', .02); disc(0, 0, .05, '#141c1e'); arc(-.01, -.01, .155, 3.5, 4.8, '#f2fbfb66', .02) });
 at(41, () => { g.filter = 'blur(6px)'; slots('#ffffffaa', .09); g.filter = 'none'; slots('#fff', .05) }); // свет в прорезях решётки
-return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png')];
+const brass = (x, y, r) => rad(x - r * .35, y - r * .4, r * 1.6, [0, '#e2c586'], [.4, '#a98848'], [.85, '#5e4824'], [1, '#3b2c16']);
+at(42, helm(() => { // вентиль: колесо на макушке
+	disc(0, 0, .19, steel(0, 0, .19)); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + .5; line([[0, 0], [.2 * cos(a), .2 * sin(a)]], '#141115', .062); line([[0, 0], [.2 * cos(a), .2 * sin(a)]], '#a98848', .036) }
+	arc(0, 0, .215, 0, TAU, '#141115', .075); arc(0, 0, .215, 0, TAU, '#a98848', .048); arc(0, 0, .222, 3.3, 5.1, '#f4dfae', .014); disc(0, 0, .052, '#141115'); disc(0, 0, .036, '#e2c586') }));
+at(43, helm(() => { // шип
+	for (let i = 0; i < 7; i++) { const a = PI + (i - 3) * .62; poly([[.15 * cos(a - .22), .15 * sin(a - .22)], [.36 * cos(a), .36 * sin(a)], [.15 * cos(a + .22), .15 * sin(a + .22)]], '#141115'); poly([[.15 * cos(a - .15), .15 * sin(a - .15)], [.32 * cos(a), .32 * sin(a)], [.15 * cos(a + .15), .15 * sin(a + .15)]], i % 2 ? '#8d8690' : '#b5adb8') }
+	disc(0, 0, .19, steel(0, 0, .19)); poly([[-.02, -.05], [.1, 0], [-.02, .05], [-.07, 0]], '#141115'); poly([[-.02, -.032], [.07, 0], [-.02, .0]], '#d9d0d9') }));
+at(44, helm(() => { // шестерня
+	for (let i = 0; i < 9; i++) { g.save(); g.rotate(i * TAU / 9 + TAU / 18); g.fillStyle = '#141115'; g.beginPath(); g.roundRect(.16, -.062, .125, .124, .015); g.fill(); g.fillStyle = '#6d6670'; g.beginPath(); g.roundRect(.17, -.042, .095, .084, .01); g.fill(); g.restore() }
+	disc(0, 0, .218, '#141115'); disc(0, 0, .2, steel(0, 0, .2)); disc(0, 0, .11, '#141115'); disc(0, 0, .092, lin(-.08, -.08, .08, .08, '#a98848', '#5e4824')); disc(0, 0, .035, '#141115') }));
+at(45, helm(() => { // наковальня: плоская плита с рогом вперёд
+	poly([[-.27, -.2], [.1, -.2], [.18, -.1], [.36, 0], [.18, .1], [.1, .2], [-.27, .2]], '#141115'); poly([[-.245, -.175], [.09, -.175], [.165, -.085], [.32, 0], [.165, .085], [.09, .175], [-.245, .175]], lin(-.2, -.2, .15, .2, '#a39ca6', '#6d6670', '#3f3a42'));
+	line([[-.235, .16], [-.235, -.165], [.085, -.165]], '#e9e2ea77', .014); line([[.1, -.17], [.1, .17]], '#141115aa', .018); g.fillStyle = '#141115'; g.fillRect(-.19, -.05, .1, .1); rivet(.03, -.12, .016); rivet(.03, .12, .016) }));
+at(46, helm(() => { // якорь
+	disc(0, 0, .19, steel(0, 0, .19)); g.save(); g.translate(-.02, 0); g.rotate(PI);
+	for (const [c, w] of [['#141115', .075], ['#c9baa5', .044]]) { line([[-.17, 0], [.17, 0]], c, w); line([[-.08, -.085], [-.08, .085]], c, w); arc(.02, 0, .16, -1.15, 1.15, c, w); arc(-.2, 0, .04, 0, TAU, c, w * .6) } g.restore() }));
+const ball = f => () => { disc(0, 0, .32, '#0f0c0e'); f(); ell(-.1, -.12, .07, .045, '#cfc5cc88', -.7) }, cast = (r = .3) => rad(-.1, -.12, .5, [0, '#6f666d'], [.45, '#3a343a'], [1, '#1b171b']);
+at(47, ball(() => { // ребристое
+	disc(0, 0, .3, cast()); g.save(); g.beginPath(); g.arc(0, 0, .3, 0, TAU); g.clip(); for (const x of [-.2, -.07, .07, .2]) { g.lineWidth = .036; g.strokeStyle = '#0f0c0e'; g.beginPath(); g.ellipse(0, 0, abs(x) + .001, .32, 0, x < 0 ? PI / 2 : -PI / 2, x < 0 ? PI * 1.5 : PI / 2); g.stroke(); g.lineWidth = .012; g.strokeStyle = '#ffffff33'; g.beginPath(); g.ellipse(-.018, 0, abs(x) + .001, .32, 0, x < 0 ? PI / 2 : -PI / 2, x < 0 ? PI * 1.5 : PI / 2); g.stroke() } g.restore() }));
+at(48, () => { // шипастое
+	for (let i = 0; i < 10; i++) { const a = i * TAU / 10; poly([[.2 * cos(a - .26), .2 * sin(a - .26)], [.4 * cos(a), .4 * sin(a)], [.2 * cos(a + .26), .2 * sin(a + .26)]], '#0f0c0e'); poly([[.2 * cos(a - .18), .2 * sin(a - .18)], [.36 * cos(a), .36 * sin(a)], [.2 * cos(a + .18), .2 * sin(a + .18)]], cos(a + 2.2) > 0 ? '#a59da6' : '#5c555c') }
+	disc(0, 0, .26, '#0f0c0e'); disc(0, 0, .24, cast()); for (const [x, y] of [[0, 0], [.12, .06], [-.07, .13], [.03, -.13]]) { poly([[x - .035, y + .03], [x, y - .05], [x + .035, y + .03]], '#0f0c0e'); poly([[x - .02, y + .02], [x, y - .035], [x + .005, y + .02]], '#b5adb6') } });
+at(49, ball(() => { // жернов
+	disc(0, 0, .3, lin(-.25, -.25, .25, .25, '#8c8580', '#5a5450', '#35302e')); for (let i = 0; i < 12; i++) { const a = i * TAU / 12; line([[.12 * cos(a), .12 * sin(a)], [.27 * cos(a + .35), .27 * sin(a + .35)]], '#171314bb', .02) } arc(0, 0, .285, 0, TAU, '#17131466', .02); disc(0, 0, .1, '#0f0c0e'); g.fillStyle = '#5e4824'; g.fillRect(-.05, -.05, .1, .1); g.fillStyle = '#a98848'; g.fillRect(-.04, -.04, .07, .07) }));
+at(50, () => { // гранёное
+	const p = [...Array(8)].map((_, i) => [cos(i * TAU / 8 + PI / 8), sin(i * TAU / 8 + PI / 8)]); poly(p.map(q => q.map(v => v * .335)), '#0f0c0e');
+	for (let i = 0; i < 8; i++) { const a = p[i], b = p[(i + 1) % 8], n = i * TAU / 8 + PI / 4, k = floor(70 + 62 * cos(n + 2.3)); poly([a.map(v => v * .31), b.map(v => v * .31), b.map(v => v * .17), a.map(v => v * .17)], `rgb(${k + 6},${k},${k + 5})`); line([a.map(v => v * .31), a.map(v => v * .17)], '#0f0c0e', .012) }
+	poly(p.map(q => q.map(v => v * .165)), lin(-.15, -.15, .15, .15, '#958c94', '#4a434a')); });
+at(51, () => { // запертый ящик: тот же кованый, поверх стальная решётка и замок с красным глазком
+	seed = 91; box(.485, '#0b0a0c', .05); box(.462, lin(-.45, -.45, .45, .45, '#535a60', '#383d43', '#1f2327'), .035); for (let i = -4; i < 9; i++) { g.save(); g.beginPath(); g.rect(-.45, -.45, .9, .9); g.clip(); line([[-.5 + i * .2 - .5, .5], [-.5 + i * .2 + .5, -.5]], i % 2 ? '#12131533' : '#ffffff0c', .07); g.restore() }
+	for (const [c, w] of [['#0b0a0c', .2], ['#7b838a', .155]]) { g.lineCap = 'butt'; line([[-.46, 0], [.46, 0]], c, w); line([[0, -.46], [0, .46]], c, w); g.lineCap = 'round' } line([[-.45, -.066], [.45, -.066]], '#e6eef255', .014); line([[-.066, -.45], [-.066, .45]], '#e6eef255', .014);
+	for (const a of [-.38, .38]) { rivet(a, 0, .036); rivet(0, a, .036); for (const b of [-.38, .38]) rivet(a, b, .03) }
+	disc(0, .01, .2, '#0b0a0c'); disc(0, 0, .178, lin(-.15, -.15, .15, .15, '#8e969c', '#4d545a', '#2a2f33')); disc(0, 0, .1, '#0b0a0c'); disc(0, 0, .078, rad(0, 0, .09, [0, '#ffb09a'], [.4, '#d63a22'], [1, '#6a140c'])); });
+at(52, () => { // сундук: чугунный, в латунной оковке
+	const slab = (x, y, w, h, f, q = .04) => { g.fillStyle = f; g.beginPath(); g.roundRect(x, y, w, h, q); g.fill() };
+	slab(-.49, -.42, .98, .86, '#0b090a', .07); slab(-.465, -.395, .93, .81, lin(-.4, -.4, .4, .4, '#5a4a4c', '#3c3032', '#231b1d'), .055);
+	for (let i = 0; i < 6; i++) { const y = -.33 + i * .135; line([[-.44, y], [.44, y]], '#120d0e99', .016); line([[-.44, y + .014], [.44, y + .014]], '#ffffff14', .01) }
+	const gold = lin(-.4, -.4, .4, .4, '#f0d596', '#b18f4b', '#6d5327');
+	for (const x of [-.33, .33]) { slab(x - .085, -.425, .17, .87, '#0b090a', .02); slab(x - .066, -.415, .132, .85, gold, .015); line([[x - .055, .42], [x - .055, -.405]], '#fff2cc77', .012); for (const y of [-.34, -.12, .14, .36]) rivet(x, y, .028) }
+	g.strokeStyle = '#0b090a'; g.lineWidth = .1; g.strokeRect(-.44, -.37, .88, .76); g.strokeStyle = gold; g.lineWidth = .066; g.strokeRect(-.44, -.37, .88, .76); line([[-.465, .38], [-.465, -.395], [.45, -.395]], '#fff2ccaa', .014);
+	slab(-.15, .08, .3, .32, '#0b090a', .05); slab(-.128, .1, .256, .28, gold, .04); disc(0, .21, .05, '#0b090a'); poly([[-.022, .22], [.022, .22], [.034, .33], [-.034, .33]], '#0b090a'); arc(0, .1, .1, PI, TAU, '#0b090a', .06); arc(0, .1, .1, PI, TAU, '#d9d0d9', .03) });
+
+// ---------- портреты: шлемы спереди, 0 - твой ----------
+const E = 320, B = mk(E * 3, E * 3), face = (i, f) => { const G = mk(E, E); g = G.getContext('2d'); g.translate(E / 2, E / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; bust(); f(); B.getContext('2d').drawImage(G, (i % 3) * E, floor(i / 3) * E) };
+const K = '#110e11', shine = '#f4ecf4';
+const path = (p, f, o = .035) => { g.beginPath(); p(); g.closePath(); g.strokeStyle = K; g.lineWidth = o * 2; g.stroke(); g.fillStyle = f; g.fill() };
+const plate = (...c) => lin(-.4, -.4, .42, .3, ...(c.length ? c : ['#b3abb6', '#837b86', '#4e4852', '#2c282e']));
+const bust = () => { // нагрудник и плечи
+	path(() => { g.moveTo(-.34, .8); g.lineTo(-.4, .46); g.quadraticCurveTo(0, .3, .4, .46); g.lineTo(.34, .8) }, lin(0, .35, 0, .8, '#5b545d', '#2a262c'));
+	for (const s of [-1, 1]) { g.save(); g.scale(s, 1); path(() => { g.moveTo(.2, .8); g.quadraticCurveTo(.24, .42, .52, .42); g.quadraticCurveTo(.78, .46, .78, .8) }, s < 0 ? lin(.25, .4, .75, .8, '#8f8792', '#c1b9c4', '#5c555f') : lin(.25, .4, .75, .8, '#6d6670', '#4b454e', '#242026'));
+		for (const [a, w] of [[.6, .022], [.7, .022]]) { g.strokeStyle = K + 'cc'; g.lineWidth = w; g.beginPath(); g.moveTo(.27, a + .06); g.quadraticCurveTo(.5, a - .1, .76, a + .06); g.stroke() } g.restore(); rivet(s * .5, .5, .026) }
+	ell(0, .5, .27, .1, '#0c0a0ccc') };
+const glow = (p, c = '#fff0d8', h = '#ff9a5a') => { g.save(); g.filter = 'blur(9px)'; poly(p, h); g.filter = 'blur(3px)'; poly(p, c); g.filter = 'none'; poly(p, '#ffffff'); g.restore() };
+const slot = (p, q) => { g.beginPath(); p.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); g.closePath(); g.fillStyle = '#0a080a'; g.fill(); g.strokeStyle = K; g.lineWidth = .02; g.stroke(); g.save(); g.clip(); glow(q); g.restore(); g.globalAlpha = .4; g.save(); g.filter = 'blur(14px)'; poly(q, '#ffb27a'); g.filter = 'none'; g.restore(); g.globalAlpha = 1 };
+const dome = (w = .37, top = -.5, jaw = .44) => path(() => { g.moveTo(-w, .02); g.bezierCurveTo(-w, top, w, top, w, .02); g.lineTo(w * .92, .24); g.quadraticCurveTo(w * .7, jaw, 0, jaw + .05); g.quadraticCurveTo(-w * .7, jaw, -w * .92, .24) }, plate());
+const lit_ = (w = .37) => { g.strokeStyle = shine + '88'; g.lineWidth = .022; g.beginPath(); g.moveTo(-w * .84, .0); g.bezierCurveTo(-w * .82, -.26, -w * .4, -.35, -.06, -.36); g.stroke() };
+const eyes = () => slot([[-.27, .0], [.27, .0], [.25, .1], [.07, .11], [0, .15], [-.07, .11], [-.25, .1]], [[-.22, .035], [.22, .035], [.21, .07], [-.21, .07]]);
+const holes = () => { for (const s of [-1, 1]) for (let i = 0; i < 6; i++) disc(s * (.1 + (i % 3) * .06), .24 + floor(i / 3) * .07, .015, K) };
+face(0, () => { for (const s of [-1, 1]) { g.save(); g.scale(s, 1); path(() => { g.moveTo(.3, -.2); g.bezierCurveTo(.56, -.14, .66, -.4, .6, -.72); g.bezierCurveTo(.52, -.5, .42, -.42, .24, -.36) }, s < 0 ? lin(.3, -.2, .6, -.7, '#a4937c', '#efe3cc') : lin(.3, -.2, .6, -.7, '#6f6252', '#c9baa5')); line([[.4, -.3], [.52, -.42]], '#5b4f42', .014); line([[.46, -.24], [.58, -.44]], '#5b4f42', .012); g.restore() }
+	dome(); lit_(); line([[0, -.36], [0, -.02]], K, .06); line([[-.012, -.35], [-.012, -.03]], '#a39ca6', .026); eyes(); holes(); for (const s of [-1, 1]) rivet(s * .3, -.09, .024) });
+face(1, () => { dome(.38); lit_(.38); slot([[-.3, -.1], [.3, -.1], [.3, .2], [.18, .36], [-.18, .36], [-.3, .2]], [[-.24, .0], [-.06, .03], [-.08, .1], [-.22, .08]]); g.save(); g.beginPath(); g.rect(0, -.1, .3, .4); g.clip(); glow([[.24, .0], [.06, .03], [.08, .1], [.22, .08]]); g.restore();
+	for (let i = 0; i < 6; i++) { const x = -.25 + i * .1; line([[x, -.12], [x, .36]], K, .058); line([[x, -.11], [x, .35]], '#8b838e', .034); line([[x - .008, -.1], [x - .008, .33]], '#e6dee655', .01) } line([[-.33, -.11], [.33, -.11]], K, .075); line([[-.32, -.115], [.32, -.115]], '#968e99', .045); line([[-.28, .17], [.28, .17]], K, .05); line([[-.28, .167], [.28, .167]], '#7a727d', .028); for (const x of [-.29, 0, .29]) rivet(x, -.115, .02) });
+face(2, () => { path(() => { g.moveTo(-.2, -.42); g.quadraticCurveTo(0, -.56, .2, -.42); g.bezierCurveTo(.3, -.2, .28, .1, .46, .34); g.quadraticCurveTo(0, .5, -.46, .34); g.bezierCurveTo(-.28, .1, -.3, -.2, -.2, -.42) }, plate()); arc(0, -.56, .085, 0, TAU, K, .085); arc(0, -.56, .085, 0, TAU, '#a98848', .046);
+	g.lineWidth = .1; g.strokeStyle = K; g.beginPath(); g.moveTo(-.43, .33); g.quadraticCurveTo(0, .48, .43, .33); g.stroke(); g.lineWidth = .064; g.strokeStyle = '#a98848'; g.stroke(); for (let i = -3; i < 4; i++) rivet(i * .125, .405 - abs(i) * abs(i) * .0075, .02);
+	g.strokeStyle = shine + '77'; g.lineWidth = .022; g.beginPath(); g.moveTo(-.16, -.4); g.bezierCurveTo(-.24, -.2, -.23, 0, -.34, .22); g.stroke(); slot([[-.2, -.06], [.2, -.06], [.2, .03], [.05, .05], [.045, .3], [-.045, .3], [-.05, .05], [-.2, .03]], [[-.16, -.035], [.16, -.035], [.16, .01], [-.16, .01]]) });
+face(3, () => { path(() => { g.moveTo(0, -.68); g.lineTo(.38, -.06); g.lineTo(.3, .28); g.lineTo(0, .56); g.lineTo(-.3, .28); g.lineTo(-.38, -.06) }, '#3f3942'); poly([[0, -.68], [0, .56], [-.3, .28], [-.38, -.06]], lin(-.38, -.3, 0, .2, '#d0c8d2', '#8f8892')); poly([[0, -.68], [0, .56], [.3, .28], [.38, -.06]], lin(0, -.3, .38, .2, '#6b646e', '#312c33')); line([[0, -.66], [0, .54]], '#f4ecf4', .014);
+	slot([[-.33, -.12], [0, .05], [.33, -.12], [.3, -.01], [0, .16], [-.3, -.01]], [[-.28, -.065], [0, .085], [.28, -.065], [.27, -.03], [0, .125], [-.27, -.03]]); for (const s of [-1, 1]) { line([[s * .24, .14], [s * .06, .3]], K + 'aa', .018); line([[s * .24, .2], [s * .08, .35]], K + 'aa', .018) } });
+face(4, () => { path(() => { g.roundRect(-.34, -.36, .68, .8, .09) }, plate()); for (const y of [-.29, .37]) { line([[-.36, y], [.36, y]], K, .1); line([[-.355, y], [.355, y]], lin(-.36, 0, .36, 0, '#c9c1cc', '#7a727d', '#3c363f'), .062); for (let i = -3; i < 4; i++) rivet(i * .105, y, .018) }
+	for (const s of [-1, 1]) { disc(s * .16, .06, .135, K); disc(s * .16, .06, .115, brass(s * .16, .06, .12)); disc(s * .16, .06, .082, '#0a080a'); g.save(); g.beginPath(); g.arc(s * .16, .06, .08, 0, TAU); g.clip(); glow([...Array(12)].map((_, i) => [s * .16 + .05 * cos(i * TAU / 12), .06 + .05 * sin(i * TAU / 12)])); g.restore() }
+	line([[0, -.36], [0, -.5]], K, .1); line([[0, -.36], [0, -.5]], '#837b86', .05); g.save(); g.translate(0, -.56); g.scale(1, .36); arc(0, 0, .3, 0, TAU, K, .13); arc(0, 0, .3, 0, TAU, '#b8964f', .075); for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + .4; line([[0, 0], [.3 * cos(a), .3 * sin(a)]], '#b8964f', .06) } disc(0, 0, .08, '#e2c586'); g.restore(); for (let i = -2; i < 3; i++) line([[i * .06, .24], [i * .06, .3]], K, .022) });
+face(5, () => { for (let i = 0; i < 7; i++) { const a = -PI / 2 + (i - 3) * .47, x = .3 * cos(a), y = -.06 + .33 * sin(a), n = [-sin(a), cos(a)], k = .085; const t = [x + .36 * cos(a), y + .36 * sin(a)]; path(() => { g.moveTo(x - n[0] * k, y - n[1] * k); g.lineTo(...t); g.lineTo(x + n[0] * k, y + n[1] * k) }, lin(x - n[0] * k, y - n[1] * k, x + n[0] * k, y + n[1] * k, i < 4 ? '#e4dce6' : '#8f8792', '#3f3942'), .028) }
+	dome(.36, -.48); lit_(.36); slot([[-.3, .02], [-.05, .08], [.05, .08], [.3, .02], [.24, .13], [.05, .15], [-.05, .15], [-.24, .13]], [[-.25, .05], [-.07, .095], [.07, .095], [.25, .05], [.21, .09], [.05, .125], [-.05, .125], [-.21, .09]]); for (let i = -2; i < 3; i++) { line([[i * .075, .26], [i * .06, .4]], K, .028) } });
+face(6, () => { g.save(); g.translate(0, -.02); for (let i = 0; i < 12; i++) { g.save(); g.rotate(i * TAU / 12); path(() => g.roundRect(.36, -.075, .15, .15, .02), i > 5 && i < 11 ? '#a39ca6' : '#5a535d', .026); g.restore() } path(() => g.arc(0, 0, .41, 0, TAU), plate()); arc(0, 0, .33, 0, TAU, K + '99', .02); for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + .2; rivet(.37 * cos(a), .37 * sin(a), .02) }
+	disc(0, 0, .22, K); disc(0, 0, .195, brass(0, 0, .2)); disc(0, 0, .14, '#0a080a'); g.save(); g.beginPath(); g.arc(0, 0, .138, 0, TAU); g.clip(); glow([...Array(16)].map((_, i) => [.085 * cos(i * TAU / 16), .085 * sin(i * TAU / 16)])); g.restore(); arc(-.02, -.02, .37, 3.4, 4.6, shine + '77', .02); g.restore(); path(() => { g.moveTo(-.2, .4); g.lineTo(.2, .4); g.lineTo(.15, .52); g.lineTo(-.15, .52) }, '#5a535d', .025); for (let i = -2; i < 3; i++) line([[i * .06, .43], [i * .05, .49]], K, .02) });
+face(7, () => { dome(.31, -.36, .42); path(() => { g.moveTo(-.4, -.5); g.lineTo(.3, -.5); g.quadraticCurveTo(.44, -.48, .68, -.4); g.quadraticCurveTo(.46, -.26, .3, -.24); g.lineTo(.24, -.12); g.lineTo(-.28, -.12); g.lineTo(-.32, -.24); g.lineTo(-.4, -.27) }, lin(0, -.5, 0, -.1, '#c4bcc6', '#7e7681', '#37323a')); line([[-.39, -.49], [.29, -.49]], shine + 'aa', .02); g.fillStyle = K; g.fillRect(-.31, -.45, .09, .06); line([[-.3, -.245], [.3, -.245]], K + '99', .018);
+	slot([[-.28, .0], [.28, .0], [.26, .11], [-.26, .11]], [[-.23, .035], [-.05, .035], [-.05, .075], [-.22, .075]]); g.save(); g.beginPath(); g.rect(.02, 0, .24, .11); g.clip(); glow([[.23, .035], [.05, .035], [.05, .075], [.22, .075]]); g.restore(); path(() => { g.moveTo(-.2, .22); g.lineTo(.2, .22); g.lineTo(.16, .44); g.lineTo(-.16, .44) }, lin(-.2, .2, .2, .44, '#8f8792', '#443e47'), .022); for (let i = -1; i < 2; i++) line([[i * .09, .27], [i * .08, .39]], K, .026) });
+face(8, () => { dome(.38); lit_(.38); eyes(); for (const [c, w] of [[K, .13], ['#c9baa5', .075]]) { line([[0, -.36], [0, .4]], c, w); line([[-.17, -.2], [.17, -.2]], c, w); arc(0, .14, .3, .35, PI - .35, c, w); arc(0, -.45, .07, 0, TAU, c, w * .62) } for (const s of [-1, 1]) path(() => { g.moveTo(s * .34, .12); g.lineTo(s * .37, .31); g.lineTo(s * .2, .26) }, '#c9baa5', .022); line([[-.02, -.34], [-.02, .4]], '#fff6e4aa', .014); for (const s of [-1, 1]) rivet(s * .3, -.1, .024) });
+return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png')];
 };
 (async () => {
 	const b = await chromium.launch(), p = await b.newPage(); p.on('pageerror', e => console.log(e.message));
 	const r = (await p.evaluate(draw)).map(s => Buffer.from(s.split(',')[1], 'base64'));
-	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]);
-	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]) }
+	fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + 'floor.webp', r[0]); fs.writeFileSync(out + 'atlas.webp', r[1]); fs.writeFileSync(out + 'floor2.webp', r[4]); fs.writeFileSync(out + 'floor3.webp', r[6]); fs.writeFileSync(out + 'faces.webp', r[7]);
+	if (process.argv[2]) { fs.writeFileSync(process.argv[2] + 'floor.png', r[2]); fs.writeFileSync(process.argv[2] + 'atlas.png', r[3]); fs.writeFileSync(process.argv[2] + 'floor2.png', r[5]); fs.writeFileSync(process.argv[2] + 'floor3.png', r[8]); fs.writeFileSync(process.argv[2] + 'faces.png', r[9]) }
 	console.log('пол', r[0].length >> 10, 'КБ, атлас', r[1].length >> 10, 'КБ'); await b.close();
 })();

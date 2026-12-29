@@ -1,0 +1,65 @@
+extends SceneTree
+## Проверка лестницы: godot --headless -s tests/weight_ladder.gd
+var bad := 0
+func ok(name: String, yes: bool, info = "") -> void:
+	if not yes: bad += 1
+	print("  да " if yes else "НЕТ  ", name, "" if yes else "  <- %s" % [info])
+
+func fresh(change := {}) -> WeightLadder:
+	var l := WeightLadder.new()
+	l.keep = false
+	for k in change: l.set(k, change[k])
+	return l
+
+func _init() -> void:
+	var l := fresh()
+	l.result(4, [], 1)
+	ok("новичок за последнее место ничего не теряет", l.points == 0 and l.rank == 0)
+	ok("обидчик приходит в следующий бой первым", l.foe == 1 and l.next[0] == 1 and l.next.size() == 3, l.next)
+	var r := l.result(1, [1, 0], -1)
+	ok("победа, двое выбитых и реванш: 30 + 6 + 8", l.points == 44 and l.rank == 1 and l.foe == -1, l.points)
+	ok("новый ранг открыл ядро", l.has_core(1) and not l.has_core(2) and r.rank_to == 1)
+	l.result(1, [], -1)
+	ok("вторая победа подряд: ещё +5", l.points == 44 + 35, l.points)
+	l = fresh({"points": 182, "rank": 3})
+	l.result(4, [], -1)
+	ok("ниже своего ранга не падаешь", l.points == 180 and l.rank == 3, l.points)
+	l = fresh({"points": 250, "rank": 3})
+	l.result(4, [], 0)
+	ok("внутри ранга за последнее место минус 6", l.points == 244, l.points)
+	l = fresh({"taken": [4, 0, 0, 0, 0, 0, 0, 0]})
+	r = l.result(2, [0], -1)
+	ok("пятый раз выбил - шлем твой", r.helms == [0] and l.has_helm(1) and not l.has_helm(2))
+	l = fresh({"points": 1070, "rank": 8})
+	l.result(1, [], -1)
+	l.result(1, [], -1)
+	ok("вершина: дальше некуда, но ничего не ломается", l.rank == 9 and l.top() == -1 and l.has_metal(4))
+	var fair := true
+	for n in 300:
+		l = fresh({"rank": n % 10, "points": WeightLadder.RANKS[n % 10][1], "foe": (n % 9) - 1, "arena": n % 3})
+		l.draw_next()
+		var three := {}
+		for i in l.next: three[i] = true
+		if three.size() != 3 or not l.has_arena(l.arena) or l.next.any(func(i): return WeightLadder.RIVALS[i].from > l.rank and i != l.foe): fair = false
+	ok("всегда трое разных соперников по рангу и открытая арена", fair)
+	l = fresh({"points": 333, "rank": 4, "helm": 3, "taken": [1, 2, 3, 4, 5, 6, 7, 8]})
+	var m := fresh()
+	ok("запись читается обратно", m.unpack(l.pack()) and m.points == 333 and m.taken == l.taken and m.helm == 3)
+	ok("порченая запись не роняет игру", not m.unpack("{чушь") and not m.unpack("") and not m.unpack("[1]") and m.unpack("{\"points\":5,\"rank\":99,\"next\":[9,-4,2],\"taken\":7,\"foe\":44}") and m.rank == 9 and m.next[0] == 7 and m.taken.size() == 8)
+	for i in WeightLadder.RIVALS.size():
+		var b := WeightBot.new(1, 1, 0.5)
+		for k: String in WeightLadder.RIVALS[i].style:
+			if not k in b: ok("характер %s понятен боту" % WeightLadder.RIVALS[i].name, false, k)
+	# сколько боёв до вершины у того, кто выигрывает 40 %
+	seed(1)
+	var need := []
+	for n in 200:
+		l = fresh()
+		while l.rank < 9:
+			var x := randf()
+			l.result(1 if x < 0.4 else (2 if x < 0.62 else (3 if x < 0.81 else 4)), [0] if randf() < 0.6 else [], 0 if x >= 0.4 else -1)
+		need.append(l.fights)
+	need.sort()
+	print("     (боёв до «Чемпиона» при 40 %% побед: %d, у половины от %d до %d)" % [need[100], need[50], need[150]])
+	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
+	quit(mini(bad, 1))

@@ -7,8 +7,7 @@ var view := WeightView.new()
 var hud := WeightHud.new()
 var sim: Weight
 var bots: Array[WeightBot] = []
-var mode := -1                   # -1 показ за меню, 0 разминка, 1 бой, 2 сильные боты
-var last := 1
+var mode := -1                   # -1 показ за меню, 0 разминка, 1 бой за очки, 2 вольный бой
 var wait := 0
 var after := 0
 var sounds := {}
@@ -23,7 +22,13 @@ var was := 0
 var music: Array[AudioStreamPlayer] = []
 var heat_mix := 0.0
 var seen := 0                    # уже показанный шаг разминки
-var turn := 1                    # какая арена следующая, если «по очереди»: начинаем с новой
+var turn := 0                    # вольный бой: какая арена следующая, если «по очереди»
+var ladder := WeightLadder.new()
+var rivals := [0, 1, 2]          # кто против тебя
+var beaten := []                 # кого выбил ты
+var killer := -1                 # кто выбил тебя
+var paused := false
+var told := 0                    # подсказки первых боёв
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
@@ -31,7 +36,7 @@ func _ready() -> void:
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "wave", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "blast", "shield", "yank", "white"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -50,11 +55,19 @@ func _ready() -> void:
 		add_child(v)
 		music.append(v)
 	hud.atlas = view.atlas
-	hud.play.connect(func(m): start(last if m < 0 else m))
+	hud.pause.connect(_pause)
+	hud.menu.go.connect(_go)
+	hud.menu.ladder = ladder
+	hud.menu.faces = view.picture("faces")
+	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=")
 		opt[kv[0]] = kv[1] if kv.size() == 2 else "1"
 	if opt.has("seed"): seed(int(opt.seed))
+	if opt.has("fake"):                                # проверка: готовая запись вместо своей
+		ladder.keep = false
+		ladder.unpack(opt.fake.replace("'", "\""))
+	else: ladder.restore()
 	hud.clean = opt.has("clean")
 	view.clean = hud.clean
 	if opt.has("near"):
@@ -78,23 +91,64 @@ func _layout() -> void:
 	if not hud.clean and s.x - s.y * 15.6 / 9.6 < 340: top = 56.0
 	view.box = Rect2(0, top, s.x, s.y - top)
 	hud.side = (s.x - view.box.size.y * 15.6 / 9.6) / 2
-	hud.layout()
+
+func _go(what: String) -> void:
+	match what:
+		"fight": start(1)
+		"play_free": start(2)
+		"drill": start(0)
+		"home": start(-1)
+		"resume": _resume()
+		"quit":
+			paused = false
+			hud.menu.close()
+			if mode == 1:                                   # сдался: это четвёртое место
+				killer = -1
+				_finish(4)
+			else: start(-1)
+
+func _pause() -> void:
+	if paused or not hud.active: return
+	paused = true
+	hud.reset()
+	hud.menu.mode = mode
+	hud.menu.open("pause")
+
+func _resume() -> void:
+	paused = false
+	hud.menu.close()
+	wait = 20
 
 func start(m: int) -> void:
 	mode = m
-	if m >= 0: last = m
-	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999]} if m == 0 else {}
+	paused = false
+	var menu := hud.menu
+	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999], "chest": 0, "duel": false} if m == 0 else {}
 	rules["seed"] = int(opt.seed) if opt.has("seed") else randi() % 1000000
 	if opt.has("map"): rules["map"] = int(opt.map)
 	if opt.has("arena"): rules["arena"] = int(opt.arena)
 	elif m < 0: rules["arena"] = randi() % 2
-	elif m > 0:
-		rules["arena"] = hud.arena - 1 if hud.arena > 0 else turn
-		if hud.arena == 0: turn = 1 - turn
+	elif m == 1: rules["arena"] = ladder.arena
+	elif m == 2:
+		var n := 3 if ladder.has_arena(2) else 2
+		rules["arena"] = menu.tour - 1 if menu.tour > 0 else turn % n
+		if menu.tour == 0: turn = (turn + 1) % n
 	sim = Weight.new(rules)
+	rivals = ladder.next.duplicate() if m == 1 else [0, 1, 2]
+	if m == 2 or m < 0:
+		rivals = range(WeightLadder.RIVALS.size())
+		rivals.shuffle()
 	bots.clear()
+	view.helms = [ladder.helm, rivals[0] + 1, rivals[1] + 1, rivals[2] + 1]
+	view.balls = [ladder.core, rivals[0] % 5, rivals[1] % 5, rivals[2] % 5]
+	view.metals = [ladder.metal, 0, 0, 0]
+	hud.names = ["Ты"] + rivals.slice(0, 3).map(func(i): return WeightLadder.RIVALS[i].name)
 	for i in 4:
-		var b := WeightBot.new(i, randi(), float(opt.get("skill", [0.6, 0.3, 0.35, 0.8][m + 1])))
+		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power]}[m]
+		var b := WeightBot.new(i, randi(), float(opt.get("skill", level)))
+		if i > 0:
+			for k: String in WeightLadder.RIVALS[rivals[i - 1]].style: b.set(k, WeightLadder.RIVALS[rivals[i - 1]].style[k])
+			b._mood()
 		b.calm = m == 0
 		bots.append(b)
 	for t in int(opt.get("skip", "0")):
@@ -103,10 +157,15 @@ func start(m: int) -> void:
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
 	hud.reset()
+	hud.hint = ""
+	hud.tip = ""
 	hud.active = m >= 0 and not opt.has("auto")
 	after = 0
 	seen = 0
 	streak = 0
+	beaten = []
+	killer = -1
+	told = 0
 	heat_mix = 0.0
 	for v in music:
 		if m >= 0 and not v.playing: v.play()
@@ -114,13 +173,16 @@ func start(m: int) -> void:
 	view.coach = false
 	if lesson == LAST: sim.sweep()
 	if m < 0:
-		if not hud.clean:
-			hud.show_menu("Противовес", "Тяни кнопку туда, куда бить.\nДержи до силы 3: выбьет с одного удара.\nКоротко нажал: ядро само летит в ближайшего.")
+		if opt.get("screen") == "result":                   # проверка: как выглядит итог
+			menu.mode = 1
+			menu.head = "Победа!"
+			menu.won = ladder.result(1, [2, 1], -1)
+		if not hud.clean: menu.open(opt.get("screen", "home"))
 		wait = 0
 	else:
-		hud.hide_menu()
+		menu.close()
 		wait = 0 if opt.has("auto") else 40
-		if wait: hud.shout(["Литейная", "Котельная"][int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
+		if wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
 func _human() -> Array:
 	var s := hud.stick
@@ -128,13 +190,16 @@ func _human() -> Array:
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - int(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - int(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if k != Vector2.ZERO: s = k.normalized()
+	var space := Input.is_physical_key_pressed(KEY_SPACE)
 	var h := hud.hands()
 	var pull: Vector2 = h[1]
 	var a := -1
 	if h[2]: a = Weight.CANCEL
 	elif pull != Vector2.ZERO: a = Weight.angle(int(pull.x * 1000), int(pull.y * 1000))
 	if h[0] and a == Weight.CANCEL: a = -1
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E))]
+	var p := sim.players[ME]
+	if space and a == -1 and p.core >= 0 and sim.cores[p.core].wound >= sim.rules.tap: a = p.face      # с клавиатуры ядро летит туда, куда смотришь
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or Input.is_physical_key_pressed(KEY_Q))]
 
 func _process(_dt: float) -> void:
 	hud.spot = view.world.to_global(view.pos(ME))
@@ -152,6 +217,10 @@ func _physics_process(_dt: float) -> void:
 	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
 		view.prev = view.cur
 		return
+	if paused:
+		view.prev = view.cur
+		return
+	if mode < 0 and hud.menu.screen == "home" and sim.tick % 60 == 0 and ladder.newer(): hud.menu.queue_redraw()
 	if wait > 0:
 		wait -= 1
 		view.prev = view.cur
@@ -160,7 +229,7 @@ func _physics_process(_dt: float) -> void:
 	_mix()
 	if after > 0:
 		after -= 1
-		if after == 0: _finish()
+		if after == 0: _finish(sim.players[ME].place)
 	if sim.over:
 		view.prev = view.cur
 		return
@@ -174,20 +243,28 @@ func _physics_process(_dt: float) -> void:
 	view.sync()
 	_react()
 	_teach()
-	if sim.over: after = 70
+	if sim.over and after == 0 and not hud.menu.visible: after = 70
 
-func _finish() -> void:
+## Итог показывается сразу, как выбыл: место уже известно, остальные доигрывают за экраном.
+func _finish(place: int) -> void:
 	if mode < 0 or hud.clean:
 		start(mode)
 		return
 	var p := sim.players[ME]
-	var head := "Победа!" if sim.winner == ME else ("Ничья" if sim.winner < 0 else "Ты %s из 4" % ["", "1-й", "2-й", "3-й", "4-й"][p.place])
-	_sound("win" if sim.winner == ME else "lose", -8)
+	if place < 1: place = 2                             # время вышло поровну
+	var menu := hud.menu
 	hud.active = false
-	hud.show_menu(head, _score(p))
-
-func _score(p: Weight.Player) -> String:
-	return "Выбито %d, попаданий %d, из них рывком %d\nЯщиков %d, отборов %d из %d попыток" % [p.kills, p.hits, p.backs, p.crates, p.perfects, p.tries]
+	hud.hint = ""
+	hud.tip = ""
+	menu.mode = mode
+	menu.won = {}
+	menu.lines = [
+		"Выбито %d, попаданий %d, из них рывком %d" % [p.kills, p.hits, p.backs],
+		"Ящиков %d, отборов %d из %d попыток" % [p.crates, p.perfects, p.tries]]
+	menu.head = "Победа!" if place == 1 else "%d-е место" % place
+	if mode == 1: menu.won = ladder.result(place, beaten, killer)
+	_sound("win" if place == 1 else "lose", -8, 1.0, true)
+	menu.open("result")
 
 ## Разминка: приёмы по порядку, следующий открывается, когда получился прошлый.
 const LAST := 6                  # отбор
@@ -195,26 +272,34 @@ const LESSONS := [
 	"1 из 7. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
 	"2 из 7. Сломай 3 ящика. Из них падают усиления",
 	"3 из 7. Держи до цифры 2 и сломай кованый ящик, он с латунным замком",
-	"4 из 7. Брось ядро подальше и, пока оно лежит, ЗАЖМИ кнопку: цепь притянет тебя к нему",
-	"5 из 7. Попади в соперника. Коротко нажмёшь: бьёт в ближайшего сам, но бегущий увернётся. Тянешь: целься чуть впереди",
+	"4 из 7. Брось ядро подальше и нажми «К ядру»: цепь пронесёт тебя к нему, в полёте тебя не задеть",
+	"5 из 7. Попади в соперника. Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди",
 	"6 из 7. Раскрути до 3: такой удар выбивает сразу",
 	"7 из 7. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
-	"Готово! Теперь ты знаешь всё. Можно в бой"]
+	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
 
 func _teach() -> void:
 	hud.hint = ""
 	if not hud.active: return
 	var p := sim.players[ME]
-	if mode > 0:                                       # в бою подсказка одна и только в самом начале
+	if mode > 0:                                       # в бою подсказки только в первые разы, по одной
 		if p.throws > 0: fresh = false
+		var gate := int(sim.rules.gate) - sim.tick
+		hud.tip = "Стены: %d" % (gate / 60 + 1) if gate > 0 else ""
+		if sim.rules.chest > 0 and sim.duel == 0 and sim.tick > sim.rules.chest - 900 and sim.tick < sim.rules.chest: hud.tip = "Сундук: %d" % ((sim.rules.chest - sim.tick) / 60 + 1)
+		if mode == 1 and ladder.fights > 2: return
 		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
-		elif not steamed and sim.rules.arena == 1:
-			if sim.tick < 600: hud.hint = "Решётка покраснела? Сойди с неё: сейчас ударит паром"
-			else: steamed = true
+		elif sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:35. Пока ломай ящики и собирай усиления"
+		elif not steamed and not sim.grates.is_empty() and sim.tick < 1500: hud.hint = "Решётка покраснела? Сойди с неё: сейчас ударит паром"
+		elif sim.tick > sim.rules.chest and sim.chest_hp > 0 and sim.tick < sim.rules.chest + 480: hud.hint = "Сундук держит силу 4. Внутри три усиления, хватает их любой"
+		if sim.tick > 1500: steamed = true
 		return
 	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.top >= 3, p.perfects >= 1, false][lesson]
 	if done:
 		lesson += 1
+		if lesson > LAST and not ladder.drill:
+			ladder.drill = true
+			ladder.save()
 		_sound("perfect", -6)
 		hud.shout("Есть!", 0.8)
 		if lesson == LAST: sim.sweep()                    # для отбора нужно чистое поле
@@ -237,6 +322,7 @@ func _mix() -> void:
 	if mode > 0:
 		var alive := sim.players.filter(func(q): return q.alive).size()
 		want = 0.35 * float(sim.tick > 60 * 60) + 0.35 * float(alive == 2)
+		if sim.duel > 0: want += 0.6
 		if sim.cores.any(func(c): return c.state == Weight.HOLD and sim.level(c.heat) == 3): want += 0.3
 		var me := sim.players[ME]
 		if sim.players.any(func(q): return q.id != ME and q.alive and me.alive and sim.near(me, q.x, q.y, 50000)): want += 0.35
@@ -245,8 +331,8 @@ func _mix() -> void:
 	music[0].volume_db = move_toward(music[0].volume_db, -13.0 if on else -60.0, 0.8)
 	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 if on else -60.0
 
-func _sound(n: String, vol := 0.0, pitch := 1.0) -> void:
-	if mode < 0:
+func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
+	if (mode < 0 or hud.menu.visible) and not always:
 		return                                         # за меню бой идёт без звука
 	var v := voices[voice]
 	voice = (voice + 1) % voices.size()
@@ -279,6 +365,21 @@ func _react() -> void:
 				if e.p == ME: _buzz(8)
 			"dent": _sound("clank", v - 1, randf_range(0.85, 1.0))
 			"pull": _sound("hook", v - 3, 1.1)
+			"gate":
+				_sound("snap", -4, 0.8)
+				_sound("clank", -5, 0.7)
+				if mode > 0 and hud.active: hud.shout("Замки сняты", 1.3)
+			"chest_soon":
+				_sound("press", -6, 1.2)
+				if mode > 0 and hud.active: hud.shout("Сундук в середину!", 1.5)
+			"chest": _sound("blast", -5, 0.75)
+			"crack": _sound("clank", v - 1, 0.7)
+			"open":
+				_sound("wood", v - 2, 0.75)
+				_sound("pick", v - 4, 0.8)
+			"duel":
+				_sound("white", -3, 0.8)
+				if mode > 0 and hud.active: hud.shout("Дуэль!", 1.8)
 			"bump":
 				_sound("heavy", v - 7, 1.25)
 				if e.q == ME: hud.pop("Сбили")
@@ -311,10 +412,12 @@ func _react() -> void:
 					streak = streak + 1 if streak_t > 0 else 1
 					streak_t = 60 * 12
 					hud.shout(["Выбит!", "Двойной!", "Тройной!"][mini(streak, 3) - 1], 1.3)
+					beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false
-					hud.again.visible = true
-					hud.shout("Ты выбит", 1.6)
+					killer = rivals[e.by - 1] if e.by > 0 else -1
+					hud.shout("Ты выбит", 1.4)
+					after = 80
 			"pick":
 				if mine:
 					_sound("pick", -5, [1.12, 0.94, 0.84, 1.26, 1.0][e.kind])

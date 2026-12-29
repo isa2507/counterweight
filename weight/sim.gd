@@ -27,7 +27,7 @@ const CANCEL := -2                                # вместо угла: от�
 const RULES := {
 	"seed": 0,
 	"map": -1,                 # -1 выбирает seed
-	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки)
+	"arena": 0,                # 0 литейная (котлы), 1 котельная (паровые решётки), 2 цех (и то и другое)
 	"hp": 3,
 	"walk": 310,
 	"carry": 60,               # % скорости, пока раскручиваешь
@@ -63,7 +63,7 @@ const RULES := {
 	"fill": 95,                # % клеток с ящиками
 	"walls": true,             # стены между четвертями; в разминке их нет
 	"gate": 35 * 60,           # до этого мига стены заперты, не пробить; потом замки спадают, остаются кованые ящики. 0 - без замков
-	"iron": 65,                # % кованых в своей четверти; граница четвертей кованая вся
+	"iron": 50,                # % кованых в своей четверти
 	"scald": 24,               # столько тиков у сбитого ударом, чтобы сойти с решётки
 	"steam": [180, 60, 30, 300],   # решётка: молчит, краснеет, бьёт, весь круг; вторая половина решёток сдвинута на полкруга
 	"items": true,
@@ -94,6 +94,10 @@ const ARENAS := [
 	[
 		[[Vector2i(1, 2), Vector2i(3, 1), Vector2i(5, 3), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [], [Vector2i(3, 3), Vector2i(7, 0)], [Vector2i(5, 1), Vector2i(7, 4)]],
 		[[Vector2i(2, 1), Vector2i(5, 1), Vector2i(3, 3), Vector2i(6, 3), Vector2i(0, 4), Vector2i(1, 4)], [], [Vector2i(4, 2), Vector2i(7, 1)], [Vector2i(2, 2), Vector2i(5, 4)]],
+	],
+	[
+		[[Vector2i(2, 1), Vector2i(4, 3), Vector2i(6, 1), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(4, 1)], [Vector2i(2, 3)], [Vector2i(6, 3), Vector2i(7, 0)]],
+		[[Vector2i(1, 2), Vector2i(3, 3), Vector2i(5, 1), Vector2i(7, 2), Vector2i(0, 4), Vector2i(1, 4)], [Vector2i(3, 1)], [Vector2i(5, 3)], [Vector2i(7, 4), Vector2i(4, 2)]],
 	],
 ]
 
@@ -259,7 +263,7 @@ func _build() -> void:
 				continue
 			if (y < 3 and x < 6 or not rules.walls) and roll(100) >= rules.fill and x + y > 2:      # пустоты только внутри четверти, у стен их нет
 				continue
-			var kind := GATE if edge and rules.gate > 0 else IRON if edge or (rules.walls and (y == 3 or x == 6)) or (x + y > 2 and roll(100) < rules.iron) else CRATE      # стена двойная
+			var kind := GATE if edge and rules.gate > 0 else IRON if edge or (rules.gate == 0 and rules.walls and y == 3 and x < 4) or (x + y > 2 and roll(100) < rules.iron) else CRATE
 			for q: Vector2i in mirrors(Vector2i(x, y)): cells[q.y * W + q.x] = kind
 			(shared if edge else (hard if kind == IRON else soft)).append(Vector2i(x, y))
 	_shuffle(hard)

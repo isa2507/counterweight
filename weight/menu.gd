@@ -1,0 +1,288 @@
+class_name WeightMenu
+extends Control
+## Экраны вне боя: главный с лестницей, итог, доспехи, вольный бой, пауза. Рисуются целиком сами, кнопки - прямоугольники.
+
+signal go(what: String)
+
+const INK := WeightHud.INK
+const BONE := WeightHud.BONE
+const DIM := WeightHud.DIM
+const EMBER := Color("d8542f")
+const HOT := WeightHud.EMBER
+const STEEL := Color("3a3337")
+const POWER := ["обычные", "сильные", "чемпионские"]
+const TOUR := ["по очереди", "литейная", "котельная", "цех"]
+var ladder: WeightLadder
+var hud: WeightHud
+var faces: Texture2D
+var screen := ""                      # "", home, result, looks, free, pause
+var mode := 1                         # чей это итог или пауза
+var head := ""                        # заголовок итога
+var won := {}                         # итог лестницы из WeightLadder.result
+var lines: PackedStringArray = []     # цифры боя
+var t := 0.0                          # сколько экран открыт
+var areas := []                       # [прямоугольник, что нажато]
+var down := ""
+var power := 0                        # вольный бой: сила ботов
+var tour := 0                         # и арена
+var rang := -1                        # уже прозвучал новый ранг
+var bell: Callable                    # звук: имя
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_STOP
+	visible = false
+
+func open(s: String) -> void:
+	screen = s
+	visible = true
+	t = 0.0
+	down = ""
+	rang = -1
+	queue_redraw()
+
+func close() -> void:
+	screen = ""
+	visible = false
+
+func _process(dt: float) -> void:
+	if not visible: return
+	t += dt
+	queue_redraw()
+
+func _gui_input(e: InputEvent) -> void:
+	if not e is InputEventMouseButton or e.button_index != MOUSE_BUTTON_LEFT or t < 0.25: return
+	var hit := ""
+	for a: Array in areas:
+		if a[0].has_point(e.position): hit = a[1]
+	if e.pressed: down = hit
+	else:
+		if hit != "" and hit == down: _tap(hit)
+		down = ""
+
+func _tap(what: String) -> void:
+	bell.call("grab")
+	if what.begins_with("helm"): ladder.helm = int(what.trim_prefix("helm"))
+	elif what.begins_with("core"): ladder.core = int(what.trim_prefix("core"))
+	elif what.begins_with("metal"): ladder.metal = int(what.trim_prefix("metal"))
+	elif what == "power": power = (power + 1) % POWER.size()
+	elif what == "tour":
+		tour = (tour + 1) % TOUR.size()
+		if tour > 0 and not ladder.has_arena(tour - 1): tour = 0
+	elif what in ["looks", "free"]: open(what)
+	elif what == "back":
+		if screen == "looks": ladder.save()
+		open("home")
+	else: go.emit(what)
+
+# ---------- рисование ----------
+func _text(f: Font, at: Vector2, s: String, size: int, col: Color, align := 0, wide := 0.0) -> void:
+	if wide > 0:                                  # не влезает - мельче
+		while size > 14 and f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > wide: size -= 1
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	draw_string(f, at - Vector2([w / 2, 0.0, w][align], -size * 0.35), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+func _para(f: Font, r: Rect2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, most := -1) -> void:
+	draw_multiline_string(f, r.position + Vector2(0, f.get_ascent(size)), s, align, r.size.x, size, most, col)
+
+func _slab(r: Rect2, col: Color, edge := Color.TRANSPARENT) -> void:
+	draw_rect(r, col)
+	if edge.a > 0: draw_rect(Rect2(r.position + Vector2(0, r.size.y - 5), Vector2(r.size.x, 5)), edge)
+
+func _btn(r: Rect2, s: String, what: String, main := false, size := 28) -> void:
+	areas.append([r, what])
+	var c := EMBER if main else STEEL
+	if down == what: c = c.darkened(0.2)
+	_slab(r, c, Color("6e2412") if main else Color("1f1b1e"))
+	_text(hud.bold, r.get_center() - Vector2(0, 2), s, size, Color("1c1210") if main else BONE, 0, r.size.x - 24)
+
+func _pic(k: int, at: Vector2, size: float, rot := 0.0, col := Color.WHITE) -> void:      # size - сторона клетки поля на экране
+	draw_set_transform(at, rot, Vector2(size, size))
+	draw_texture_rect_region(hud.atlas, Rect2(-0.775, -0.775, 1.55, 1.55), Rect2((k % 7) * 320 + 5, (k / 7) * 320 + 5, 310, 310), col)
+	draw_set_transform(Vector2.ZERO)
+
+func _face(i: int, r: Rect2, col := Color.WHITE) -> void:
+	draw_texture_rect_region(faces, r, Rect2((i % 3) * 320 + 1, (i / 3) * 320 + 1, 318, 318), col)
+
+func _man(at: Vector2, size: float, helm: int, core: int, metal: int, turn := -PI / 2) -> void:
+	var tint := WeightView.METAL[metal]
+	_pic(WeightView.SHADOW, at + Vector2(0.10, 0.13) * size, size)
+	var ball := at + Vector2(0.78, 0.26) * size
+	_pic(WeightView.SHADOW, ball + Vector2(0.08, 0.1) * size, size * 0.72)
+	for n in 5: draw_circle(at.lerp(ball, 0.36 + n * 0.11), size * 0.035, Color("4aa3ff").lightened(0.28 if n % 2 else 0.0), true, -1, true)
+	_pic(WeightView.CORES[core], ball, size)
+	for k in 3: _pic(WeightView.ARMOR, at, size, turn + PI + (k - 1) * 1.05, WeightView.TEAM[0])
+	for s: float in [-0.31, 0.31]: _pic(WeightView.FIST, at + Vector2(0.23, s).rotated(turn) * size, size, turn, tint)
+	_pic(WeightView.BODY, at, size, turn, tint)
+	_pic(WeightView.HELMS[helm], at, size, turn, tint)
+	_pic(WeightView.SLIT, at, size, turn, WeightView.TEAM[0].lightened(0.25))
+
+func _draw() -> void:
+	areas.clear()
+	if screen == "" or ladder == null: return
+	var s := size
+	draw_rect(Rect2(Vector2.ZERO, s), Color(0.075, 0.062, 0.068, 0.90))
+	var pad := 44.0 + maxf(0, (s.x - 1380) / 2)       # на широком телефоне отступ от выреза
+	var o := Vector2(pad, (s.y - 720) / 2)
+	var w := s.x - pad * 2
+	var half := minf(500, w * 0.42)
+	match screen:
+		"home":
+			_text(hud.bold, o + Vector2(0, 74), "Противовес", 62, BONE, 1)
+			_rank(o + Vector2(0, 142), half, ladder.points, ladder.rank)
+			var y := 372.0
+			_text(hud.font, o + Vector2(0, y), "Боёв %d, побед %d" % [ladder.fights, ladder.wins] + (", подряд %d" % ladder.streak if ladder.streak > 1 else ""), 23, DIM, 1)
+			if ladder.fights == 0: _para(hud.font, Rect2(o + Vector2(0, y + 28), Vector2(half, 90)), "Побеждай и поднимайся. Чем выше ранг, тем сильнее соперники. По пути открываются ядра, броня и новая арена.", 21, DIM)
+			elif ladder.streak > 0: _text(hud.font, o + Vector2(0, y + 38), "Выиграешь ещё раз: +%d за серию" % mini(WeightLadder.STREAK * ladder.streak, 15), 23, HOT, 1)
+			if ladder.fights > 0: _man(o + Vector2(66, 508), 112, ladder.helm, ladder.core, ladder.metal)
+			var bw := (half - 24) / 3
+			_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Доспехи", "looks", false, 23)
+			_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Разминка", "drill", not ladder.drill and ladder.fights == 0, 23)
+			_btn(Rect2(o + Vector2(2 * bw + 24, 590), Vector2(bw, 78)), "Вольный бой", "free", false, 23)
+			_next(Rect2(o + Vector2(half + 44, 52), Vector2(w - half - 44, 616)), "В бой")
+		"result": _result(o, w, half)
+		"looks": _looks(o, w)
+		"free":
+			_text(hud.bold, Vector2(s.x / 2, o.y + 130), "Вольный бой", 56, BONE)
+			_text(hud.font, Vector2(s.x / 2, o.y + 192), "Без очков: проверить себя или арену", 24, DIM)
+			var r := Rect2(s.x / 2 - 260, o.y + 250, 520, 74)
+			_btn(r, "Соперники: " + POWER[power], "power", false, 26)
+			_btn(Rect2(r.position + Vector2(0, 90), r.size), "Арена: " + TOUR[tour], "tour", false, 26)
+			_btn(Rect2(r.position + Vector2(0, 196), Vector2(520, 88)), "В бой", "play_free", true, 34)
+			_btn(Rect2(r.position + Vector2(0, 300), r.size), "Назад", "back", false, 26)
+		"pause":
+			_text(hud.bold, Vector2(s.x / 2, o.y + 200), "Пауза", 62, BONE)
+			var r := Rect2(s.x / 2 - 230, o.y + 290, 460, 88)
+			_btn(r, "Продолжить", "resume", true, 32)
+			_btn(Rect2(r.position + Vector2(0, 106), Vector2(460, 74)), "Сдаться: 4-е место" if mode == 1 else "В меню", "quit", false, 26)
+
+## Знак ранга, полоса и что откроется дальше.
+func _rank(at: Vector2, w: float, pts: float, rank: int, flash := 0.0) -> void:
+	var c := at + Vector2(58, 62)
+	var col: Color = [Color("8d8286"), Color("8d8286"), Color("c5764a"), Color("c5764a"), Color("c5764a"), Color("c9a45c"), Color("c9a45c"), Color("d5dbe0"), Color("d5dbe0"), Color("f0c65a")][rank]
+	draw_circle(c, 60, Color("120f11"), true, -1, true)
+	draw_circle(c, 55, col.darkened(0.35), true, -1, true)
+	draw_arc(c, 50, 0, TAU, 48, col, 7, true)
+	draw_circle(c, 40, Color("1f1a1d"), true, -1, true)
+	for i in WeightLadder.RANKS.size():               # зубцы: по одному за ранг
+		var a := -PI / 2 + i * TAU / 10
+		draw_circle(c + Vector2.from_angle(a) * 50, 5.5, BONE if i <= rank else Color("2a2427"), true, -1, true)
+	if flash > 0: draw_arc(c, 60 + 60 * (1 - flash), 0, TAU, 48, Color(HOT, flash), 8, true)
+	_text(hud.bold, c, str(rank + 1), 46, col.lightened(0.35))
+	_text(hud.font, at + Vector2(140, 30), "Ранг", 21, DIM, 1)
+	_text(hud.bold, at + Vector2(140, 72), WeightLadder.RANKS[rank][0], 44, BONE, 1, w - 140)
+	var lo: int = WeightLadder.RANKS[rank][1]
+	var hi: int = WeightLadder.RANKS[rank + 1][1] if rank + 1 < WeightLadder.RANKS.size() else -1
+	var bar := Rect2(at + Vector2(0, 142), Vector2(w, 24))
+	draw_rect(bar, Color("120f11"))
+	var part := clampf((pts - lo) / float(hi - lo), 0, 1) if hi > 0 else 1.0
+	draw_rect(Rect2(bar.position + Vector2(3, 3), Vector2((w - 6) * part, 18)), HOT)
+	if hi > 0: _text(hud.font, at + Vector2(0, 190), "До ранга «%s» ещё %d. Подарок: %s" % [WeightLadder.RANKS[rank + 1][0], hi - int(pts), WeightLadder.gift(rank + 1)], 21, DIM, 1, w)
+	else: _text(hud.font, at + Vector2(0, 190), "Вершина лестницы. Очков: %d" % int(pts), 21, DIM, 1, w)
+
+## Кто в следующем бою: три соперника, у каждого счёт до его шлема.
+func _next(r: Rect2, go_: String) -> void:
+	_text(hud.font, r.position + Vector2(0, 20), "Следующий бой", 23, DIM, 1)
+	_text(hud.bold, r.position + Vector2(r.size.x, 20), WeightLadder.ARENAS[ladder.arena], 25, BONE, 2)
+	var gap := 14.0
+	var cw := (r.size.x - 2 * gap) / 3
+	for n in 3:
+		var i: int = ladder.next[n]
+		var who: Dictionary = WeightLadder.RIVALS[i]
+		var foe := i == ladder.foe
+		var c := Rect2(r.position + Vector2(n * (cw + gap), 48), Vector2(cw, 440))
+		_slab(c, Color("2b2528"))
+		var col := WeightView.TEAM[n + 1]
+		draw_rect(Rect2(c.position, Vector2(cw, 6)), col)
+		draw_rect(Rect2(c.position + Vector2(0, 6), Vector2(cw, cw)), Color(col, 0.10))
+		_face(i + 1, Rect2(c.position + Vector2(0, 6), Vector2(cw, cw)))
+		if foe:
+			draw_rect(Rect2(c.position + Vector2(0, cw - 28), Vector2(cw, 34)), EMBER)
+			_text(hud.bold, c.position + Vector2(cw / 2, cw - 12), "Реванш +%d" % WeightLadder.REVENGE, 20, Color("1c1210"), 0, cw - 12)
+		var y := cw + 34
+		_text(hud.bold, c.position + Vector2(14, y), who.name, 27, BONE, 1, cw - 28)
+		_para(hud.font, Rect2(c.position + Vector2(14, y + 18), Vector2(cw - 24, 80)), who.say, 19, DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		var got: int = ladder.taken[i]
+		if got >= WeightLadder.TROPHY: _text(hud.font, c.position + Vector2(14, 418), "Шлем твой", 18, col.lightened(0.2), 1, cw - 28)
+		else:
+			_text(hud.font, c.position + Vector2(14, 392), "До шлема", 17, DIM, 1, cw - 28)
+			for k in WeightLadder.TROPHY: draw_rect(Rect2(c.position + Vector2(14 + k * (cw - 28) / 5, 408), Vector2((cw - 28) / 5 - 5, 12)), col if k < got else Color("4a4043"))
+	_btn(Rect2(r.position + Vector2(0, 508), Vector2(r.size.x, 108)), "Реванш" if ladder.foe >= 0 and screen == "result" else go_, "fight", true, 42)
+
+func _result(o: Vector2, w: float, half: float) -> void:
+	_text(hud.bold, o + Vector2(0, 74), head, 62, BONE, 1, half)
+	if mode != 1 or won.is_empty():                   # вольный бой и разминка: только цифры
+		for i in lines.size(): _text(hud.font, o + Vector2(0, 150 + i * 36), lines[i], 24, DIM, 1, w)
+		_btn(Rect2(o + Vector2(0, 590), Vector2(240, 78)), "В меню", "home")
+		_btn(Rect2(o + Vector2(260, 590), Vector2(w - 260, 78)), "Ещё бой" if mode == 2 else "В бой", "play_free" if mode == 2 else "fight", true, 34)
+		return
+	var y := 134.0
+	for i in won.rows.size():                         # строки очков выезжают по одной
+		var k := clampf((t - 0.25 - i * 0.22) * 5.0, 0, 1)
+		if k <= 0: continue
+		var v: int = won.rows[i][1]
+		_text(hud.font, o + Vector2(0, y + i * 36), won.rows[i][0], 25, Color(DIM, k), 1)
+		_text(hud.bold, o + Vector2(half, y + i * 36), ("+%d" if v >= 0 else "%d") % v, 27, Color(HOT if v > 0 else DIM, k), 2)
+	var from: float = 0.4 + won.rows.size() * 0.22
+	var part := smoothstep(0, 1, clampf((t - from) / 0.9, 0, 1))
+	var pts := lerpf(won.from, won.to, part)
+	var rank: int = won.rank_from
+	while rank < won.rank_to and pts >= WeightLadder.RANKS[rank + 1][1]: rank += 1
+	if rank > won.rank_from and rang != rank:
+		rang = rank
+		up_at = t
+		bell.call("win")
+	_rank(o + Vector2(0, 306), half, pts, rank, clampf(1.0 - (t - up_at) / 0.8, 0, 1) if rang > 0 else 0.0)
+	if rang > 0:
+		var r := Rect2(o + Vector2(0, 514), Vector2(half, 62))
+		_slab(r, Color("7a2f16"))
+		_text(hud.bold, r.position + Vector2(18, 30), "Новый ранг! Открыто: " + WeightLadder.gift(rang), 23, BONE, 1, half - 36)
+	elif not won.helms.is_empty():
+		var i: int = won.helms[0]
+		var r := Rect2(o + Vector2(0, 514), Vector2(half, 62))
+		_slab(r, Color("4d3a1c"))
+		_text(hud.bold, r.position + Vector2(18, 30), "Твой трофей: шлем «%s»" % WeightLadder.RIVALS[i].name, 23, BONE, 1, half - 36)
+	elif won.foe >= 0 and won.foe != won.was: _text(hud.font, o + Vector2(0, 544), "%s ждёт реванша" % WeightLadder.RIVALS[won.foe].name, 24, HOT, 1, half)
+	var bw := (half - 12) / 2
+	_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Доспехи", "looks", false, 25)
+	_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "В меню", "home", false, 25)
+	_next(Rect2(o + Vector2(half + 44, 52), Vector2(w - half - 44, 616)), "Ещё бой")
+var up_at := 0.0
+
+func _looks(o: Vector2, w: float) -> void:
+	_text(hud.bold, o + Vector2(0, 74), "Доспехи", 56, BONE, 1)
+	_text(hud.font, o + Vector2(w, 74), "Меняют только вид, силы не дают", 22, DIM, 2)
+	var left := 300.0
+	draw_rect(Rect2(o + Vector2(0, 126), Vector2(left - 24, 430)), Color("2b2528"))
+	_face(ladder.helm, Rect2(o + Vector2(24, 134), Vector2(228, 228)))
+	_man(o + Vector2(108, 458), 118, ladder.helm, ladder.core, ladder.metal)
+	_btn(Rect2(o + Vector2(0, 590), Vector2(left - 24, 78)), "Назад", "back", true)
+	var x := left
+	var cw := (w - left + 10) / 9.0
+	var rows := [
+		["Шлем: выбей соперника %d раз" % WeightLadder.TROPHY, "helm", WeightLadder.RIVALS.size() + 1, 126.0],
+		["Ядро", "core", WeightLadder.CORES.size(), 318.0], ["Броня", "metal", WeightLadder.METALS.size(), 510.0]]
+	for row: Array in rows:
+		_text(hud.bold, o + Vector2(x, row[3] + 12), row[0], 23, BONE, 1)
+		var wide: float = cw if row[1] == "helm" else (w - left + 10) / 5.0
+		for i in row[2]:
+			var r := Rect2(o + Vector2(x + i * wide, row[3] + 32), Vector2(wide - 10, 126))
+			var have: bool = ladder.call("has_" + row[1], i)
+			var on: bool = ladder.get(row[1]) == i
+			_slab(r, Color("4b3a35") if on else Color("2b2528"))
+			if on: draw_rect(r, HOT, false, 3)
+			if have: areas.append([r, row[1] + str(i)])
+			var at := r.position + Vector2(r.size.x / 2, 50)
+			var dark := Color.WHITE if have else Color(0.16, 0.14, 0.15)
+			match row[1]:
+				"helm": _pic(WeightView.HELMS[i], at, 132, -PI / 2, WeightView.METAL[ladder.metal] if have else dark)
+				"core": _pic(WeightView.CORES[i], at, 124, 0, dark)
+				"metal":
+					_pic(WeightView.BODY, at, 104, -PI / 2, WeightView.METAL[i] if have else dark)
+					_pic(WeightView.HELMS[ladder.helm], at, 104, -PI / 2, WeightView.METAL[i] if have else dark)
+			var name_ := ""
+			match row[1]:
+				"helm": name_ = "Свой" if i == 0 else (WeightLadder.RIVALS[i - 1].name if have else "%d из %d" % [ladder.taken[i - 1], WeightLadder.TROPHY])
+				"core": name_ = WeightLadder.CORES[i] if have else "Ранг %d" % (WeightLadder.rank_of("core", i) + 1)
+				"metal": name_ = WeightLadder.METALS[i] if have else "Ранг %d" % (WeightLadder.rank_of("metal", i) + 1)
+			_text(hud.font, r.position + Vector2(r.size.x / 2, 108), name_, 18, BONE if have else DIM, 0, r.size.x - 8)

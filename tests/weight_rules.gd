@@ -424,7 +424,7 @@ func _init() -> void:
 	var even := true
 	var full := 0
 	for n in 60:
-		var z := Weight.new({"seed": n, "arena": n % 2})
+		var z := Weight.new({"seed": n, "arena": n % 3})
 		for i in z.cells.size():
 			var v := Vector2i(i % 15, i / 15)
 			for q: Vector2i in Weight.mirrors(v):
@@ -442,7 +442,7 @@ func _init() -> void:
 	var wrong := {"ядро в колонне": 0, "боец в ящике": 0, "за бортом": 0, "нечётный подвоз": 0}
 	var leaks := 0                                    # до любого соперника нужно сломать хотя бы один кованый ящик
 	for n in 60:
-		var z := Weight.new({"seed": 500 + n, "arena": n % 2})
+		var z := Weight.new({"seed": 500 + n, "arena": n % 3})
 		var seen := {0: true}
 		var q := [0]
 		while not q.is_empty():
@@ -455,7 +455,7 @@ func _init() -> void:
 		if seen.has(14) or seen.has(8 * 15) or seen.has(8 * 15 + 14): leaks += 1
 	ok("четверти отделены запертыми стенами: раньше срока к сопернику не попасть", leaks == 0, leaks)
 
-	for turn_ in 4:
+	for turn_ in 6:
 		var z := Weight.new({"seed": 5, "arena": turn_ / 2})
 		var bots := []
 		for i in 4: bots.append(WeightBot.new(i, 77 + i, 0.6))
@@ -474,7 +474,7 @@ func _init() -> void:
 				if in_box[p.id] > 40: wrong["боец в ящике"] += 1
 		marks.append([sum, z.tick, z.winner])
 	ok("усиления не выше трёх уровней", peak.max() <= 3, peak)
-	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3], marks)
+	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5], marks)
 	ok("никто не застревает и не вылетает", wrong.values().max() == 0, wrong)
 	s = clear({"press": [4, 6, 8, 10]})
 	run(s, 11 * 60)

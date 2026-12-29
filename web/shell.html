@@ -47,12 +47,31 @@ window.fetch = async (u, o) => {
   }), { headers: { 'Content-Type': 'application/wasm' } });
 };
 const get = async f => { const r = await real(f); if (!r.ok) throw new Error(f + ': ' + r.status); return r; };
+// Лестница: запись держим и в браузере, и в личном хранилище страницы; верна та, где счётчик больше.
+let doc = null, busy = false, fresh = '', most = -1;
+const num = t => { try { return JSON.parse(t).count || 0 } catch { return -1 } };
+const local = () => { try { return localStorage.getItem('ladder') || '' } catch { return '' } };
+window.ladder = local();
+const push = async () => { if (!doc || busy || !fresh) return; if (num(fresh) < most) { fresh = ''; return } busy = true; const t = fresh; fresh = ''; try { await doc.set({ data: t }) } catch { } busy = false; push(); };
+window.keepLadder = t => { try { localStorage.setItem('ladder', t) } catch { } window.ladder = t; fresh = t; push(); };
+const cloud = (async () => {
+  if (!window.claude || !claude.use) return;
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  const id = db && user && await user.id();
+  if (!id) return;
+  const d = db.doc('data/users/' + id + '/ladder'), snap = await d.get(), t = snap.exists && String(snap.data().data || '') || '';
+  most = num(t);
+  if (num(t) > num(window.ladder)) { window.ladder = t; window.ladderLate = t; try { localStorage.setItem('ladder', t) } catch { } }
+  if (snap.exists || !(snap.metadata && snap.metadata.fromCache)) doc = d;
+  if (num(window.ladder) > num(t)) { fresh = window.ladder; push(); }
+})().catch(() => { });
 async function boot() {
   const eng = new Engine({ ...conf, args: [] });
   const [texts, ...bins] = await Promise.all([get('game.json').then(r => r.json()), ...FILES.map(f => get(f).then(r => r.arrayBuffer())), eng.init('index')]);
   const enc = new TextEncoder();
   for (const [f, t] of Object.entries(texts)) eng.copyToFS('/' + f, enc.encode(t).buffer);
   FILES.forEach((f, i) => eng.copyToFS('/' + f, bins[i]));
+  await Promise.race([cloud, new Promise(r => setTimeout(r, 1500))]);
   await eng.start({});
 }
 const fail = e => { msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };

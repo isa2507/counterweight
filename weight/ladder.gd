@@ -1,0 +1,176 @@
+class_name WeightLadder
+extends RefCounted
+## Лестница: ранги, соперники, трофеи и сохранение. Силы в бою ничего из этого не даёт, меняется только вид.
+
+## Ранг: [имя, с какого числа очков, сила ботов, что открывает].
+const RANKS := [
+	["Новичок", 0, 0.30, null],
+	["Подручный", 40, 0.38, ["core", 1]],
+	["Кочегар", 100, 0.45, ["metal", 1]],
+	["Литейщик", 180, 0.52, ["arena", 2]],
+	["Кузнец", 280, 0.59, ["core", 2]],
+	["Цепник", 400, 0.66, ["metal", 2]],
+	["Молотобоец", 540, 0.73, ["core", 3]],
+	["Мастер", 700, 0.80, ["metal", 3]],
+	["Гроссмейстер", 880, 0.87, ["core", 4]],
+	["Чемпион", 1080, 0.94, ["metal", 4]],
+]
+const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
+const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото"]
+const ARENAS := ["Литейная", "Котельная", "Цех"]
+const PRIZE := [30, 14, 2, -6]        # очки за место
+const EARLY := [30, 14, 4, 0]         # на первых двух рангах не отнимаем
+const KILL := 3
+const REVENGE := 8
+const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
+const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить его шлем
+
+## Соперники. Шлем 0 - твой. style - прибавки к характеру бота, сила у всех по рангу.
+const RIVALS := [
+	{"name": "Решётка", "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 1.7, "rush": 0.7}},
+	{"name": "Колокол", "from": 0, "say": "Копит силу 3 и бьёт один раз", "style": {"load_": [0.3, 0.7, 3.0]}},
+	{"name": "Клин", "from": 0, "say": "Лезет вплотную", "style": {"rush": 3.0, "gap": -1.2, "greed": 0.8}},
+	{"name": "Вентиль", "from": 1, "say": "Держится далеко", "style": {"gap": 1.6, "load_": [0.8, 1.6, 1.0]}},
+	{"name": "Шип", "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [3.0, 1.0, 0.2], "rush": 1.6}},
+	{"name": "Шестерня", "from": 3, "say": "Летает по цепи", "style": {"leaps": 3.0}},
+	{"name": "Наковальня", "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 5.0}},
+	{"name": "Якорь", "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.3}},
+]
+
+var points := 0
+var rank := 0                         # ранг не отнимают, теряются только очки внутри него
+var fights := 0
+var wins := 0
+var streak := 0
+var best_streak := 0
+var foe := -1                         # кто выбил тебя в прошлый раз: придёт снова
+var taken := [0, 0, 0, 0, 0, 0, 0, 0] # сколько раз ты выбил каждого
+var lost := [0, 0, 0, 0, 0, 0, 0, 0]  # сколько раз каждый выбил тебя
+var helm := 0                         # 0 свой, 1..8 шлем соперника
+var core := 0
+var metal := 0
+var drill := false                    # разминку прошёл
+var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
+var next := [0, 1, 2]                 # кто выйдет в следующем бою
+var arena := 1
+var web := OS.has_feature("web")
+var keep := true                      # для проверок: не сохранять
+
+func _init() -> void:
+	pass
+
+# ---------- бой ----------
+func skill() -> float: return RANKS[rank][2]
+
+func floor_() -> int: return RANKS[rank][1]
+
+func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
+
+func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
+func has_metal(i: int) -> bool: return i == 0 or _opened("metal", i)
+func has_helm(i: int) -> bool: return i == 0 or taken[i - 1] >= TROPHY
+func has_arena(i: int) -> bool: return i < 2 or _opened("arena", i)
+
+func _opened(kind: String, i: int) -> bool: return rank >= rank_of(kind, i)
+
+static func rank_of(kind: String, i: int) -> int:
+	for r in RANKS.size():
+		if RANKS[r][3] != null and RANKS[r][3][0] == kind and RANKS[r][3][1] == i: return r
+	return 0
+
+static func gift(r: int) -> String:              # что открывает ранг, словами
+	var g = RANKS[r][3]
+	if g == null: return ""
+	return {"core": "ядро «%s»" % CORES[g[1]], "metal": "броня «%s»" % METALS[g[1]], "arena": "арена «%s»" % ARENAS[g[1]]}[g[0]]
+
+## Кто и где в следующем бою. Обидчик приходит обязательно.
+func draw_next() -> void:
+	var all := range(RIVALS.size()).filter(func(i): return RIVALS[i].from <= rank and i != foe)
+	all.shuffle()
+	next = all.slice(0, 2 if foe >= 0 else 3)
+	if foe >= 0: next.push_front(foe)
+	var open := range(ARENAS.size()).filter(func(i): return has_arena(i) and i != arena)
+	arena = open.pick_random()
+
+## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
+## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
+func result(place: int, beaten: Array, killer: int) -> Dictionary:
+	newer()
+	var old := points
+	var old_rank := rank
+	var rows := []
+	fights += 1
+	var prize: int = (EARLY if rank < 2 else PRIZE)[place - 1]
+	rows.append([["Победа", "2-е место", "3-е место", "4-е место"][place - 1], prize])
+	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
+	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])
+	streak = streak + 1 if place == 1 else 0
+	best_streak = maxi(best_streak, streak)
+	if place == 1: wins += 1
+	if streak > 1: rows.append(["Побед подряд: %d" % streak, mini(STREAK * (streak - 1), 15)])
+	var sum := 0
+	for r in rows: sum += r[1]
+	points = maxi(floor_(), points + sum)
+	while top() >= 0 and points >= top(): rank += 1
+	var fresh := []                                  # шлемы, взятые этим боем
+	for i: int in beaten:
+		taken[i] += 1
+		if taken[i] == TROPHY: fresh.append(i)
+	var was_foe := foe
+	if killer >= 0:
+		foe = killer
+		lost[killer] += 1
+	elif foe >= 0 and beaten.has(foe): foe = -1
+	draw_next()
+	save()
+	return {"rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
+
+# ---------- сохранение ----------
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "count", "next", "arena"]
+
+func pack() -> String:
+	var d := {}
+	for k in KEYS: d[k] = get(k)
+	return JSON.stringify(d)
+
+func unpack(t: String) -> bool:
+	var d = JSON.parse_string(t) if t != "" else null
+	if not d is Dictionary or not d.has("points"): return false
+	for k: String in KEYS:
+		if not d.has(k): continue
+		var now = get(k)
+		if now is Array:
+			if d[k] is Array and d[k].size() == now.size(): set(k, d[k].map(func(v): return int(v)))
+		elif now is bool: set(k, bool(d[k]))
+		else: set(k, int(d[k]))
+	points = maxi(0, points)                         # чужая или старая запись не должна уронить игру
+	rank = clampi(rank, 0, RANKS.size() - 1)
+	foe = clampi(foe, -1, RIVALS.size() - 1)
+	helm = clampi(helm, 0, RIVALS.size())
+	core = clampi(core, 0, CORES.size() - 1)
+	metal = clampi(metal, 0, METALS.size() - 1)
+	arena = clampi(arena, 0, ARENAS.size() - 1)
+	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
+	return true
+
+func save() -> void:
+	if not keep: return
+	count += 1
+	if web:
+		JavaScriptBridge.eval("window.keepLadder && window.keepLadder(%s)" % JSON.stringify(pack()), true)
+		return
+	var f := FileAccess.open("user://ladder.json", FileAccess.WRITE)
+	if f: f.store_string(pack())
+
+func restore() -> void:
+	if web: unpack(str(JavaScriptBridge.eval("window.ladder || ''", true)))
+	elif FileAccess.file_exists("user://ladder.json"): unpack(FileAccess.get_file_as_string("user://ladder.json"))
+
+## Запись с другого устройства могла прийти позже запуска. Проверяется только в меню.
+func newer() -> bool:
+	if not web: return false
+	var t := str(JavaScriptBridge.eval("window.ladderLate || ''", true))
+	if t == "": return false
+	JavaScriptBridge.eval("window.ladderLate = ''", true)
+	var d = JSON.parse_string(t)
+	return d is Dictionary and int(d.get("count", 0)) > count and unpack(t)

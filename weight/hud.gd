@@ -1,27 +1,19 @@
 class_name WeightHud
 extends CanvasLayer
-## Управление и надписи: стик слева; справа бросок (зажать и тянуть туда, куда бить) и отбор; плашки, меню, итог.
+## Управление и надписи в бою: стик слева; справа бросок (зажать и тянуть туда, куда бить), отбор и «К ядру». Остальные экраны в menu.gd.
 
-signal play(mode: int)
+signal pause
 
 const INK := Color("1a1719")
 const BONE := Color("efe6d8")
 const DIM := Color("c3b6a8")
 const EMBER := Color("ff8a5c")
-const MODES := ["Разминка", "Бой", "Сильные боты"]
-const ARENAS := ["по очереди", "литейная", "котельная"]
-const NAMES := ["Ты", "Решётка", "Колокол", "Клин"]
 var font: FontVariation
 var bold: FontVariation
 var pad := Control.new()
-var menu := VBoxContainer.new()
-var shade := ColorRect.new()
-var title: Label
-var text: Label
-var btns: Array[Button] = []
-var again: Button
-var pick: Button                 # выбор арены
-var arena := 0                   # 0 по очереди, 1 литейная, 2 котельная
+var menu := WeightMenu.new()
+var dusk := TextureRect.new()    # дуэль: края поля темнеют
+var names := ["Ты", "", "", ""]
 var sim: Weight
 var team: Array[Color] = WeightView.TEAM
 var atlas: Texture2D
@@ -40,6 +32,10 @@ var far := false                 # уже оттягивал: возврат п�
 var tap := false                 # нажатие, которое успело закончиться между тиками
 var grab := false
 var grab_id := -1
+var leap := false                # нажал «К ядру»
+var leap_id := -1
+var leap_t := 0.0                # кнопка появляется не рывком
+var tip := ""                    # маленькая строка под часами
 const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
 var warm := 0
 const REACH := 78.0              # на столько тянется ручка
@@ -57,34 +53,26 @@ func _ready() -> void:
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.draw.connect(_draw_pad)
-	shade.color = Color(0.06, 0.05, 0.055, 0.74)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := GradientTexture2D.new()
+	g.width = 128
+	g.height = 72
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(1.08, 0.5)
+	g.gradient = Gradient.new()
+	g.gradient.offsets = PackedFloat32Array([0.45, 1.0])
+	g.gradient.colors = PackedColorArray([Color(0.05, 0.03, 0.035, 0.0), Color(0.05, 0.03, 0.035, 1.0)])
+	dusk.texture = g
+	dusk.stretch_mode = TextureRect.STRETCH_SCALE
+	dusk.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dusk.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dusk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dusk.modulate.a = 0.0
+	dusk.visible = false
+	menu.hud = self
+	add_child(dusk)
 	add_child(pad)
-	add_child(shade)
 	add_child(menu)
-	menu.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu.add_theme_constant_override("separation", 18)
-	title = _label(bold, 76, BONE)
-	text = _label(font, 27, DIM)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for i in MODES.size():
-		var b := _button(MODES[i], i == 1)
-		b.pressed.connect(func(): play.emit(i))
-		menu.add_child(b)
-		btns.append(b)
-	pick = _button("", false)
-	pick.pressed.connect(func():
-		arena = (arena + 1) % ARENAS.size()
-		pick.text = "Арена: " + ARENAS[arena])
-	pick.text = "Арена: " + ARENAS[arena]
-	pick.add_theme_font_size_override("font_size", 24)
-	pick.custom_minimum_size = Vector2(360, 62)
-	menu.add_child(pick)
-	again = _button("Ещё бой", true)
-	again.pressed.connect(func(): play.emit(-1))
-	again.visible = false
-	add_child(again)
 	turn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	turn.visible = false
 	turn.draw.connect(_draw_turn)
@@ -95,61 +83,6 @@ func _face(w: int) -> FontVariation:
 	f.base_font = Assets.typeface("res://assets/Rubik.ttf")
 	f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
 	return f
-
-func _label(f: Font, size: int, col: Color) -> Label:
-	var l := Label.new()
-	l.add_theme_font_override("font", f)
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", col)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu.add_child(l)
-	return l
-
-func _button(t: String, main: bool) -> Button:
-	var b := Button.new()
-	b.text = t
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(360, 78)
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	b.add_theme_font_override("font", bold)
-	b.add_theme_font_size_override("font_size", 30)
-	for st in ["normal", "hover", "pressed"]:
-		var s := StyleBoxFlat.new()
-		s.bg_color = (Color("d8542f") if main else Color("3a3337")).lightened(0.08 if st == "hover" else 0.0).darkened(0.18 if st == "pressed" else 0.0)
-		s.set_corner_radius_all(6)
-		s.border_width_bottom = 5
-		s.border_color = Color("6e2412") if main else Color("1f1b1e")
-		b.add_theme_stylebox_override(st, s)
-	for st in ["font_color", "font_hover_color", "font_pressed_color"]:
-		b.add_theme_color_override(st, Color("1c1210") if main else BONE)
-	return b
-
-func show_menu(head: String, body: String, result := false) -> void:
-	title.text = head
-	text.text = body
-	shade.visible = true
-	menu.visible = true
-	again.visible = false
-	hint = ""
-	layout()
-
-func hide_menu() -> void:
-	shade.visible = false
-	menu.visible = false
-	again.visible = false
-
-func layout() -> void:
-	var s := pad.get_viewport_rect().size
-	var w := minf(760, s.x - 60)
-	menu.size = Vector2(w, 0)
-	text.custom_minimum_size = Vector2(w, 0)
-	title.add_theme_font_size_override("font_size", 72)
-	await get_tree().process_frame
-	menu.size = Vector2(w, 0)
-	menu.position = (s - menu.get_combined_minimum_size()) / 2
-	menu.position.x = (s.x - w) / 2
-	again.size = Vector2(300, 78)
-	again.position = Vector2(s.x / 2 - 150, s.y - 110)
 
 func shout(t: String, sec := 1.2) -> void:
 	big = t
@@ -169,13 +102,18 @@ func reset() -> void:
 	far = false
 	tap = false
 	grab = false
+	leap = false
+	leap_id = -1
+	leap_t = 0.0
+	big_t = 0.0
 
-## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор]
+## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру»]
 func hands() -> Array:
 	var h := fire_id >= 0 or tap or Input.is_physical_key_pressed(KEY_SPACE)
-	var out := [int(h), pull, far and pull == Vector2.ZERO, int(grab)]
+	var out := [int(h), pull, far and pull == Vector2.ZERO, int(grab), int(leap)]
 	tap = false
 	grab = false
+	leap = false
 	if fire_id < 0 and not h:
 		pull = Vector2.ZERO
 		far = false
@@ -188,6 +126,12 @@ func fire_pos() -> Vector2:
 func grab_pos() -> Vector2:
 	return fire_pos() + Vector2(0, -196)
 
+func leap_pos() -> Vector2:                      # на узком экране сверху плашки, поэтому кнопка сбоку
+	return fire_pos() + (Vector2(0, -314) if side > 170 else Vector2(-176, -40))
+
+func pause_pos() -> Vector2:
+	return Vector2(side / 2, 330) if side > 170 else Vector2(pad.size.x / 2 + 78, 27)
+
 func home() -> Vector2:
 	var s := pad.size
 	return Vector2(maxf(124, side * 0.55), s.y - 150)
@@ -197,7 +141,8 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
-			if again.visible and again.get_global_rect().has_point(e.position):
+			if e.position.distance_to(pause_pos()) < 44:
+				pause.emit()
 				return
 			if e.position.x < pad.size.x * 0.5:
 				if stick_id < 0:
@@ -207,6 +152,9 @@ func _input(e: InputEvent) -> void:
 			elif e.position.distance_to(grab_pos()) < 84:
 				grab = true
 				grab_id = e.index
+			elif leap_t > 0.3 and e.position.distance_to(leap_pos()) < 62:
+				leap = true
+				leap_id = e.index
 			elif fire_id < 0:
 				fire_id = e.index
 				fire_from = e.position
@@ -220,6 +168,8 @@ func _input(e: InputEvent) -> void:
 			fire_id = -1
 		elif e.index == grab_id:
 			grab_id = -1
+		elif e.index == leap_id:
+			leap_id = -1
 	elif e is InputEventScreenDrag and e.index == fire_id:
 		var v: Vector2 = e.position - fire_from
 		if v.length() > REACH:                          # основа тянется за пальцем: развернуть прицел легко
@@ -251,6 +201,11 @@ func _process(dt: float) -> void:
 	if turn.visible: turn.queue_redraw()
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
+	if sim == null: return
+	var can: bool = active and sim.players[0].alive and (sim.can_pull(sim.players[0]) or sim.players[0].hook or sim.players[0].pull > 0)
+	leap_t = move_toward(leap_t, float(can), dt * 9.0)
+	dusk.modulate.a = move_toward(dusk.modulate.a, 0.85 if sim.duel > 0 and not clean else 0.0, dt * 0.8)
+	dusk.visible = dusk.modulate.a > 0.01
 	pad.queue_redraw()
 
 func _text(f: Font, at: Vector2, t: String, size: int, col: Color, align := 0, line := 0) -> void:
@@ -273,6 +228,11 @@ func _draw_pad() -> void:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
 	_text(bold, Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
+	if active or menu.screen == "pause":
+		var q := pause_pos()
+		pad.draw_circle(q, 27, Color(INK, 0.6), true, -1, true)
+		for x: float in [-6.0, 6.0]: pad.draw_rect(Rect2(q + Vector2(x - 3, -10), Vector2(6, 20)), DIM)
+	if tip != "" and not menu.visible: _text(bold, Vector2(side / 2, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER, 0, 8)
 	if hint != "" and not menu.visible:
 		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
 		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
@@ -298,6 +258,7 @@ func _draw_pad() -> void:
 	pad.draw_arc(k, 41, 0, TAU, 36, Color(BONE, 0.85), 4, true)
 	_draw_fire(p)
 	_draw_grab(p)
+	if leap_t > 0.02: _draw_leap(p)
 
 ## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
 func _draw_fire(p: Weight.Player) -> void:
@@ -319,12 +280,8 @@ func _draw_fire(p: Weight.Player) -> void:
 	var k := c + pull * 46.0
 	var face := Color("d8542f") if ready else Color("4b444a")
 	if away: face = Color("8a5a48")
-	var stuck := away and core.stuck > 0            # в досках: рвать рано, но подтянуться можно
+	var stuck := away and core.stuck > 0            # в досках: рвать рано
 	if stuck: face = Color("4b444a")
-	if away:                                         # ободок показывает, готова ли цепь подтянуть
-		var cd := p.pull_cd / float(sim.rules.pull_cd)
-		if cd > 0: pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 40, Color(DIM, 0.45), 6, true)
-		else: pad.draw_arc(c, 84, 0, TAU, 48, BONE, 9, true)
 	if hold: face = WeightView.hot(lv)
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
@@ -335,7 +292,9 @@ func _draw_fire(p: Weight.Player) -> void:
 		var t := c + d * 122.0
 		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id < 0 else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
-	if away and p.pull_cd == 0: _text(bold, c - Vector2(0, 114), "держи: к ядру", 21, BONE, 0, 8)
+	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 23, BONE, 0, 8)
+	if core.warm > 0 and core.state == Weight.HOME:   # прилетел: ядро горячее, раскрутка начнётся с силы 2
+		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * core.warm / float(sim.rules.warm), 40, WeightView.hot(2), 13, true)
 	if stuck: word_ = "Застряло"
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
@@ -349,6 +308,14 @@ func _draw_grab(p: Weight.Player) -> void:
 	if cd > 0: pad.draw_arc(c, 55, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 36, Color("7fd6ea"), 8, true)
 	else: pad.draw_arc(c, 55, 0, TAU, 36, Color(BONE, 0.7), 4, true)
 	_text(bold, c, "Отбор", 21, Color("10272d") if can else DIM)
+
+## «К ядру»: есть только тогда, когда лететь есть куда.
+func _draw_leap(p: Weight.Player) -> void:
+	var c := leap_pos()
+	var k := leap_t * (1.0 + 0.05 * sin(Time.get_ticks_msec() / 90.0))
+	pad.draw_circle(c, 52 * k, Color(INK, 0.6 * leap_t), true, -1, true)
+	pad.draw_circle(c, (40 if leap_id >= 0 else 44) * k, Color(BONE if not p.hook else EMBER, leap_t), true, -1, true)
+	if leap_t > 0.6: _text(bold, c, "К ядру" if not p.hook else "Сейчас", 19, Color("1c1210"))
 
 ## Плашка: имя, пластины, усиления, выбитые.
 func _plate(i: int, s: Vector2) -> void:
@@ -370,7 +337,7 @@ func _plate(i: int, s: Vector2) -> void:
 	var on := 1.0 if p.alive else 0.4
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
 	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))
-	_text(bold, Vector2(x + 16, y + 17), NAMES[i], 19, Color(BONE, on), 1)
+	_text(bold, Vector2(x + 16, y + 17), names[i], 19, Color(BONE, on), 1)
 	if p.kills > 0:
 		_text(bold, Vector2(x + w - 10, y + (17 if tall else 37)), "×%d" % p.kills, 19 if tall else 16, Color(EMBER, on), 2)
 	var n: int = sim.rules.hp
