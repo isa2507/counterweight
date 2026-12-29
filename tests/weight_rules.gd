@@ -10,7 +10,7 @@ func ok(name: String, yes: bool, info = "") -> void:
 
 ## Пустое поле: бойцы по углам, без ящиков и подвоза.
 func clear(change := {}) -> Weight:
-	return Weight.new(change.merged({"items": false, "blocks": false}))
+	return Weight.new(change.merged({"items": false, "blocks": false, "chest": 0, "duel": false, "gate": 0}))
 
 func put(s: Weight, i: int, x: float, y: float) -> void:
 	s.players[i].x = int(x * 10000); s.players[i].y = int(y * 10000)
@@ -123,32 +123,44 @@ func _init() -> void:
 	run(s, 40, HOLD)
 	ok("держал кнопку к его возвращению - сразу новая раскрутка", c.state == Weight.HOLD, c.state)
 
-	# подтянуться
+	# к ядру
+	const LEAP := [[0, 0, 0, -1, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE]
 	s = clear()
 	put(s, 0, 3.5, 4.5)
 	c = s.cores[0]
 	run(s, 70, throwing(1, 0))
 	s.step(throwing(0, 0))
-	while c.state == Weight.FLY: s.step(STAY)
-	put(s, 1, 6.0, 4.6)
-	var gap := s.cores[0].x - s.players[0].x
-	ev = run(s, 9, HOLD)
-	ok("пока не ясно, тап это или нет, никто не дёргается", has(ev, "pull") == 0 and has(ev, "back") == 0)
-	ev = run(s, 40, HOLD)
-	ok("зажал - цепь притянула к ядру", has(ev, "pull") == 1 and s.players[0].x > 30000 + gap * 7 / 10, [has(ev, "pull"), s.players[0].x, gap])
-	ok("встречного сбило с места без урона", has(ev, "bump") == 1 and s.players[1].hp == 3 and Vector2(s.players[1].x - 60000, s.players[1].y - 46000).length() > 5000, [has(ev, "bump"), s.players[1].x, s.players[1].y])
-	ok("долетел с зажатой кнопкой - сразу раскрутка", c.state == Weight.HOLD, c.state)
+	run(s, 45)
+	put(s, 1, 5.4, 4.6)
+	ev = run(s, 1, LEAP)
+	ok("«К ядру» в полёте ядра: ждёт, пока упадёт", s.players[0].hook and has(ev, "pull") == 0)
+	s.cores[2].state = Weight.LIE
+	var gap := 0
+	var safe_ := true
+	while c.state == Weight.FLY: ev += run(s, 1)
+	gap = c.x - s.players[0].x
+	for t in 40:
+		ev += run(s, 1)
+		if s.players[0].pull > 0 and s.players[0].safe == 0: safe_ = false
+	ok("цепь принесла к ядру", has(ev, "pull") == 1 and s.players[0].x > 30000 + gap * 7 / 10, [has(ev, "pull"), s.players[0].x, gap])
+	ok("в полёте бойца не задеть", safe_)
+	ok("встречного сбило с места без урона", has(ev, "bump") == 1 and s.players[1].hp == 3 and Vector2(s.players[1].x - 54000, s.players[1].y - 46000).length() > 5000, [has(ev, "bump"), s.players[1].x, s.players[1].y])
+	run(s, 1, HOLD)
+	ok("прилетел - раскрутка сразу с силы 2", c.state == Weight.HOLD and s.level(c.heat) == 2, [c.state, c.heat])
 	run(s, 14, throwing(1, 2048))
 	s.step(throwing(0, 2048))
-	while c.state == Weight.FLY: s.step(STAY)
-	ev = run(s, 20, HOLD)
-	ok("второй раз подряд нельзя: сразу рывок ядра", has(ev, "pull") == 0 and has(ev, "back") == 1 and s.players[0].pull_cd > 0)
+	ev = run(s, 90, LEAP)
+	ok("второй раз подряд нельзя", has(ev, "pull") == 0 and s.players[0].pull_cd > 0)
 	s = clear()
 	put(s, 0, 3.5, 4.5)
 	block(s, 6, 4, Weight.PILLAR)
 	c = s.cores[0]; c.state = Weight.LIE; c.t = 90; c.x = 85000; c.y = 45000
-	run(s, 80, HOLD)
-	ok("колонна на пути останавливает", s.players[0].x < 60000 and not s._blocked(s.players[0].x, s.players[0].y), s.players[0].x)
+	ok("колонна на пути: лететь нельзя", not s.can_pull(s.players[0]))
+	s = clear()
+	put(s, 0, 3.5, 4.5)
+	c = s.cores[0]; c.state = Weight.LIE; c.t = 90; c.x = 85000; c.y = 45000
+	ev = run(s, 1, HOLD)
+	ok("кнопка броска, пока ядро лежит, рвёт его сразу", has(ev, "back") == 1 and has(run(s, 60, HOLD), "pull") == 0)
 
 	# быстрый тап
 	s = clear()
@@ -171,6 +183,18 @@ func _init() -> void:
 	run(s, 3, HOLD)
 	ev = run(s, 12)
 	ok("врага нет - ровно в ящик по ходу", ev.any(func(e): return e.e == "throw" and e.a == 3072), ev.filter(func(e): return e.e == "throw"))
+	s = clear()
+	put(s, 0, 3.5, 4.5); put(s, 1, 6.5, 4.5)
+	run(s, 14, HOLD)
+	ev = run(s, 20)
+	ok("подержал, не потянул и отпустил - ядро никуда не улетает", has(ev, "throw") == 0 and has(ev, "cancel") == 1 and s.cores[0].state == Weight.HOME)
+	s = clear()
+	put(s, 0, 3.5, 4.5); put(s, 1, 6.5, 6.5)
+	c = s.cores[0]; c.state = Weight.LIE; c.t = 90; c.x = 60000; c.y = 45000
+	ev = []
+	while c.state != Weight.HOLD: ev += run(s, 1, HOLD)
+	ev += run(s, 20)
+	ok("вернул ядро рывком и отпустил кнопку - случайного броска нет", has(ev, "throw") == 0 and c.state == Weight.HOME, has(ev, "throw"))
 	var fled := 0
 	for v in [310, -310]:                              # тап без упреждения: бегущий поперёк в трёх клетках уходит
 		s = clear()
@@ -294,6 +318,48 @@ func _init() -> void:
 	ev = run(s, 25) + run(s, 2, HOLD) + run(s, 30)
 	ok("потом возвращается", c.state == Weight.HOME, c.state)
 
+	# замки на стенах
+	s = Weight.new({"seed": 3})
+	var gates := s.cells.count(Weight.GATE)
+	s.cells[6] = Weight.FREE; s.cells[5] = Weight.FREE; s.cells[4] = Weight.FREE
+	put(s, 0, 4.5, 0.5)
+	var bounced := has(run(s, 14, throwing(1, 0)) + run(s, 1, throwing(0, 0)) + run(s, 60), "bounce")
+	ok("запертую стену не пробить, ядро отскакивает", gates > 12 and bounced == 1 and s.cells.count(Weight.GATE) == gates, [gates, bounced])
+	ev = run(s, s.rules.gate - s.tick - 1)
+	ok("до срока стены заперты", s.cells.count(Weight.GATE) == gates and has(ev, "gate") == 0)
+	var irons := s.cells.count(Weight.IRON)
+	ev = run(s, 70)
+	ok("замки спали, остались кованые ящики", s.cells.count(Weight.GATE) == 0 and s.cells.count(Weight.IRON) == irons + gates and has(ev, "gate") == 1, [s.cells.count(Weight.GATE), s.cells.count(Weight.IRON)])
+
+	# сундук
+	s = clear({"chest": 200, "items": true})
+	put(s, 0, 7.5, 4.5); put(s, 1, 9.5, 4.5); put(s, 2, 1, 8)
+	block(s, 6, 4, Weight.CRATE); block(s, 6, 3, Weight.IRON); block(s, 8, 5, Weight.PILLAR)
+	ev = run(s, 21)
+	ok("сундук объявлен за три секунды", has(ev, "chest_soon") == 1)
+	ev = run(s, 200)
+	ok("упал в середину, ящики вокруг разнесло, колонна цела", s.cells[Weight.HUB] == Weight.CHEST and s.cells[Weight.HUB - 1] == Weight.FREE and s.cells[3 * 15 + 6] == Weight.FREE and s.cells[5 * 15 + 8] == Weight.PILLAR)
+	ok("стоявшего под ним вынесло без урона", not s._blocked(s.players[0].x, s.players[0].y) and s.players[0].hp == 3, [s.players[0].x, s.players[0].y])
+	put(s, 0, 4.5, 4.5); put(s, 1, 1, 1)
+	var opened := []
+	for n in 3:
+		c = shot(s, 0, 5.0, 4.5, 2); c.ang = 0; s._speed(c, 460)
+		opened.append(has(run(s, 60), "open"))
+	ok("держит силу 4, внутри три разных усиления", opened == [0, 1, 0] and s.items.size() == 3 and s.cells[Weight.HUB] == Weight.FREE, [opened, s.items.size()])
+
+	# дуэль
+	s = Weight.new({"seed": 3})
+	run(s, 60)
+	s.players[2].alive = false
+	run(s, 30)
+	ok("втроём дуэли нет", s.duel == 0)
+	s.players[3].alive = false
+	ev = run(s, 100)
+	ok("остались двое: ящики рассыпались, колонны и котлы стоят", has(ev, "duel") == 1 and not s.cells.has(Weight.CRATE) and not s.cells.has(Weight.IRON) and s.cells.has(Weight.PILLAR) and s.cells.has(Weight.BOILER))
+	var h0 := s.cores[0].heat
+	run(s, 60, HOLD)
+	ok("в дуэли раскрутка в полтора раза быстрее", s.cores[0].heat - h0 >= 1250, s.cores[0].heat)
+
 	# паровые решётки
 	s = clear()
 	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
@@ -383,11 +449,11 @@ func _init() -> void:
 			var i: int = q.pop_back()
 			for d in Weight.DIRS:
 				var v := Vector2i(i % 15, i / 15) + d
-				if (z.at(v.x, v.y) == Weight.FREE or z.at(v.x, v.y) == Weight.CRATE) and not seen.has(v.y * 15 + v.x):
+				if (z.at(v.x, v.y) in [Weight.FREE, Weight.CRATE, Weight.IRON]) and not seen.has(v.y * 15 + v.x):
 					seen[v.y * 15 + v.x] = true
 					q.append(v.y * 15 + v.x)
 		if seen.has(14) or seen.has(8 * 15) or seen.has(8 * 15 + 14): leaks += 1
-	ok("четверти отделены коваными стенами", leaks == 0, leaks)
+	ok("четверти отделены запертыми стенами: раньше срока к сопернику не попасть", leaks == 0, leaks)
 
 	for turn_ in 4:
 		var z := Weight.new({"seed": 5, "arena": turn_ / 2})
