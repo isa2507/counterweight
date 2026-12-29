@@ -279,20 +279,20 @@ func _plate(i: int, s: Vector2) -> void:
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
 	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))
 	_text(bold, Vector2(x + 16, y + 17), NAMES[i], 19, Color(BONE, on), 1)
-	if p.kills > 0:
-		_text(bold, Vector2(x + w - 10, y + 17), "×%d" % p.kills, 19, Color(EMBER, on), 2)
+	if p.kills > 0 and (tall or p.curse < 0):
+		_text(bold, Vector2(x + w - 10, y + (17 if tall else 37)), "×%d" % p.kills, 19 if tall else 16, Color(EMBER, on), 2)
 	var n: int = sim.rules.hp
-	var bw := (w - 26) / n if tall else 19.0
+	var bw := (w - 26) / n if tall else 17.0
 	for k in n:
 		pad.draw_rect(Rect2(x + 16 + k * bw, y + 32, bw - 4, 10), Color(team[i], on) if k < p.hp else Color("4a4043"))
 	var tail := x + w - (46 if p.kills > 0 else 16)
-	if p.shield: _icon(Vector2(tail, y + 17), WeightView.SHIELD, 34, on)
-	if p.curse >= 0: _icon(Vector2(tail - 26, y + 17), WeightView.SKULL, 34, on)
+	if p.shield: _icon(Vector2(tail, y + 17) if tall else Vector2(x + w - 13, y + 14), WeightView.SHIELD, 34 if tall else 24, on)
+	if p.curse >= 0: _icon(Vector2(tail - 26, y + 17) if tall else Vector2(x + w - 13, y + 37), WeightView.SKULL, 34 if tall else 24, on)
 	for u in 3:                                      # ход, жар, цепь: по три уровня
-		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 126 + u * 38, y + 37)
+		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 131 + u * 32, y + 24)
 		_icon(o, WeightView.ICON[u], 28 if tall else 26, on if p.up[u] > 0 else on * 0.35)
 		for lv in 3:
-			var at := o + (Vector2(18 + lv * 6.5, 0) if tall else Vector2(-7 + lv * 7.0, 13))
+			var at := o + (Vector2(18 + lv * 6.5, 0) if tall else Vector2(-7 + lv * 7.0, 17))
 			pad.draw_rect(Rect2(at - Vector2(2, 6 if tall else 2.5), Vector2(4.5, 12 if tall else 5)), Color(WeightView.TINT[u], on) if lv < p.up[u] else Color("4a4043"))
 
 func _icon(at: Vector2, k: int, size: float, a := 1.0) -> void:
