@@ -370,12 +370,13 @@ func _draw_fire(p: Weight.Player) -> void:
 		_text(bold, c - Vector2(0, 116), "Цепь держит!", 24, BONE, 0, 8)
 	elif hot_: word_ = "Сила %d" % core.warm_lv
 	elif not hold and core.state == Weight.HOME:     # в тебя летит ядро: кольцо сжимается, тап собьёт
-		var i := sim.incoming(p, 60)
+		var when := sim.parry(p)
+		var i := sim.incoming(p, 60) if when == 1 or when == 2 else -1
 		if i >= 0:
 			var u := sim.cores[i]
 			var t := Vector2(p.x - u.x, p.y - u.y).length() / maxf(1.0, Vector2(u.vx, u.vy).length())
-			WeightView.hoop(pad, atlas, c, 62 + 1.3 * minf(t, 60.0), BONE, true)
-			word_ = "Сбей!"
+			WeightView.hoop(pad, atlas, c, 62 + 1.3 * minf(t, 60.0), Color(BONE, 0.55 if when == 1 else 1.0), true)
+			word_ = "Сбей!" if when == 1 else "Сейчас!"
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
 ## Отбор: после промаха остывает по кругу.

@@ -38,6 +38,7 @@ var thrown := 0               # сколько бросков уже сдела�
 var thrown_at := 0            # и когда был последний
 var brave := {}               # решил ли отбирать это ядро
 var parry := {}               # решил ли сбить его своим
+var nerve := {}               # и хватит ли выдержки подпустить его в упор
 var parries := true           # для замеров: сбивает ли ядра
 var dist := PackedInt32Array()
 var from := PackedInt32Array()
@@ -95,18 +96,23 @@ func think(sim: Weight) -> Array:
 			if (away.length() - 8100) / v <= rng.randfn(2.0, lerpf(6.0, 1.6, skill)): grab = 1
 		else:
 			go = _aside(sim, p, c, Vector2(c.vx, c.vy))
-			if parry.get(c.id, false) and c.state == Weight.FLY: _counter(sim, p, c)
+			if parry.get(c.id, false) and c.state == Weight.FLY and _counter(sim, p, c): go = Vector2.ZERO
 	return [int(go.x * 100), int(go.y * 100), int(press), aim, grab, int(jump)]
 
-## Летит в меня: сбить своим ядром.
-func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> void:
+## Летит в меня: сбить своим ядром. Опытный ждёт, пока подлетит ближе: отбил в упор - ответ сразу с силой 2.
+func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> bool:
 	var own := sim.cores[me]
+	if nerve.get(c.id, false) and quick == 0 and sim.parry(p) == 1:
+		press = p.core == me
+		if press: aim = Weight.angle(c.x - p.x, c.y - p.y)
+		return true
 	if p.core == me:
 		press = own.wound < sim.rules.wind
 		aim = Weight.angle(c.x - p.x, c.y - p.y)
 	elif p.core < 0 and own.state == Weight.HOME and quick == 0 and not p.down:
 		press = true
 		aim = Weight.angle(c.x - p.x, c.y - p.y)
+	return false
 
 func _nearest(sim: Weight, p: Weight.Player) -> Weight.Player:
 	var out: Weight.Player = null
@@ -435,6 +441,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 			seen.erase(c.id)
 			brave.erase(c.id)
 			parry.erase(c.id)
+			nerve.erase(c.id)
 			continue
 		var d := Vector2(p.x - c.x, p.y - c.y)
 		var v := Vector2(c.vx, c.vy)
@@ -444,6 +451,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
 			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
+			nerve[c.id] = rng.randf() < 1.4 * (skill - 0.4)
 			brave[c.id] = grabs and rng.randf() < lerpf(-0.25, 0.20, skill) + brave_
 		if sim.tick - seen[c.id] >= react: return c
 	for q in sim.players:                          # чужой прицел лёг на меня: уйти с линии

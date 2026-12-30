@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "9.1"
+const VERSION := "9.2"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -25,8 +25,8 @@ var cover: Texture2D
 const OPTIONS := ["sfx_on", "music_on", "assist", "calm", "tips"]
 var sfx_on := true
 var music_on := true
-var assist := false
-var calm := true
+var assist := true
+var calm := false
 var tips := true
 
 func _settings_data(write: bool) -> void:
@@ -473,7 +473,7 @@ func _road(at: Vector2, w: float) -> void:
 	for n in 5:
 		var c := at + Vector2(step * (n + 0.5), 44)
 		if n == now: draw_rect(Rect2(c - Vector2(step / 2, 40), Vector2(step, 80)), Color(HOT, 0.16))
-		_cup(n, c, step * (1.12 if n == now else 0.94), n <= now)
+		_cup(n, c, minf(step, 100.0) * (1.04 if n == now else 0.90), n <= now)
 		_text(hud.font, c + Vector2(0, 58), str(WeightLadder.RANKS[n * 2][1]), 17, BONE if n == now else DIM)
 
 ## Кто в следующем бою: три соперника, у каждого счёт до его шлема.

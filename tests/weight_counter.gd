@@ -8,8 +8,7 @@ func check(label: String, value: bool) -> void:
 	print("OK  " if value else "FAIL  ", label)
 
 func lane(power: int, move_y: int, offset := 0, safe := 0, enabled := true) -> Weight:
-	var s := Weight.new({"blocks": false, "items": false, "chest": 0, "gate": 0})
-	if not enabled: s.rules.counter = 0
+	var s := Weight.new({"blocks": false, "items": false, "chest": 0, "gate": 0, "counter": 60 if enabled else 0})      # в игре правило выключено, код держим в порядке
 	var p := s.players[0]
 	var foe := s.players[1]
 	var c := s.cores[1]

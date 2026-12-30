@@ -55,10 +55,12 @@ const RULES := {
 	"tap": 8,                  # отпустил раньше и не тянул: бросок сам ищет ближайшего, без упреждения. Дольше - передумал
 	"back": 800,               # рывок кнопкой: бьёт всех на пути
 	"drag": 480,               # возврат сам собой: безвреден
-	"clash": 9000,             # с такого расстояния ядра сталкиваются: оба летят назад раскалёнными, следующий бросок на ступень сильнее
+	"clash": 9000,             # с такого расстояния ядра сталкиваются: оба летят назад
 	"snap": 1100,              # с такой скоростью цепь возвращает ядро после сшибки
 	"hot": 80,                 # столько тиков ядро после сшибки остаётся раскалённым у ног
-	"counter": 60,             # удачный шаг с линии броска даёт секунду на ответ силой 2. 0 — выключить
+	"parry": 11000,            # отбил в упор: ядра встретились не дальше этого от того, кто бросил вторым, - раскалится только его ядро
+	"glow": 2,                 # и бросок сразу пойдёт с этой силы. Третья даром не достаётся никому
+	"counter": 0,              # уход с линии броска даёт столько тиков на ответ силой 2. Выключено: награда и так есть за отбивание, а у бросившего ядра уже нет
 	"duel_step": 12,           # в дуэли до следующего сужения не дольше 12 с. 0 — штатное расписание
 	"whiff": 78,               # расплата: бросок силой 3 ни во что не попал - ядро застряло, цепь держит бойца столько тиков. 0 - без расплаты
 	"tied": 45,                # % скорости, пока цепь держит
@@ -206,6 +208,7 @@ class Core:
 	var warm := 0             # ещё горячее после полёта хозяина или сшибки: раскрутка начнётся сразу с силы warm_lv
 	var warm_lv := 2
 	var warm_total := 0
+	var born := 0             # на каком тике брошено: кто бросил вторым, тот отбивал
 	var watched := 0          # боец был на линии в последние 0,4 с до пролёта
 	var dodged := false
 	var danger_tick := [-100, -100, -100, -100]
@@ -1017,6 +1020,7 @@ func _throw(p: Player, slip: bool) -> void:
 	c.scored = false
 	c.watched = 0
 	c.dodged = false
+	c.born = tick
 	_speed(c, rules.fly[c.power - 1])
 	p.core = -1
 	p.aim = -1
@@ -1081,6 +1085,29 @@ func incoming(p: Player, soon: int) -> int:
 		if along < -PR or along > v * soon + CR + PR: continue
 		if absi(dx * c.vy - dy * c.vx) / v < CR + PR: return c.id
 	return -1
+
+## Что будет, если отпустить бросок сейчас: 0 - отбивать нечего или нечем, 1 - ещё далеко, 2 - выйдет в упор, 3 - поздно.
+func parry(p: Player) -> int:
+	var i := incoming(p, 60)
+	if i < 0 or cores[i].state != FLY or not p.alive or p.open > 0 or p.tied > 0 or p.pull > 0: return 0
+	var own := cores[p.id]
+	var lv := 1
+	var wait: int = rules.wind
+	if p.core >= 0:
+		if p.core != p.id: return 0
+		lv = level(own.heat)
+		wait = maxi(0, wait - own.wound)
+	elif own.state != HOME: return 0
+	elif own.warm > 0: lv = own.warm_lv
+	var c := cores[i]
+	var dx := p.x - c.x
+	var dy := p.y - c.y
+	var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
+	var gap := root(dx * dx + dy * dy) - v * wait      # где будет чужое ядро, когда вылетит моё
+	if gap < CR + PR: return 3
+	var w := per(rules.fly[lv - 1])
+	var meet: int = w * maxi(0, gap - int(rules.clash)) / (v + w) + mini(gap, int(rules.clash)) / 2
+	return 2 if meet <= int(rules.parry) else 1
 
 # ---------- ядра ----------
 func _core(c: Core) -> void:
@@ -1291,7 +1318,7 @@ func _return(c: Core, p: Player) -> void:
 	c.x += c.vx
 	c.y += c.vy
 
-## Ядро в ядро на лету. Правило одно: оба летят назад к хозяевам раскалёнными, и следующий бросок каждого на ступень сильнее. Третья сила в третью - взрыв.
+## Ядро в ядро на лету: оба летят назад к хозяевам. Кто отбил в упор, у того ядро раскалено. Третья сила в третью - взрыв.
 func _clash() -> void:
 	for i in PLAYERS:
 		for j in range(i + 1, PLAYERS):
@@ -1303,15 +1330,26 @@ func _clash() -> void:
 			if dx * dx + dy * dy >= int(rules.clash) * int(rules.clash): continue
 			var x := (a.x + b.x) / 2
 			var y := (a.y + b.y) / 2
-			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power)})
+			var boom := a.power == 3 and b.power == 3
+			var late := _late(a, b)
+			if boom or late != null and not near(players[late.by], x, y, rules.parry): late = null
+			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "hot": late.by if late != null else -1})
 			for c: Core in [a, b]: players[c.by].rallies += 1
-			if a.power == 3 and b.power == 3: _boom(a, b, x, y)
+			if boom: _boom(a, b, x, y)
 			else:
 				for c: Core in [a, b]:
-					c.warm_lv = mini(3, c.power + 1)
-					c.warm = rules.hot
-					c.warm_total = c.warm
+					if c == late:
+						c.warm_lv = rules.glow
+						c.warm = rules.hot
+						c.warm_total = c.warm
 					_snap(c)
+
+## Чьё из двух ядер отбивало: брошенное позже и своё. Ядро, которое тянет цепь, не отбивает.
+func _late(a: Core, b: Core) -> Core:
+	var out: Core = null
+	if a.state == FLY and (b.state != FLY or a.born > b.born): out = a
+	elif b.state == FLY and (a.state != FLY or b.born > a.born): out = b
+	return out if out != null and out.id == out.by else null
 
 ## Ящики вокруг сносит, бойцов раскидывает, ядра остывают. Не ранит.
 func _boom(a: Core, b: Core, x: int, y: int) -> void:

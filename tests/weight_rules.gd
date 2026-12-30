@@ -311,24 +311,46 @@ func _init() -> void:
 	shot(s, 0, 6, 4.5, 3); s.cores[0].ang = 0; s._speed(s.cores[0], 540)
 	shot(s, 1, 9, 4.5, 1)
 	ev = run(s, 30)
-	ok("любая сшибка: оба ядра вернулись раскалёнными, никого не задело", has(ev, "clash") == 1 and s.cores[0].warm_lv == 3 and s.cores[1].warm_lv == 2 and s.players[0].hp == 3 and s.players[1].hp == 3, [has(ev, "clash"), s.cores[0].warm_lv, s.cores[1].warm_lv, s.players[1].hp])
+	ok("сшибка вдали от бойцов: оба ядра вернулись холодными, никого не задело", has(ev, "clash") == 1 and s.cores[0].warm == 0 and s.cores[1].warm == 0 and s.players[0].hp == 3 and s.players[1].hp == 3, [has(ev, "clash"), s.cores[0].warm, s.cores[1].warm, s.players[1].hp])
+	# в упор: сосед бросил раньше и сильнее, я отбил у себя под носом
+	var close := func(mine: int, his: int, x := 5.0, first := 0) -> Array:
+		var z := clear()
+		put(z, 0, 4, 4.5); put(z, 1, 11, 4.5)
+		z.tick = 50
+		shot(z, 0, 4.2, 4.5, mine); z.cores[0].ang = 0; z._speed(z.cores[0], 380)
+		shot(z, 1, x, 4.5, his)
+		z.cores[0].born = 40
+		z.cores[1].born = 40 + first
+		var got := run(z, 1).filter(func(e): return e.e == "clash")
+		return [got.size(), got[0].hot if got.size() else -9, z.cores[0].warm_lv if z.cores[0].warm > 0 else 0, z.cores[1].warm_lv if z.cores[1].warm > 0 else 0]
 	var rise := []
+	for q in [[1, 1], [1, 2], [1, 3], [2, 3], [3, 1], [3, 2]]: rise.append(close.call(q[0], q[1], 5.0, -20))
+	ok("отбил в упор: раскалено только моё ядро и всегда силой 2, чем бы ни бросили", rise.all(func(q): return q == [1, 0, 2, 0]), rise)
+	ok("бросил первым - сбитое ядро холодное, даже если сшиблись рядом с тобой", close.call(3, 1, 5.0, 20) == [1, -1, 0, 0] and close.call(1, 1, 5.0, 0) == [1, -1, 0, 0], [close.call(3, 1, 5.0, 20), close.call(1, 1, 5.0, 0)])
+	ok("третья в третью - взрыв, раскалённых нет", close.call(3, 3, 5.0, -20) == [1, -1, 0, 0], close.call(3, 3, 5.0, -20))
+	# подсказка на кнопке и круг вокруг бойца не врут: тап по ним кончается тем, что обещано
+	var fibs := []
+	var said := [0, 0, 0, 0]
 	for power in [1, 2, 3]:
-		s = clear()
-		put(s, 0, 4, 4.5); put(s, 1, 11, 4.5)
-		s.cells[4 * 15 + 7] = Weight.CRATE
-		s.cells[5 * 15 + 7] = Weight.CRATE
-		s.cells[4 * 15 + 7] = Weight.FREE
-		shot(s, 0, 6.5, 4.5, power); s.cores[0].ang = 0; s._speed(s.cores[0], 400)
-		shot(s, 1, 8.5, 4.5, power)
-		ev = run(s, 40)
-		rise.append([has(ev, "clash"), has(ev, "boom"), s.cores[0].warm_lv if s.cores[0].warm > 0 else 0, s.cores[1].warm_lv if s.cores[1].warm > 0 else 0, s.cells[5 * 15 + 7] == Weight.FREE, s.players[0].hp])
-	ok("равные вернулись раскалёнными на ступень выше, третья в третью - взрыв", rise == [[1, 0, 2, 2, false, 3], [1, 0, 3, 3, false, 3], [1, 1, 0, 0, true, 3]], rise)
+		for step in 46:
+			for tilt in [0, 60]:
+				var z := clear()
+				put(z, 0, 3.5, 4.5); put(z, 1, 13, 4.5); put(z, 2, 1, 8.5); put(z, 3, 14, 8.5)
+				var u := shot(z, 1, 4.3 + step * 0.1, 4.5, power)
+				if tilt: u.ang = Weight.angle(z.players[0].x - u.x, z.players[0].y + 2500 - u.y)      # летит не точно в середину
+				z._speed(u, z.rules.fly[power - 1])
+				var when := z.parry(z.players[0])
+				said[when] += 1
+				if when == 0: continue
+				var got := run(z, 4, [[0, 0, 1, -1, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+				got.append_array(run(z, 70))
+				var hit_ := has(got, "hit") > 0
+				var hot_: bool = got.any(func(e): return e.e == "clash" and e.hot == 0)
+				if hit_ != (when == 3) or hot_ != (when == 2): fibs.append([power, step, tilt, when, hit_, hot_])
+	ok("«Сейчас!» - в упор, «Сбей!» - просто отбил, поздно - удар: %d проверок" % (said[1] + said[2] + said[3]), said[1] > 40 and said[2] > 40 and said[3] > 10 and fibs.size() <= 6, [said, fibs.size(), fibs.slice(0, 14)])
 	s = clear()
 	put(s, 0, 4, 4.5); put(s, 1, 11, 4.5)
-	shot(s, 0, 6.5, 4.5, 1); s.cores[0].ang = 0; s._speed(s.cores[0], 400)
-	shot(s, 1, 8.5, 4.5, 1)
-	run(s, 40)
+	s.cores[0].warm = s.rules.hot; s.cores[0].warm_lv = s.rules.glow
 	run(s, 14, throwing(1, 0))
 	ev = run(s, 2, throwing(0, 0))
 	ok("раскалённое сразу летит с силой 2", ev.filter(func(e): return e.e == "throw" and e.power == 2).size() == 1, ev)

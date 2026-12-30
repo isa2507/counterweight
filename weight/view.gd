@@ -264,7 +264,8 @@ func _react() -> void:                           # громко звучит т�
 				_scar(at, 1.7)
 				shake = maxf(shake, 0.12)
 			"clash":                                   # чем сильнее ядра, тем громче сшибка
-				var n: int = e.power
+				var n: int = e.power if e.hot >= 0 else 1      # издалека - короткий лязг, в упор - во всю силу
+				if e.hot >= 0: _ring(cur[e.hot], 1.5, BONE, 0.32)
 				_spray(at, 14 + 8 * n, 8.0 + 3.0 * n, BONE)
 				_spray(at, 7 * n, 6.0 + 2.0 * n, hot(n))
 				_ring(at, 1.8 + 0.8 * n, BONE, 0.28 + 0.08 * n)
@@ -1015,6 +1016,8 @@ func _paint_marks(l: Node2D) -> void:
 		var way := Vector2.from_angle(q.way() * TAU / Weight.N)
 		put(l, CHEVRON, pos(q.id) + way * 0.98, way.angle(), 0.34, Color(hot(sim.level(sim.cores[q.core].heat)), 0.9))
 	l.draw_set_transform(Vector2.ZERO)
+	var when := 0 if clean else sim.parry(sim.players[me])      # летит в меня: подпусти в круг и отбей, ответ будет с силой 2
+	if when == 1 or when == 2: hoop(l, atlas, pos(me), sim.rules.parry / float(Weight.U), Color(BONE, 0.30 if when == 1 else 0.95), when == 2)
 	# Две скобы на тех, кого достанет ручной возврат.
 	var c := sim.cores[me]
 	if c.state == Weight.LIE or c.state == Weight.FLY:
