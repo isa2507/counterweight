@@ -7,6 +7,13 @@ func ok(what: String, yes: bool, info: Variant = "") -> void:
 	if not yes: bad += 1
 	print(("  да  " if yes else "  НЕТ ") + what + ("" if yes else "  <- %s" % [info]))
 
+## Игра читает webp сама, поэтому импорт обязан оставлять их файлами: иначе в проекте всё есть, а в готовой программе нет.
+var lost: Array[String] = []
+func pictures(dir: String) -> void:
+	for d in DirAccess.get_directories_at(dir): pictures(dir + "/" + d)
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".webp") and not FileAccess.get_file_as_string(dir + "/" + f + ".import").contains('importer="keep"'): lost.append(f)
+
 func key(k: Key) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = k
@@ -16,6 +23,8 @@ func frames(n: int) -> void: for i in n: await process_frame
 
 func _initialize() -> void: _run.call_deferred()
 func _run() -> void:
+	pictures("res://assets/weight")
+	ok("все картинки игры попадут в сборку", lost.is_empty(), lost)
 	edge()
 	root.size = Vector2i(1280, 720)
 	g = load("res://weight/main.tscn").instantiate()

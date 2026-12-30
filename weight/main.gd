@@ -112,7 +112,7 @@ func _ready() -> void:
 		hud.menu.sfx_on=false
 		hud.menu.music_on=false
 	if opt.has("seed"): seed(int(opt.seed))
-	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс")      # проверка обновлений
+	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс, ", "экран компьютера и живой свет" if hud.easel != null and view.light != null else "экран телефона")      # проверка сборок и обновлений
 	if opt.has("fake"):                                # проверка: готовая запись вместо своей
 		ladder.keep = false
 		ladder.unpack(opt.fake.replace("'", "\""))
@@ -541,19 +541,19 @@ func _human() -> Array:
 
 func _process(_dt: float) -> void:
 	_beat()
-	if sim==null or view.cur.is_empty():return
-	hud.spot = view.stand if view.stand != Vector2.ZERO else view.world.to_global(view.pos(ME))
-	var to := hud.desktop_aim()
-	view.gaze = to / maxf(1.0, view.zoom) if hud.desk and hud.active and sim.pc and to.length() > 6.0 else Vector2.INF
-	hud.view_mid = view.box.get_center().y
 	if opt.has("shot"):                              # снимок: --shot=файл --at=секунда, нужен --fixed-fps
 		var f := int(float(opt.at) * 60)
 		RenderingServer.render_loop_enabled = Engine.get_process_frames() > f - 6
 		if Engine.get_process_frames() == f:
 			RenderingServer.frame_post_draw.connect(func():
 				get_viewport().get_texture().get_image().save_png(opt.shot)
-				print("ЧИСЛА вызовов %d, тик %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), sim.tick])
+				print("ЧИСЛА вызовов %d, тик %d" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), sim.tick if sim != null else 0])
 				get_tree().quit(), CONNECT_ONE_SHOT)
+	if sim==null or view.cur.is_empty():return
+	hud.spot = view.stand if view.stand != Vector2.ZERO else view.world.to_global(view.pos(ME))
+	var to := hud.desktop_aim()
+	view.gaze = to / maxf(1.0, view.zoom) if hud.desk and hud.active and sim.pc and to.length() > 6.0 else Vector2.INF
+	hud.view_mid = view.box.get_center().y
 
 func _physics_process(_dt: float) -> void:
 	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
