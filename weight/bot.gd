@@ -3,8 +3,8 @@ extends RefCounted
 ## Бот выдаёт такой же ввод, как игрок: стик, бросок с прицелом, отбор, «К ядру», рывок. Целится с ошибкой, видит угрозу с задержкой.
 
 const U := Weight.U
-const W := Weight.W
-const H := Weight.H
+var W := 15
+var H := 9
 var me := 0
 var skill := 0.6
 var rng := RandomNumberGenerator.new()
@@ -69,11 +69,13 @@ func think(sim: Weight) -> Array:
 	var p := sim.players[me]
 	if not p.alive:
 		return Weight.NONE
+	W = sim.W
+	H = sim.H
 	sleep = maxi(0, sleep - 1)
 	hurry = 100.0 / float(sim.rules.heat_up[p.up[Weight.HEAT]])
 	plan -= 1
-	var here := Weight.cell(p.x, p.y)
-	if (plan <= 0 or here == goal) and sim.tick % 4 == me:      # тяжёлый расчёт в один кадр делает только один бот
+	var here := sim.cell(p.x, p.y)
+	if (plan <= 0 or here == goal) and sim.tick % sim.PLAYERS == me:      # тяжёлый расчёт в один кадр делает только один бот
 		plan = 12
 		_danger(sim)
 		_flood(sim, here)
@@ -129,7 +131,7 @@ func _dive(sim: Weight, p: Weight.Player, way: Vector2) -> Vector2:
 		var w := way.rotated(turn_)
 		var x := p.x + int(w.x * far)
 		var y := p.y + int(w.y * far)
-		if not sim._blocked(p.x + int(w.x * 5000), p.y + int(w.y * 5000)) and sim.inside(x, y) and not hot.has(Weight.cell(x, y)): return w
+		if not sim._blocked(p.x + int(w.x * 5000), p.y + int(w.y * 5000)) and sim.inside(x, y) and not hot.has(sim.cell(x, y)): return w
 	return Vector2.ZERO
 
 func _nearest(sim: Weight, p: Weight.Player) -> Weight.Player:
@@ -153,8 +155,8 @@ func _danger(sim: Weight) -> void:
 	for i: int in sim.grates:                      # пар: слабый замечает позже
 		for ahead: int in [0, 25, 50, 70].slice(0, 2 + int(skill * 3)):
 			if sim.vent(i, ahead).x > 1 and sim.cells[i] == Weight.FREE: hot[i] = true
-	if sim.phase < Weight.PRESS.size() - 1 and sim.tick > int(sim.rules.press[sim.phase]) * 60 - int(lerpf(110, 172, skill)):      # плиты краснеют: слабый спохватится позже
-		var v: Vector2i = Weight.PRESS[sim.phase + 1]
+	if sim.phase < sim.PRESS.size() - 1 and sim.tick > int(sim.rules.press[sim.phase]) * 60 - int(lerpf(110, 172, skill)):      # плиты краснеют: слабый спохватится позже
+		var v: Vector2i = sim.PRESS[sim.phase + 1]
 		for i in W * H:
 			if i % W < v.x or i % W >= W - v.x or i / W < v.y or i / W >= H - v.y: hot[i] = true
 
@@ -192,7 +194,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		var close := Vector2(p.x - q.x, p.y - q.y).length() < 25000
 		if rng.randf() > (1.0 if close else 0.2): return here
 		var to := rng.randi() % dist.size()
-		var m := Weight.mid(to)
+		var m := sim.mid(to)
 		return to if dist[to] > 0 and Vector2(m.x - q.x, m.y - q.y).length() > 40000 else here
 	var best := -1e9
 	var out := here
@@ -206,7 +208,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 	var war: float = clampf((sim.tick - int(sim.rules.gate)) / 600.0, 0, 1)      # стены открыты: дальше главное - драка
 	var sly := yanks > 3.0 and foe != null and core.by == me and (core.state == Weight.FLY or core.state == Weight.LIE) and core.stuck == 0
 	for it: Dictionary in sim.items:
-		var i := Weight.cell(it.x, it.y)
+		var i := sim.cell(it.x, it.y)
 		if picks and dist[i] >= 0 and sim.wants(p, it.kind):
 			var v: float = (16.0 if it.kind == Weight.SHIELD or it.kind == Weight.PLATE else 12.0) + 4.0 * (greed - 1.0) - dist[i]
 			if v > best:
@@ -263,7 +265,7 @@ func _follow(sim: Weight, p: Weight.Player, here: int) -> Vector2:
 		return Vector2.ZERO
 	var i := goal
 	while from[i] != here and i != here and dist[i] > 0: i = from[i]
-	var m := Weight.mid(i)
+	var m := sim.mid(i)
 	var d := Vector2(m.x - p.x, m.y - p.y)
 	return d.normalized() if d.length() > 900 else Vector2.ZERO
 
@@ -352,9 +354,9 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 ## Лететь ли по цепи к ядру: уйти от удара, догнать безоружного, ворваться с горячим ядром.
 func _leap(sim: Weight, p: Weight.Player, c: Weight.Core, foe: Weight.Player) -> bool:
 	if c.state != Weight.LIE and c.state != Weight.FLY: return false
-	var scared := sim.tick - alarm < 10 or hot.has(Weight.cell(p.x, p.y))
+	var scared := sim.tick - alarm < 10 or hot.has(sim.cell(p.x, p.y))
 	if rng.randf() > (0.5 if scared else 0.10) * skill * leaps or not sim.can_pull(p): return false
-	if hot.has(Weight.cell(c.x, c.y)): return false
+	if hot.has(sim.cell(c.x, c.y)): return false
 	if scared: return true
 	if foe == null: return false
 	var far := Vector2(foe.x - c.x, foe.y - c.y).length()
@@ -402,13 +404,13 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 var _way := -1
 var _way_at := -99
 func _bank(sim: Weight, p: Weight.Player, lv: int) -> int:
-	if sim.tick - _way_at < 24 or sim.tick % 4 != me: return _way
+	if sim.tick - _way_at < 24 or sim.tick % sim.PLAYERS != me: return _way
 	_way_at = sim.tick
 	_way = -1
 	if rng.randf() > skill: return -1
 	for i in sim.cells.size():
 		if sim.cells[i] != Weight.POST: continue
-		var m := Weight.mid(i)
+		var m := sim.mid(i)
 		var d := Vector2(m.x - p.x, m.y - p.y)
 		if d.length() > sim.reach(p): continue
 		for off: float in [-2600.0, 0.0, 2600.0]:
@@ -516,7 +518,7 @@ func _spot(sim: Weight, p: Weight.Player) -> int:
 	var out := -1
 	for i in dist.size():
 		if dist[i] < 0: continue
-		var m := Weight.mid(i)
+		var m := sim.mid(i)
 		var d := Vector2(q.x - m.x, q.y - m.y)
 		var way := sim.path(m.x, m.y, Weight.angle(int(d.x), int(d.y)), 1, int(d.length()))
 		var v := absf(d.length() / U - 4.0) * 3.0 + dist[i] * 0.5 + (0.0 if way.pts.size() == 2 and way.crates.is_empty() and way.pts[1].distance_to(Vector2(q.x, q.y)) < 3000 else 60.0)

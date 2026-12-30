@@ -70,13 +70,13 @@ func _init() -> void:
 	_check(s, "Важна первая точка касания, а не центр", 2)
 	s = _field()
 	_place(s, 1, 5.5)
-	s.cells[4 * Weight.W + 4] = Weight.IRON
+	s.cells[4 * s.W + 4] = Weight.IRON
 	_check(s, "Кованый ящик держит слабый удар", -1)
 	for immune in [0, 58]:
 		s = _field()
 		_place(s, 1, 2.5)
 		_place(s, 2, 1.5)
-		s.cells[4 * Weight.W + 5] = Weight.POST
+		s.cells[4 * s.W + 5] = Weight.POST
 		s.players[1].safe = immune
 		_check(s, "Отскок от тумбы, защита %d тиков" % immune, 2 if immune > 0 else 1)
 	s = _field()
@@ -90,16 +90,19 @@ func _init() -> void:
 		_place(s, 2, 12.0)
 		s.players[1].safe = 54
 		s.players[0].forge = trait_
-		s.cells[4 * Weight.W + 5] = Weight.PILLAR
-		s.cells[4 * Weight.W + 1] = Weight.PILLAR
+		s.players[0].charge = 3
+		s.players[0].up[Weight.CHAIN] = 3
+		s.cores[0].heat = s.rules.steps[1]      # рикошетит только раскрученное ядро
+		s.cells[4 * s.W + 5] = Weight.PILLAR
+		s.cells[4 * s.W + 1] = Weight.PILLAR
 		_check(s, "Второй рикошет доступен только перекованной цепи (%d)" % trait_, 1 if trait_ == Weight.CHAIN else -1)
 	s = _field()
 	s.players[0].forge = Weight.HEAT
 	s.cores[0].heat = s.rules.steps[1]
 	_place(s, 1, 6.40)
 	_place(s, 2, 10.00)
-	var start_box := 4 * Weight.W + 5
-	var end_box := 4 * Weight.W + 7
+	var start_box := 4 * s.W + 5
+	var end_box := 4 * s.W + 7
 	s.cells[start_box] = Weight.CRATE
 	s.cells[end_box] = Weight.CRATE
 	var way := s.lane(s.players[0], 0, 2)
@@ -107,7 +110,9 @@ func _init() -> void:
 	var hit := _actual(s)
 	var bursts := s.events.filter(func(e): return e.e == "burst")
 	var point: Vector2 = way.pts[-1]
-	if target != 1 or hit != 1 or bursts.size() != 1 or point.distance_to(Vector2(bursts[0].x, bursts[0].y)) > 1 or not WeightView._along(way.pts, start_box) or WeightView._along(way.pts, end_box):
+	var eye := WeightView.new()
+	eye.sim = s
+	if target != 1 or hit != 1 or bursts.size() != 1 or point.distance_to(Vector2(bursts[0].x, bursts[0].y)) > 1 or not eye._along(way.pts, start_box) or eye._along(way.pts, end_box):
 		failed += 1
 		printerr("Взрыв после пробития ящика оказался не в точке контакта")
 	else: print("OK  Взрыв при первом контакте, на линии отмечен только ближний ящик")
@@ -120,7 +125,7 @@ func _init() -> void:
 	c.x = 76000
 	c.y = 45000
 	s._land(c)
-	s.cells[4 * Weight.W + 5] = Weight.PILLAR
+	s.cells[4 * s.W + 5] = Weight.PILLAR
 	var targets := s.yank_targets(c)
 	var actual: Array[int] = []
 	for t in 45:
@@ -131,5 +136,6 @@ func _init() -> void:
 		failed += 1
 		printerr("Возврат мимо двух целей ", targets, " / ", actual)
 	else: print("OK  Ручной возврат задел обе отмеченные цели за укрытием")
+	print("ИТОГ: всё прошло" if failed == 0 else "ИТОГ: ошибок %d" % failed)
 	print("Ошибок в прицеле: ", failed)
 	quit(1 if failed > 0 else 0)

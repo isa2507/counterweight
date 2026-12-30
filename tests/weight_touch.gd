@@ -126,8 +126,8 @@ func _initialize() -> void:
 		u.cores[0].state = Weight.LIE
 		u.cores[0].by = 0
 		u.cores[0].t = 200
-		u.sweep()
-		u.cores[0].x = 65000
+		u.cells.fill(Weight.FREE)
+		u.cores[0].x = u.players[0].x + (40000 if u.players[0].x < 75000 else -40000)
 		u.cores[0].y = u.players[0].y
 		touch(id, game.hud.leap_pos(), true)
 		game._physics_process(0.016)

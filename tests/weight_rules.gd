@@ -458,7 +458,7 @@ func _init() -> void:
 		s = clear({"seed": n})
 		put(s, 0, 7.5, 4.5); put(s, 1, 4.5 + rnd.randf() * 6, 1.5); put(s, 2, 1, 8.5); put(s, 3, 14, 8.5)
 		for i in s.cells.size():
-			var there := Weight.mid(i)
+			var there := s.mid(i)
 			if rnd.randf() < 0.25 and maxi(absi(there.x - 75000), absi(there.y - 45000)) > 9000 and not s.near(s.players[1], there.x, there.y, 11000): s.cells[i] = [Weight.CRATE, Weight.IRON, Weight.PILLAR][rnd.randi() % 3]
 		var a := rnd.randi() % Weight.N
 		var me := s.players[0]
@@ -653,14 +653,14 @@ func _init() -> void:
 	ev = run(s, 21)
 	ok("сундук объявлен за три секунды", has(ev, "chest_soon") == 1)
 	ev = run(s, 200)
-	ok("упал в середину, ящики вокруг разнесло, колонна цела", s.cells[Weight.HUB] == Weight.CHEST and s.cells[Weight.HUB - 1] == Weight.FREE and s.cells[3 * 15 + 6] == Weight.FREE and s.cells[5 * 15 + 8] == Weight.PILLAR)
+	ok("упал в середину, ящики вокруг разнесло, колонна цела", s.cells[s.HUB] == Weight.CHEST and s.cells[s.HUB - 1] == Weight.FREE and s.cells[3 * 15 + 6] == Weight.FREE and s.cells[5 * 15 + 8] == Weight.PILLAR)
 	ok("стоявшего под ним вынесло без урона", not s._blocked(s.players[0].x, s.players[0].y) and s.players[0].hp == 3, [s.players[0].x, s.players[0].y])
 	put(s, 0, 4.5, 4.5); put(s, 1, 1, 1)
 	var opened := []
 	for n in 3:
 		c = shot(s, 0, 5.0, 4.5, 2); c.ang = 0; s._speed(c, 460)
 		opened.append(has(run(s, 60), "open"))
-	ok("держит силу 4, внутри три разных усиления", opened == [0, 1, 0] and s.items.size() == 3 and s.cells[Weight.HUB] == Weight.FREE, [opened, s.items.size()])
+	ok("держит силу 4, внутри три разных усиления", opened == [0, 1, 0] and s.items.size() == 3 and s.cells[s.HUB] == Weight.FREE, [opened, s.items.size()])
 
 	# дуэль
 	s = Weight.new({"seed": 3})
@@ -742,9 +742,9 @@ func _init() -> void:
 		var z := Weight.new({"seed": n, "arena": n % 5})
 		for i in z.cells.size():
 			var v := Vector2i(i % 15, i / 15)
-			for q: Vector2i in Weight.mirrors(v):
+			for q: Vector2i in s.mirrors(v):
 				if z.cells[q.y * 15 + q.x] != z.cells[i] or z.loot.get(q.y * 15 + q.x, -1) != z.loot.get(i, -1): even = false
-			if z.grates.has(i) != z.grates.has(Weight.mirrors(v).back().y * 15 + Weight.mirrors(v).back().x): even = false
+			if z.grates.has(i) != z.grates.has(s.mirrors(v).back().y * 15 + s.mirrors(v).back().x): even = false
 			if z.cells[i] == Weight.CRATE or z.cells[i] == Weight.IRON: full += 1
 		for p in z.players: if z._blocked(p.x, p.y): even = false
 	ok("карта одинакова для всех углов", even)

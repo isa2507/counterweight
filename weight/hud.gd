@@ -13,7 +13,9 @@ var bold: FontVariation
 var pad := Control.new()
 var menu := WeightMenu.new()
 var dusk := TextureRect.new()    # дуэль: края поля темнеют
-var names := ["Ты", "", "", ""]
+var names := ["Ты", "", "", "", "", "", "", ""]
+var view: WeightView              # где что на экране
+var urge := 0                    # какая кнопка горит: 1 бросок, 2 рывок
 var sim: Weight
 var team: Array[Color] = WeightView.TEAM
 var atlas: Texture2D
@@ -274,8 +276,8 @@ func _draw_turn() -> void:
 	var w := bold.get_string_size("Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110).x
 	turn.draw_string(bold, Vector2(s.x / 2 - w / 2, s.y / 2 + 300), "Поверни телефон", HORIZONTAL_ALIGNMENT_LEFT, -1, 110, BONE)
 
-var hurt := [0.0, 0.0, 0.0, 0.0]      # плашка вздрагивает, потерянное деление вспыхивает
-var lost := [0, 0, 0, 0]
+var hurt := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]      # плашка вздрагивает, потерянное деление вспыхивает
+var lost := [0, 0, 0, 0, 0, 0, 0, 0]
 var sting := 0.0                      # красный край экрана: попали в тебя
 func struck(i: int, n: int) -> void:
 	hurt[i] = 1.0
@@ -287,7 +289,7 @@ func _process(dt: float) -> void:
 	if not pad.visible:
 		dusk.visible = false
 		return
-	for i in 4: hurt[i] = maxf(0, hurt[i] - dt * 2.6)
+	for i in hurt.size(): hurt[i] = maxf(0, hurt[i] - dt * 2.6)
 	sting = maxf(0, sting - dt * 1.9)
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
@@ -316,8 +318,12 @@ func _draw_pad() -> void:
 		warm += 1
 	if sting > 0:
 		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n)), 9.5)
-	for i in 4:
-		_plate(i, s)
+	if sim.PLAYERS > 4:
+		_edges(s)
+		_plate(0, s)
+		for i in range(1, sim.PLAYERS): _row(i, s)
+	else:
+		for i in 4: _plate(i, s)
 	var sec := sim.tick / Weight.TPS
 	var left := side / 2 + nook * 1.3
 	if side > 170: pad.draw_rect(Rect2(left - 56, 231, 112, 68 if tip != "" and not menu.visible else 42), Color(INK, 0.72))      # под таймером край арены
@@ -401,13 +407,53 @@ func _draw_fire(p: Weight.Player) -> void:
 		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * p.tied / float(sim.rules.whiff), BONE, 13, 32)
 		_text(bold, c - Vector2(0, 116), "Цепь держит!", 24, BONE, 0, 8)
 	elif hot_: word_ = "Сила %d" % core.warm_lv
-	elif not hold and core.state == Weight.HOME:     # в тебя летит ядро: тап собьёт равное, от сильного только уходить
-		var may := sim.answer(p)
-		if may != 0: word_ = "Сбей!" if may > 0 else "Уйди!"
-		if may < 0: _disc(k, 58, Color("4b444a"))
-		ready = may >= 0
+	elif urge == 1:                                  # летит ядро, которое собьёт тап
+		_flare(c, 58)
+		_disc(k, 60, Color("fff3dc"))
+		word_ = "Сбей!"
+	elif urge == 2 and not hold:                     # это не сбить: горит рывок, а бросок гаснет
+		_disc(k, 58, Color("4b444a"))
+		ready = false
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 	if p.forge == Weight.HEAT or p.forge == Weight.CHAIN: _uses(c + Vector2(76, -76), p)
+
+## Кнопка горит: жми её прямо сейчас. Больше ничего на экране так не светится.
+func _flare(c: Vector2, r: float) -> void:
+	var k := fposmod(Time.get_ticks_msec() / 260.0, 1.0)
+	_disc(c, r + 46, Color(EMBER, 0.30))
+	WeightView.hoop(pad, atlas, c, r + 16 + 44 * k, Color(1.0, 0.93, 0.80, 1.0 - k), true)
+	WeightView.hoop(pad, atlas, c, r + 22, EMBER, true)
+
+## Стрелки у края экрана: красная - оттуда в тебя летит ядро, цветная - где ближайший враг, если рядом никого не видно.
+func _edges(s: Vector2) -> void:
+	if view == null or not view.roams() or not active or not sim.players[0].alive or menu.visible: return
+	var p := sim.players[0]
+	var seen_ := Rect2(Vector2.ZERO, s).grow(-6)
+	var i := sim.incoming(p, 70)
+	if i >= 0:
+		var at := view.on_screen(view.ball(i))
+		if not seen_.has_point(at): _arrow(at, s, WeightView.hot(sim.cores[i].power), 30.0 + 5.0 * sin(Time.get_ticks_msec() / 45.0))
+	var best := -1
+	var gap := 1e18
+	for q in sim.players:
+		if q.id == 0 or not q.alive: continue
+		if seen_.has_point(view.on_screen(view.pos(q.id))): return
+		var d := Vector2(q.x - p.x, q.y - p.y).length_squared()
+		if d < gap:
+			gap = d
+			best = q.id
+	if best > 0: _arrow(view.on_screen(view.pos(best)), s, Color(team[best], 0.85), 20.0)
+
+func _arrow(to: Vector2, s: Vector2, col: Color, size: float) -> void:
+	var d := (to - spot).normalized()
+	var room := Rect2(Vector2.ZERO, s).grow_individual(-46 - nook, -70, -46 - nook, -46)
+	var k := 1e9
+	for a in 2:
+		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - spot[a]) / d[a])
+	var at := spot + d * maxf(60.0, k)
+	var n := d.orthogonal()
+	pad.draw_primitive(PackedVector2Array([at + d * (size + 5), at - d * (size * 0.55 + 4) + n * (size + 5), at - d * (size * 0.55 + 4) - n * (size + 5)]), PackedColorArray([INK]), PackedVector2Array())
+	pad.draw_primitive(PackedVector2Array([at + d * size, at - d * size * 0.55 + n * size, at - d * size * 0.55 - n * size]), PackedColorArray([col]), PackedVector2Array())
 
 ## Перековка у кнопки, которую она меняет: знак и сколько раз ещё сработает.
 func _uses(at: Vector2, p: Weight.Player) -> void:
@@ -428,13 +474,13 @@ func _draw_dash(p: Weight.Player) -> void:
 		WeightView.arc(pad, c, 92, -PI / 2, -PI / 2 + TAU * p.fall / float(sim.rules.fall), BONE, 12, 32)
 		_text(bold, c, "РЫВОК!", 30, Color("1c1210"))
 		return
+	if urge == 2: _flare(c, 52)
 	_disc(c, 62, Color(INK, 0.55))
-	_disc(c, 52 if dash_id == NOBODY else 47, (WeightView.TINT[Ring.TOOL] if ram else BONE) if can else Color("4b444a"))
+	if urge == 2: _disc(c, 60, Color("fff3dc"))
+	else: _disc(c, 52 if dash_id == NOBODY else 47, (WeightView.TINT[Ring.TOOL] if ram else BONE) if can else Color("4b444a"))
 	if cd > 0: WeightView.arc(pad, c, 57, -PI / 2, -PI / 2 + TAU * (1.0 - cd), BONE, 8, 32)
 	else: WeightView.hoop(pad, atlas, c, 57, Color(BONE, 0.8), true)
-	if can and p.core < 0 and sim.answer(p) < 0:      # летит то, что не отбить: пора
-		WeightView.hoop(pad, atlas, c, 66 + 4.0 * sin(Time.get_ticks_msec() / 45.0), EMBER, true)
-	_text(bold, c, "Таран" if ram else "Рывок", 23, Color("1c1210") if can else DIM)
+	_text(bold, c, "Таран" if ram else "Рывок", 24 if urge == 2 else 23, Color("1c1210") if can else DIM)
 	if ram: _uses(c + Vector2(44, -46), p)
 
 ## Отбор: после промаха остывает по кругу.
@@ -551,6 +597,26 @@ func _plate(i: int, s: Vector2) -> void:
 			if lv == 2 and p.forge >= 0 and p.forge != u: continue      # выше двух уже не вырастет
 			var at := o + (Vector2(18 + lv * 6.5, 0) if tall else Vector2(-7 + lv * 7.0, 17))
 			pad.draw_rect(Rect2(at - Vector2(2, 6 if tall else 2.5), Vector2(4.5, 12 if tall else 5)), Color("4a4043") if lv >= (p.charge if p.forge == u else p.up[u]) else Color(BONE if p.forge == u else WeightView.TINT[u], on))
+
+## Большой бой: соперники списком. Цвет, имя, здоровье, сколько выбил; выбывшие гаснут.
+func _row(i: int, s: Vector2) -> void:
+	var p := sim.players[i]
+	var tall := side > 170
+	var w := 158.0 if tall else 98.0
+	var x := s.x - w - 8 - nook if tall else (252.0 + (i - 1) * (w + 6) if i < 4 else s.x - (sim.PLAYERS - i) * (w + 6) - 2)
+	var y := 10.0 + (i - 1) * 27 if tall else 4.0
+	var h := 24.0 if tall else 50.0
+	if hurt[i] > 0: x += sin(hurt[i] * 34.0) * 6.0 * hurt[i] * hurt[i]
+	var on := 1.0 if p.alive else 0.32
+	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.80 * on + 0.1))
+	pad.draw_rect(Rect2(x, y, 5, h), Color(team[i], on))
+	_text(bold, Vector2(x + 12, y + 13 if tall else y + 15), names[i], 16 if tall or names[i].length() < 8 else 14, Color(BONE, on), 1)
+	if p.forge >= 0 and p.alive: _icon(Vector2(x + w - 62, y + 12) if tall else Vector2(x + w - 13, y + 36), WeightView.ICON[p.forge], 20)
+	elif p.kills > 0: _text(bold, Vector2(x + w - 56, y + 13) if tall else Vector2(x + w - 6, y + 36), "×%d" % p.kills, 16, Color(EMBER, on), 2 if not tall else 0)
+	for k in int(sim.rules.hp):
+		var r := Rect2(x + w - 44 + k * 14, y + 7, 11, 10) if tall else Rect2(x + 12 + k * 17, y + 31, 14, 10)
+		pad.draw_rect(r, team[i] if k < p.hp else Color(0.29, 0.25, 0.26, on))
+		if hurt[i] > 0 and k >= p.hp and k < p.hp + lost[i]: pad.draw_rect(r.grow(6.0 * (1.0 - hurt[i])), Color(1.0, 0.93, 0.84, hurt[i]))
 
 func _icon(at: Vector2, k: int, size: float, a := 1.0) -> void:
 	var s := size * 1.95

@@ -32,7 +32,7 @@ func think(sim: Weight) -> Array:
 	grip = -1
 	hung = 0
 	plan -= 1
-	var here := Weight.cell(p.x, p.y)
+	var here := r.cell(p.x, p.y)
 	if (plan <= 0 or here == goal) and r.tick % 4 == me:
 		plan = 10
 		_heat_map(r)
@@ -96,7 +96,7 @@ func _climb(r: Ring, p: Weight.Player) -> Array:
 		var way := Vector2.ZERO
 		for i in r.tiles.size():
 			if r.tiles[i] == 0 or r.cells[i] != Weight.FREE: continue
-			var m := Weight.mid(i)
+			var m := r.mid(i)
 			var d := Vector2(m.x - p.x, m.y - p.y)
 			if d.length() < best + 4000.0 and d.length() < 27000.0:
 				best = d.length()
@@ -124,7 +124,7 @@ func _verge(r: Ring, x: int, y: int) -> float:
 		rims_of = now
 		rims.resize(r.tiles.size())
 		for i in r.tiles.size(): rims[i] = _rim(r, i % W, i / W)
-	return rims[y * W + x] if x >= 0 and y >= 0 and x < W and y < Weight.H else 1.8
+	return rims[y * W + x] if x >= 0 and y >= 0 and x < W and y < r.H else 1.8
 
 func _rim(r: Ring, x: int, y: int) -> float:
 	var n := 0
@@ -152,7 +152,7 @@ func _place(r: Ring, p: Weight.Player, here: int) -> int:
 	var gifts := {}
 	if picks:
 		for it: Dictionary in r.items:
-			if r.wants(p, it.kind): gifts[Weight.cell(it.x, it.y)] = gifts.get(Weight.cell(it.x, it.y), 0.0) + (9.0 if it.kind >= Ring.TOOL else (4.0 + 0.05 * p.crack if it.kind == Weight.PLATE else 5.0)) * greed
+			if r.wants(p, it.kind): gifts[r.cell(it.x, it.y)] = gifts.get(r.cell(it.x, it.y), 0.0) + (9.0 if it.kind >= Ring.TOOL else (4.0 + 0.05 * p.crack if it.kind == Weight.PLATE else 5.0)) * greed
 	var spots: Array[Vector2] = []
 	var coef: Array[float] = []                      # безоружен: насколько держаться дальше; вооружён: насколько тянет
 	var wish: Array[float] = []                      # удобное расстояние
@@ -244,7 +244,7 @@ func _safe_way(r: Ring, p: Weight.Player, way: Vector2) -> Vector2:
 		for k: float in [0.75, 1.0]:
 			var x := p.x + int(w.x * far * k)
 			var y := p.y + int(w.y * far * k)
-			if not r.under(x, y) or (r.doom.has(Weight.cell(x, y)) and r.doom[Weight.cell(x, y)] < 40): ok = false
+			if not r.under(x, y) or (r.doom.has(r.cell(x, y)) and r.doom[r.cell(x, y)] < 40): ok = false
 		if ok or (turn_ == 0.0 and rng.randf() > 0.55 + skill * 0.45): return w      # новичок иногда ныряет за край сам
 	return Vector2.ZERO
 
@@ -347,7 +347,7 @@ func _find_box(r: Ring, p: Weight.Player) -> int:
 	var out := -1
 	for i in r.cells.size():
 		if r.cells[i] != Weight.CRATE and r.cells[i] != Weight.CHEST: continue
-		var m := Weight.mid(i)
+		var m := r.mid(i)
 		var d := Vector2(m.x - p.x, m.y - p.y).length() * (0.5 if r.cells[i] == Weight.CHEST else 1.0)
 		if d < best and _at_box(r, p, i) >= 0:
 			best = d
@@ -357,7 +357,7 @@ func _find_box(r: Ring, p: Weight.Player) -> int:
 
 func _at_box(r: Ring, p: Weight.Player, i: int) -> int:
 	if r.cells[i] != Weight.CRATE and r.cells[i] != Weight.CHEST: return -1
-	var m := Weight.mid(i)
+	var m := r.mid(i)
 	var d := Vector2i(m.x - p.x, m.y - p.y)
 	if Vector2(d).length() > r.reach(p) + 5000 or r.cast(p.x, p.y, d.x, d.y).z != i: return -1
 	return Weight.angle(d.x, d.y)

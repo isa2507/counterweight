@@ -232,7 +232,7 @@ func _plan() -> void:
 func _dates(span: Array, n: int) -> Array:
 	return range(n).map(func(k): return (int(span[0]) + (int(span[1]) - int(span[0])) * k / maxi(1, n - 1)) * TPS)
 
-static func _whole(t: PackedByteArray) -> bool:
+func _whole(t: PackedByteArray) -> bool:
 	var line := [HUB]
 	var seen := {HUB: true}
 	var n := 0

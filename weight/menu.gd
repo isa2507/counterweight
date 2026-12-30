@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "11"
+const VERSION := "12"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -59,7 +59,7 @@ var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0}      # что выставлено в мастерской
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
 const BUILD := ["пустой", "Таран", "Взрыв", "Рикошет", "все усиления"]
 var bell: Callable                    # звук: имя
 
@@ -127,7 +127,7 @@ func _tap(what: String) -> void:
 		if knocks >= 5: master = true
 	elif what.begins_with("lab_") and what != "lab_out":                     # мастерская: выбор по кругу
 		var k := what.trim_prefix("lab_")
-		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2, "ring": 2}[k]
+		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2, "ring": 3}[k]
 		if k == "league": ladder.jump(lab.league)
 	elif what.begins_with("opt_"):
 		var key := what.trim_prefix("opt_")
@@ -448,7 +448,7 @@ func _lab(o: Vector2, w: float) -> void:
 	var x := left + 32
 	var rows := [
 		["Арена", WeightLadder.ARENAS[lab.arena], "lab_arena"], ["Боец на старте", BUILD[lab.forge], "lab_forge"],
-		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"], ["Бой", "«Выбей с арены»" if lab.ring else "обычный", "lab_ring"]]
+		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"], ["Бой", ["8 бойцов", "«Выбей с арены»", "4 бойца и стены"][lab.ring], "lab_ring"]]
 	for i in rows.size():
 		var y := 112.0 + i * 90
 		_text(hud.font, o + Vector2(x, y + 40), rows[i][0], 25, DIM, 1)
@@ -491,7 +491,7 @@ func _road(at: Vector2, w: float) -> void:
 
 ## Кто в следующем бою: три соперника, у каждого счёт до его шлема.
 func _next(r: Rect2, go_: String) -> void:
-	_text(hud.font, r.position + Vector2(0, 20), "Следующий бой", 23, DIM, 1)
+	_text(hud.font, r.position + Vector2(0, 20), "Эти трое и ещё четверо", 23, DIM, 1)
 	_text(hud.bold, r.position + Vector2(r.size.x, 20), WeightLadder.ARENAS[ladder.arena], 25, BONE, 2)
 	var gap := 14.0
 	var cw := (r.size.x - 2 * gap) / 3

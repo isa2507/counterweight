@@ -4,12 +4,12 @@ extends SceneTree
 ## особое: gift=ход,жар,цепь (игрок m%4 начинает с уровнями), nopick (он не собирает усиления), nograb (не отбирает), taps (бьёт только тапом), nopull (не подтягивается)
 func meet(z: Weight) -> bool:                      # открылась ли пешая дорога хоть между двумя бойцами
 	for a in z.players:
-		var i0 := Weight.cell(a.x, a.y)
+		var i0 := z.cell(a.x, a.y)
 		var seen := {i0: true}
 		var q := [i0]
 		while not q.is_empty():
 			var i: int = q.pop_back()
-			for b in z.players: if b.id != a.id and b.alive and Weight.cell(b.x, b.y) == i: return true
+			for b in z.players: if b.id != a.id and b.alive and z.cell(b.x, b.y) == i: return true
 			for d in Weight.DIRS:
 				var v := Vector2i(i % 15, i / 15) + d
 				if z.at(v.x, v.y) == Weight.FREE and not seen.has(v.y * 15 + v.x):

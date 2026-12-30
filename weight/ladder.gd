@@ -21,8 +21,9 @@ static func league(r: int) -> int: return r / 2
 const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
 const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото"]
 const ARENAS := ["Литейная", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
-const PRIZE := [30, 14, 2, -6]        # очки за место
-const EARLY := [30, 14, 4, 0]         # на первых двух рангах не отнимаем
+const PRIZE := [36, 22, 14, 8, 3, 0, -4, -6]      # очки за место из восьми
+const EARLY := [36, 22, 14, 10, 6, 4, 2, 0]       # на первых двух рангах не отнимаем
+const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
 const KILL := 3
 const REVENGE := 8
 const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
@@ -54,6 +55,7 @@ var core := 0
 var metal := 0
 var drill := false                    # разминку прошёл
 var dash := false                     # знает про рывок и новый отбив: прошёл разминку 11-й версии или видел подсказки
+var eight := false                    # видел подсказки боя на восьмерых
 var edge := false                     # прошёл разминку «Выбей с арены»
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
@@ -109,7 +111,7 @@ func result(place: int, beaten: Array, killer: int) -> Dictionary:
 	var rows := []
 	fights += 1
 	var prize: int = (EARLY if rank < 2 else PRIZE)[place - 1]
-	rows.append([["Победа", "2-е место", "3-е место", "4-е место"][place - 1], prize])
+	rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
 	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])
 	streak = streak + 1 if place == 1 else 0
@@ -122,6 +124,7 @@ func result(place: int, beaten: Array, killer: int) -> Dictionary:
 	while top() >= 0 and points >= top(): rank += 1
 	var fresh := []                                  # шлемы, взятые этим боем
 	for i: int in beaten:
+		if i < 0: continue
 		taken[i] += 1
 		if taken[i] == TROPHY: fresh.append(i)
 	var was_foe := foe
@@ -153,7 +156,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "count", "next", "arena", "shop"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop"]
 
 func pack() -> String:
 	var d := {}

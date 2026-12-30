@@ -68,7 +68,7 @@ func _init() -> void:
 				for x in range(1, 14):
 					var i := y * 15 + x
 					for j: int in [y * 15 + 14 - x, (8 - y) * 15 + x]: even = even and z.tiles[i] == z.tiles[j] and z.cells[i] == z.cells[j] and z.loot.get(i, -1) == z.loot.get(j, -1)
-			ok("арена %d, вариант %d: четыре четверти одинаковы, плита цельная" % [a, m], even and Ring._whole(z.tiles) and Ring.SPAWN.all(func(q): return z.empty(q.x, q.y)))
+			ok("арена %d, вариант %d: четыре четверти одинаковы, плита цельная" % [a, m], even and z._whole(z.tiles) and Ring.SPAWN.all(func(q): return z.empty(q.x, q.y)))
 
 	# удар
 	var a1 := hit_fly(0, 1); var a2 := hit_fly(0, 2); var b2 := hit_fly(90, 2)
@@ -156,7 +156,7 @@ func _init() -> void:
 			if e.e == "doom": for i in e.cells: red[i] = s.tick
 			if e.e == "sink":
 				warn = warn and red.has(e.c) and s.tick - red[e.c] >= 149
-		if s.tick % 60 == 0 and s.doom.is_empty(): whole = whole and Ring._whole(s.tiles)
+		if s.tick % 60 == 0 and s.doom.is_empty(): whole = whole and s._whole(s.tiles)
 		if s.over: break
 	ok("каждая плита перед падением краснеет 2,5 секунды", warn)
 	ok("оставшийся кусок всегда цельный", whole)
