@@ -10,7 +10,7 @@ func _initialize() -> void:
 		await process_frame
 		g.ladder.keep = false
 		g.set_physics_process(false)
-		g.start(0)
+		g.start(0, true)
 		g.wait = 0
 		var b := RingBot.new(0, 100 + n, 1.0)
 		b.sleep = 0

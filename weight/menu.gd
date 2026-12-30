@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "10"
+const VERSION := "11"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -46,6 +46,7 @@ func _settings_data(write: bool) -> void:
 
 var screen := ""                      # "", home, result, looks, free, pause
 var mode := 1                         # чей это итог или пауза
+var edge := false                     # и это был бой «Выбей с арены»
 var head := ""                        # заголовок итога
 var won := {}                         # итог лестницы из WeightLadder.result
 var lines: PackedStringArray = []     # цифры боя
@@ -58,7 +59,7 @@ var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "classic": 0}      # что выставлено в мастерской
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0}      # что выставлено в мастерской
 const BUILD := ["пустой", "Таран", "Взрыв", "Рикошет", "все усиления"]
 var bell: Callable                    # звук: имя
 
@@ -126,7 +127,7 @@ func _tap(what: String) -> void:
 		if knocks >= 5: master = true
 	elif what.begins_with("lab_") and what != "lab_out":                     # мастерская: выбор по кругу
 		var k := what.trim_prefix("lab_")
-		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2, "classic": 2}[k]
+		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2, "ring": 2}[k]
 		if k == "league": ladder.jump(lab.league)
 	elif what.begins_with("opt_"):
 		var key := what.trim_prefix("opt_")
@@ -134,7 +135,7 @@ func _tap(what: String) -> void:
 			set(key,not get(key))
 			_settings_data(true)
 			queue_redraw()
-	elif what in ["looks", "free","settings","rivals","league"]: open(what)
+	elif what in ["looks", "free", "edge", "settings", "rivals", "league"]: open(what)
 	elif what == "back":
 		if screen == "looks": ladder.save()
 		open("home")
@@ -207,18 +208,25 @@ func _mode_link(r: Rect2, action: String, label: String) -> void:
 	areas.append([r,action])
 	_plate(r, Color("655647") if down == action else Color("77644e"), 10)
 	_plate(r.grow(-1.5), Color("4a372b") if down == action else Color("201b17"), 9)
-	var at := r.position + Vector2(36, r.size.y / 2)
+	var at := r.position + Vector2(36 if r.size.x > 250 else 28, r.size.y / 2)      # на узком экране значок ближе к краю
 	if action == "free":
 		for sign_ in [-1,1]:
 			var d := Vector2(sign_, -1)
 			draw_line(at - d * 14, at + d * 14, BONE, 4.0, true)
 			draw_line(at - d * 9 - Vector2(6, 6 * sign_), at - d * 9 + Vector2(6, 6 * sign_), BONE, 3.0, true)
+	elif action == "edge":                             # плита над провалом и тот, кто с неё летит
+		draw_rect(Rect2(at + Vector2(-17, -13), Vector2(24, 24)), BONE, false, 3.0)
+		draw_line(at + Vector2(-9, 3), at + Vector2(9, -15), Color("ff5a36"), 3.5, true)
+		draw_polyline(PackedVector2Array([at + Vector2(1, -17), at + Vector2(12, -18), at + Vector2(11, -7)]), Color("ff5a36"), 3.5, true)
+		draw_circle(at + Vector2(-9, 3), 4.5, BONE, true, -1, true)
 	else:
 		for rad in [14,8]: draw_arc(at, rad, 0, TAU, 34, BONE, 2.3, true)
 		draw_circle(at, 3, BONE, true, -1, true)
-	var fresh := action == "drill" and not ladder.edge       # новые правила стоит попробовать до боя
-	_text(hud.bold, r.get_center() + Vector2(17, -12 if fresh else -1), label, 24, BONE, 0, r.size.x - 72)
-	if fresh: _text(hud.bold, r.get_center() + Vector2(17, 17), "новые правила", 17, Color("ff5a36"), 0, r.size.x - 72)
+	var fresh := action == "drill" and not ladder.dash       # новый приём стоит попробовать до боя
+	var mid := Vector2((at.x + 22 + r.end.x - 10) / 2, r.get_center().y)
+	var wide := r.end.x - at.x - 36
+	_text(hud.bold, mid + Vector2(0, -12 if fresh else -1), label, 24, BONE, 0, wide)
+	if fresh: _text(hud.bold, mid + Vector2(0, 17), "новое: рывок", 17, Color("ff5a36"), 0, wide)
 
 func _gear(at: Vector2) -> void:
 	areas.append([Rect2(at - Vector2(36,36), Vector2(72,72)), "settings"])
@@ -306,7 +314,7 @@ func _arena(at: Vector2, w: float, league: int) -> void:
 
 func _home() -> void:
 	var s := size
-	var w := minf(1450.0,s.x-94)
+	var w := minf(1450.0,s.x-94-hud.nook*3.2)
 	var o := (s-Vector2(w,720))/2
 	var left := w*0.31
 	var mid := w*0.435
@@ -345,7 +353,7 @@ func _home() -> void:
 	_gear(side+Vector2(right-34,70))
 	_text(hud.font,side+Vector2(0,70),"Версия "+VERSION,17,DIM,1)
 	areas.append([Rect2(side+Vector2(0,40),Vector2(115,60)),"version"])
-	var row := Rect2(side+Vector2(0,167),Vector2(right,170))
+	var row := Rect2(side+Vector2(0,122),Vector2(right,170))
 	areas.append([row,"rivals"])
 	for n in 3:
 		var q := row.get_center()+Vector2((n-1)*right*0.267,-20)
@@ -355,9 +363,10 @@ func _home() -> void:
 		draw_arc(q,36,0,TAU,48,Color("896747"),1.5,true)
 	_text(hud.bold,row.get_center()+Vector2(-7,51),"Соперники",22,BONE)
 	_chevron(row.get_center()+Vector2(82,51),8,DIM)
-	_mode_link(Rect2(side+Vector2(0,360),Vector2(right,82)),"free","Вольный бой")
-	_mode_link(Rect2(side+Vector2(0,459),Vector2(right,82)),"drill","Разминка")
-	if master: _btn(Rect2(side+Vector2(0,573),Vector2(right,77)),"Мастерская","lab",false,22)
+	_mode_link(Rect2(side+Vector2(0,310),Vector2(right,78)),"drill","Разминка")
+	_mode_link(Rect2(side+Vector2(0,400),Vector2(right,78)),"free","Вольный бой")
+	_mode_link(Rect2(side+Vector2(0,490),Vector2(right,78)),"edge","Выбей с арены")
+	if master: _btn(Rect2(side+Vector2(0,589),Vector2(right,77)),"Мастерская","lab",false,22)
 	else:
 		_text(hud.bold,side+Vector2(right/2,606),"%d / %d" % [ladder.wins,ladder.fights],26,BONE)
 		_text(hud.font,side+Vector2(right/2,641),"Победы / Бои",18,DIM)
@@ -405,16 +414,18 @@ func _draw() -> void:
 			_next(Rect2(o + Vector2(half + 44, 52), Vector2(w - half - 44, 616)), "В бой")
 		"result": _result(o, w, half)
 		"looks": _looks(o, w)
-		"free":
+		"free", "edge":
 			_seal(Vector2(s.x / 2, o.y + 330), 400, Color(1, 1, 1, 0.92))
 			draw_rect(Rect2(s.x / 2 - 300, o.y + 225, 600, 450), INK)
-			_text(hud.bold, Vector2(s.x / 2, o.y + 130), "Вольный бой", 56, BONE)
-			_text(hud.font, Vector2(s.x / 2, o.y + 192), "Без очков: проверить себя или арену", 24, BONE)
+			_text(hud.bold, Vector2(s.x / 2, o.y + 130), "Вольный бой" if screen == "free" else "Выбей с арены", 56, BONE)
+			_text(hud.font, Vector2(s.x / 2, o.y + 192), "Без очков: проверить себя или арену" if screen == "free" else "Другой бой, без очков: стен нет, соперников выбивают за край", 24, BONE, 0, s.x - 80)
 			var r := Rect2(s.x / 2 - 260, o.y + 250, 520, 74)
 			_btn(r, "Соперники: " + POWER[power], "power", false, 26)
 			_btn(Rect2(r.position + Vector2(0, 90), r.size), "Арена: " + TOUR[tour], "tour", false, 26)
-			_btn(Rect2(r.position + Vector2(0, 196), Vector2(520, 88)), "В бой", "play_free", true, 34)
-			_btn(Rect2(r.position + Vector2(0, 300), r.size), "Назад", "back", false, 26)
+			_btn(Rect2(r.position + Vector2(0, 196), Vector2(520, 88)), "В бой", "play_" + screen, true, 34)
+			var wide := 520.0 if screen == "free" else 250.0
+			_btn(Rect2(r.position + Vector2(0, 300), Vector2(wide, 74)), "Назад", "back", false, 26)
+			if screen == "edge": _btn(Rect2(r.position + Vector2(270, 300), Vector2(wide, 74)), "Разминка", "drill_edge", false, 26)
 		"lab": _lab(o, w)
 		"pause":
 			_seal(Vector2(s.x / 2, o.y + 330), 330, Color(1, 1, 1, 0.95))
@@ -437,7 +448,7 @@ func _lab(o: Vector2, w: float) -> void:
 	var x := left + 32
 	var rows := [
 		["Арена", WeightLadder.ARENAS[lab.arena], "lab_arena"], ["Боец на старте", BUILD[lab.forge], "lab_forge"],
-		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"], ["Правила боя", "старые, как в 9.2" if lab.classic else "новые: выбей с арены", "lab_classic"]]
+		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"], ["Бой", "«Выбей с арены»" if lab.ring else "обычный", "lab_ring"]]
 	for i in rows.size():
 		var y := 112.0 + i * 90
 		_text(hud.font, o + Vector2(x, y + 40), rows[i][0], 25, DIM, 1)
@@ -517,7 +528,7 @@ func _result(o: Vector2, w: float, half: float) -> void:
 	if mode != 1 or won.is_empty():                   # вольный бой и разминка: только цифры
 		for i in lines.size(): _text(hud.font, o + Vector2(0, 150 + i * 36), lines[i], 24, DIM, 1, w)
 		_btn(Rect2(o + Vector2(0, 590), Vector2(240, 78)), "В мастерскую" if mode == 3 else "В меню", "lab" if mode == 3 else "home")
-		_btn(Rect2(o + Vector2(260, 590), Vector2(w - 260, 78)), "Ещё бой" if mode >= 2 else "В бой", {2: "play_free", 3: "play_lab"}.get(mode, "fight"), true, 34)
+		_btn(Rect2(o + Vector2(260, 590), Vector2(w - 260, 78)), "Ещё бой" if mode >= 2 else "В бой", {2: "play_edge" if edge else "play_free", 3: "play_lab"}.get(mode, "fight"), true, 34)
 		return
 	var y := 134.0
 	var edge := half - (222.0 if head == "Победа!" else 0.0)

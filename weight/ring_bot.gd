@@ -8,7 +8,6 @@ var grip := -1                # решил ли бороться, когда п�
 var hung := 0                 # сколько тиков уже висит
 var sway := 0.0
 var box := -1                 # цель - ящик или сундук, а не боец
-var dashes := true            # для замеров
 var saves := true
 var idle := 0
 

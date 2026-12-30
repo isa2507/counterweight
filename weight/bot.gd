@@ -1,6 +1,6 @@
 class_name WeightBot
 extends RefCounted
-## Бот выдаёт такой же ввод, как игрок: стик, бросок с прицелом и отбор. Целится с ошибкой, видит угрозу с задержкой.
+## Бот выдаёт такой же ввод, как игрок: стик, бросок с прицелом, отбор, «К ядру», рывок. Целится с ошибкой, видит угрозу с задержкой.
 
 const U := Weight.U
 const W := Weight.W
@@ -38,7 +38,8 @@ var thrown := 0               # сколько бросков уже сдела�
 var thrown_at := 0            # и когда был последний
 var brave := {}               # решил ли отбирать это ядро
 var parry := {}               # решил ли сбить его своим
-var nerve := {}               # и хватит ли выдержки подпустить его в упор
+var duck := {}                # решил ли уйти от него рывком
+var dashes := true            # для замеров: рвётся ли
 var parries := true           # для замеров: сбивает ли ядра
 var dist := PackedInt32Array()
 var from := PackedInt32Array()
@@ -79,13 +80,14 @@ func think(sim: Weight) -> Array:
 		goal = _spot(sim, p) if tutor else _choose(sim, p, here)
 	var go := _follow(sim, p, here)
 	if calm and not tutor:
-		return [int(go.x * 45), int(go.y * 45), 0, -1, 0, 0]
+		return [int(go.x * 45), int(go.y * 45), 0, -1, 0, 0, 0]
 	if tutor:
 		_lesson(sim, p)
-		return [int(go.x * 60), int(go.y * 60), int(press), aim, 0, 0]
+		return [int(go.x * 60), int(go.y * 60), int(press), aim, 0, 0, 0]
 	var foe := _nearest(sim, p)
 	_hands(sim, p, foe)
 	var grab := 0
+	var dash := 0
 	var c := _threat(sim, p)
 	if c != null:
 		alarm = sim.tick
@@ -97,22 +99,38 @@ func think(sim: Weight) -> Array:
 		else:
 			go = _aside(sim, p, c, Vector2(c.vx, c.vy))
 			if parry.get(c.id, false) and c.state == Weight.FLY and _counter(sim, p, c): go = Vector2.ZERO
-	return [int(go.x * 100), int(go.y * 100), int(press), aim, grab, int(jump)]
+			elif c.hits() and duck.get(c.id, false) and (away.length() - 6600.0) / maxf(1.0, Vector2(c.vx, c.vy).length()) < 9.0: dash = 1
+	elif p.forge == Weight.SPEED and foe != null and foe.safe < 4 and rng.randf() < 0.15 * skill + 0.03:      # Таран: влететь во врага
+		var d := Vector2(foe.x - p.x, foe.y - p.y)
+		if d.length() < 21000 and sim.can_dash(p):
+			go = d.normalized()
+			dash = 1
+	if dash == 1:
+		var way := _dive(sim, p, go) if dashes and sim.can_dash(p) else Vector2.ZERO
+		if way == Vector2.ZERO: dash = 0
+		else: go = way
+	return [int(go.x * 100), int(go.y * 100), int(press), aim, grab, int(jump), dash]
 
-## Летит в меня: сбить своим ядром. Опытный ждёт, пока подлетит ближе: отбил в упор - ответ сразу с силой 2.
+## Летит в меня: сбить своим ядром. Слабое против сильного не поможет, тогда остаётся уходить.
 func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> bool:
 	var own := sim.cores[me]
-	if nerve.get(c.id, false) and quick == 0 and sim.parry(p) == 1:
-		press = p.core == me
-		if press: aim = Weight.angle(c.x - p.x, c.y - p.y)
-		return true
 	if p.core == me:
+		if own.wound >= sim.rules.wind and not sim.holds(sim.level(own.heat), c.power): return false
 		press = own.wound < sim.rules.wind
-		aim = Weight.angle(c.x - p.x, c.y - p.y)
-	elif p.core < 0 and own.state == Weight.HOME and quick == 0 and not p.down:
-		press = true
-		aim = Weight.angle(c.x - p.x, c.y - p.y)
-	return false
+	elif p.core < 0 and own.state == Weight.HOME and quick == 0 and not p.down and sim.holds(1, c.power): press = true
+	else: return false
+	aim = Weight.angle(c.x - p.x, c.y - p.y)
+	return true
+
+## Куда рвануть от ядра: вбок, но не на плиту, которая сейчас упадёт, и не в стену.
+func _dive(sim: Weight, p: Weight.Player, way: Vector2) -> Vector2:
+	var far := float(Weight.per(sim.rules.dash_v)) * int(sim.rules.dash)
+	for turn_: float in [0.0, 0.5, -0.5, 1.0, -1.0]:
+		var w := way.rotated(turn_)
+		var x := p.x + int(w.x * far)
+		var y := p.y + int(w.y * far)
+		if not sim._blocked(p.x + int(w.x * 5000), p.y + int(w.y * 5000)) and sim.inside(x, y) and not hot.has(Weight.cell(x, y)): return w
+	return Vector2.ZERO
 
 func _nearest(sim: Weight, p: Weight.Player) -> Weight.Player:
 	var out: Weight.Player = null
@@ -135,7 +153,7 @@ func _danger(sim: Weight) -> void:
 	for i: int in sim.grates:                      # пар: слабый замечает позже
 		for ahead: int in [0, 25, 50, 70].slice(0, 2 + int(skill * 3)):
 			if sim.vent(i, ahead).x > 1 and sim.cells[i] == Weight.FREE: hot[i] = true
-	if sim.phase < Weight.PRESS.size() - 1 and sim.tick > int(sim.rules.press[sim.phase]) * 60 - 200:
+	if sim.phase < Weight.PRESS.size() - 1 and sim.tick > int(sim.rules.press[sim.phase]) * 60 - int(lerpf(110, 172, skill)):      # плиты краснеют: слабый спохватится позже
 		var v: Vector2i = Weight.PRESS[sim.phase + 1]
 		for i in W * H:
 			if i % W < v.x or i % W >= W - v.x or i / W < v.y or i / W >= H - v.y: hot[i] = true
@@ -292,7 +310,6 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		sleep = 0
 		return
 	if p.hook or p.pull > 0: return
-	if c.warm > sim.rules.hot - react and foe != null: return      # ядро только что вернулось: нужен миг, чтобы прицелиться
 	if c.warm > 0 and foe != null and sim.near(p, foe.x, foe.y, 60000):      # прилетел с горячим ядром: бить сразу
 		press = true
 		aim = Weight.angle(foe.x - p.x, foe.y - p.y)
@@ -441,7 +458,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 			seen.erase(c.id)
 			brave.erase(c.id)
 			parry.erase(c.id)
-			nerve.erase(c.id)
+			duck.erase(c.id)
 			continue
 		var d := Vector2(p.x - c.x, p.y - c.y)
 		var v := Vector2(c.vx, c.vy)
@@ -451,7 +468,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
 			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
-			nerve[c.id] = rng.randf() < 1.4 * (skill - 0.4)
+			duck[c.id] = rng.randf() < 0.15 + 0.6 * skill
 			brave[c.id] = grabs and rng.randf() < lerpf(-0.25, 0.20, skill) + brave_
 		if sim.tick - seen[c.id] >= react: return c
 	for q in sim.players:                          # чужой прицел лёг на меня: уйти с линии

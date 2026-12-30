@@ -39,6 +39,9 @@ func _init() -> void:
 			if slot == 0:
 				if odd.begins_with("gift="): sim.players[i].up = Array(odd.trim_prefix("gift=").split(",")).map(func(v): return int(v))
 				sim.players[i].forge = sim.players[i].up.find(3)
+				sim.players[i].charge = sim.rules.charge
+				if odd == "nodash": b.dashes = false
+				if odd == "noparry": b.parries = false
 				if odd == "nopick": b.picks = false
 				if odd == "nograb": b.grabs = false
 				if odd == "taps": b.taps = true

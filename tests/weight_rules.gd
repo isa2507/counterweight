@@ -257,7 +257,7 @@ func _init() -> void:
 		if r == "нет": r = ev.filter(func(e): return e.e == "miss").map(func(e): return e.why)[0] if has(ev, "miss") else "нет"
 		marks_[r] = marks_.get(r, 0) + 1
 		if r == "отбор" and (c.by != 0 or s.players[0].core != 1 or s.level(c.heat) != 3 or s.players[0].hp != 3): ok("отобранное в руках и на ступень сильнее", false, [c.by, c.heat])
-	ok("отбор выходит только в узком окне 4-8 тиков", marks_.get("отбор", 0) >= 4 and marks_.get("отбор", 0) <= 8, marks_)
+	ok("отбор выходит только в узком окне 6-10 тиков", marks_.get("отбор", 0) >= 6 and marks_.get("отбор", 0) <= 10, marks_)
 	print("     (окно отбора, тиков: ", marks_, ")")
 	s = clear()                                      # нажал отбор и тут же бросок: своё гаснет, лишних бросков нет
 	put(s, 0, 7.5, 4.5); put(s, 1, 1, 8)
@@ -308,29 +308,35 @@ func _init() -> void:
 	# ядро в ядро
 	s = clear()
 	put(s, 0, 2, 4.5); put(s, 1, 13, 4.5)
-	shot(s, 0, 6, 4.5, 3); s.cores[0].ang = 0; s._speed(s.cores[0], 540)
-	shot(s, 1, 9, 4.5, 1)
-	ev = run(s, 30)
-	ok("сшибка вдали от бойцов: оба ядра вернулись холодными, никого не задело", has(ev, "clash") == 1 and s.cores[0].warm == 0 and s.cores[1].warm == 0 and s.players[0].hp == 3 and s.players[1].hp == 3, [has(ev, "clash"), s.cores[0].warm, s.cores[1].warm, s.players[1].hp])
-	# в упор: сосед бросил раньше и сильнее, я отбил у себя под носом
-	var close := func(mine: int, his: int, x := 5.0, first := 0) -> Array:
+	# равные отлетают, сильное сбивает слабое и летит дальше, став на ступень слабее
+	var meet := func(mine: int, his: int) -> Array:
 		var z := clear()
-		put(z, 0, 4, 4.5); put(z, 1, 11, 4.5)
-		z.tick = 50
-		shot(z, 0, 4.2, 4.5, mine); z.cores[0].ang = 0; z._speed(z.cores[0], 380)
-		shot(z, 1, x, 4.5, his)
-		z.cores[0].born = 40
-		z.cores[1].born = 40 + first
-		var got := run(z, 1).filter(func(e): return e.e == "clash")
-		return [got.size(), got[0].hot if got.size() else -9, z.cores[0].warm_lv if z.cores[0].warm > 0 else 0, z.cores[1].warm_lv if z.cores[1].warm > 0 else 0]
-	var rise := []
-	for q in [[1, 1], [1, 2], [1, 3], [2, 3], [3, 1], [3, 2]]: rise.append(close.call(q[0], q[1], 5.0, -20))
-	ok("отбил в упор: раскалено только моё ядро и всегда силой 2, чем бы ни бросили", rise.all(func(q): return q == [1, 0, 2, 0]), rise)
-	ok("бросил первым - сбитое ядро холодное, даже если сшиблись рядом с тобой", close.call(3, 1, 5.0, 20) == [1, -1, 0, 0] and close.call(1, 1, 5.0, 0) == [1, -1, 0, 0], [close.call(3, 1, 5.0, 20), close.call(1, 1, 5.0, 0)])
-	ok("третья в третью - взрыв, раскалённых нет", close.call(3, 3, 5.0, -20) == [1, -1, 0, 0], close.call(3, 3, 5.0, -20))
-	# подсказка на кнопке и круг вокруг бойца не врут: тап по ним кончается тем, что обещано
+		put(z, 0, 2, 4.5); put(z, 1, 13, 4.5)
+		shot(z, 0, 6, 4.5, mine); z.cores[0].ang = 0; z._speed(z.cores[0], z.rules.fly[mine - 1])
+		shot(z, 1, 7.2, 4.5, his)
+		var got := []
+		while got.is_empty() and z.tick < 30: got = run(z, 1).filter(func(e): return e.e == "clash")
+		var a := z.cores[0]
+		var b := z.cores[1]
+		return [got.size(), got[0].win if got.size() else -9, a.power if a.state == Weight.FLY else 0, b.power if b.state == Weight.FLY else 0, a.warm + b.warm, z.players[0].hp + z.players[1].hp]
+	var table := []
+	for q in [[1, 1], [2, 2], [2, 1], [3, 1], [3, 2], [1, 3], [2, 3]]: table.append(meet.call(q[0], q[1]))
+	ok("равные отлетают, сильное пробивает слабое и слабеет на ступень, усиления никому", table == [[1, -1, 0, 0, 0, 6], [1, -1, 0, 0, 0, 6], [1, 0, 1, 0, 0, 6], [1, 0, 2, 0, 0, 6], [1, 0, 2, 0, 0, 6], [1, 1, 0, 2, 0, 6], [1, 1, 0, 2, 0, 6]], table)
+	s = clear()
+	put(s, 0, 2, 4.5); put(s, 1, 13, 4.5)
+	shot(s, 0, 6, 4.5, 3); s.cores[0].ang = 0; s._speed(s.cores[0], 540)
+	shot(s, 1, 7.2, 4.5, 3)
+	ev = run(s, 10)
+	ok("третья в третью - взрыв, никого не ранит", has(ev, "boom") == 1 and s.players[0].hp == 3 and s.players[1].hp == 3, [has(ev, "boom")])
+	s = clear()
+	put(s, 0, 4, 4.5); put(s, 1, 9, 4.5)
+	shot(s, 0, 4.3, 4.5, 1); s.cores[0].ang = 0; s._speed(s.cores[0], 380)
+	shot(s, 1, 6, 4.5, 3)
+	ev = run(s, 40)
+	ok("пробившее слабое ядро добивает силой 2", s.players[0].hp == 1 and has(ev, "clash") == 1, [s.players[0].hp, has(ev, "clash")])
+	# подсказка на кнопке не врёт: «Сбей!» - тап спасёт, «Уйди!» - тап не спасёт
 	var fibs := []
-	var said := [0, 0, 0, 0]
+	var said := {1: 0, 0: 0, -1: 0}
 	for power in [1, 2, 3]:
 		for step in 46:
 			for tilt in [0, 60]:
@@ -339,21 +345,41 @@ func _init() -> void:
 				var u := shot(z, 1, 4.3 + step * 0.1, 4.5, power)
 				if tilt: u.ang = Weight.angle(z.players[0].x - u.x, z.players[0].y + 2500 - u.y)      # летит не точно в середину
 				z._speed(u, z.rules.fly[power - 1])
-				var when := z.parry(z.players[0])
-				said[when] += 1
-				if when == 0: continue
+				var may := z.answer(z.players[0])
+				said[may] += 1
+				if may == 0: continue
 				var got := run(z, 4, [[0, 0, 1, -1, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
 				got.append_array(run(z, 70))
-				var hit_ := has(got, "hit") > 0
-				var hot_: bool = got.any(func(e): return e.e == "clash" and e.hot == 0)
-				if hit_ != (when == 3) or hot_ != (when == 2): fibs.append([power, step, tilt, when, hit_, hot_])
-	ok("«Сейчас!» - в упор, «Сбей!» - просто отбил, поздно - удар: %d проверок" % (said[1] + said[2] + said[3]), said[1] > 40 and said[2] > 40 and said[3] > 10 and fibs.size() <= 6, [said, fibs.size(), fibs.slice(0, 14)])
+				if (has(got, "hit") > 0) != (may < 0): fibs.append([power, step, tilt, may, has(got, "hit"), has(got, "clash")])
+	ok("«Сбей!» - тап спасёт, «Уйди!» - не спасёт: %d проверок" % (said[1] + said[-1]), said[1] > 25 and said[-1] > 25 and fibs.size() <= 4, [said, fibs.size(), fibs.slice(0, 14)])
+
+	# рывок
 	s = clear()
-	put(s, 0, 4, 4.5); put(s, 1, 11, 4.5)
-	s.cores[0].warm = s.rules.hot; s.cores[0].warm_lv = s.rules.glow
-	run(s, 14, throwing(1, 0))
-	ev = run(s, 2, throwing(0, 0))
-	ok("раскалённое сразу летит с силой 2", ev.filter(func(e): return e.e == "throw" and e.power == 2).size() == 1, ev)
+	put(s, 0, 3.5, 4.5); put(s, 1, 13, 4.5)
+	run(s, 14, [[0, 100, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("рывок переносит чуть дальше двух клеток и остывает", absi(s.players[0].y - 45000 - 22900) < 2500 + 14 * 520 and s.players[0].y > 65000 and s.players[0].dash == 0 and s.players[0].dash_cd > 180, [s.players[0].y, s.players[0].dash_cd])
+	var missed := []
+	for lag in range(0, 40, 2):                        # ядро летит, рывок вдоль него: сквозь или попадание
+		s = clear()
+		put(s, 0, 3.5, 4.5); put(s, 1, 13, 4.5)
+		shot(s, 1, 9, 4.5, 3)
+		run(s, lag)
+		ev = run(s, 1, [[100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE]) + run(s, 60)
+		missed.append([has(ev, "dodge"), has(ev, "hit")])
+	ok("вовремя - ядро проходит сквозь, рано или поздно - попадает", missed.has([1, 0]) and missed.has([0, 1]) and not missed.has([1, 1]), missed)
+	s = clear()
+	put(s, 0, 4.5, 4.5); put(s, 1, 6.5, 4.5); put(s, 2, 1, 8.5); put(s, 3, 14, 8.5)
+	run(s, 14, [[100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("без перековки рывок никого не бьёт и проходит насквозь", s.players[1].hp == 3 and s.players[0].x > s.players[1].x - 10000, [s.players[1].hp, s.players[0].x, s.players[1].x])
+	s = clear()
+	put(s, 0, 4.5, 4.5); put(s, 1, 13, 8)
+	block(s, 5, 4, Weight.CRATE)
+	run(s, 14, [[100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("ящик рывку не пройти", s.cells[4 * 15 + 5] == Weight.CRATE and s.players[0].x < 50000, s.players[0].x)
+	s = clear()
+	put(s, 0, 0.5, 4.5)
+	run(s, 14, [[-100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("рывок не выносит за борт", s.players[0].x >= Weight.BR, s.players[0].x)
 
 	# расплата за промах полным броском
 	var miss := func(rules := {}, power := 3, foe_x := 13.5) -> Weight:
@@ -395,19 +421,33 @@ func _init() -> void:
 		if s.wants(s.players[0], k): s.items = [{"x": 45000, "y": 45000, "kind": k, "t": 0}]
 		run(s, 2)
 	ok("первое усиление до 3 перековано, остальные не выше 2", s.players[0].forge == Weight.HEAT and s.players[0].up == [1, 3, 2] and not s.wants(s.players[0], Weight.CHAIN), [s.players[0].forge, s.players[0].up])
-	s = clear(); put(s, 0, 4.5, 4.5); put(s, 1, 10.5, 4.5); put(s, 2, 14, 8.5); put(s, 3, 14, 0.5)
-	s.players[0].up = [3, 0, 0]; s.players[0].forge = Weight.SPEED
-	block(s, 6, 4, Weight.CRATE); block(s, 7, 4, Weight.IRON)
-	c = s.cores[0]; c.x = 125000; c.y = 45000; c.state = Weight.LIE; c.by = 0; c.t = 200
-	ev = run(s, 2, [[0, 0, 0, -1, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE]) + run(s, 70)
-	ok("Таран: пробил ящики по дороге к ядру и задел встречного", has(ev, "pull") == 1 and s.cells[4 * 15 + 6] == Weight.FREE and s.cells[4 * 15 + 7] == Weight.FREE and s.players[1].hp == 2, [has(ev, "pull"), s.cells[4 * 15 + 6], s.cells[4 * 15 + 7], s.players[1].hp, s.players[0].x])
-	ok("Таран остывает почти втрое быстрее", s.players[0].pull_cd < int(s.rules.pull_cd) * 35 / 100, s.players[0].pull_cd)
+	ok("перековки хватает на три применения", s.players[0].charge == 3, s.players[0].charge)
+	s = clear(); put(s, 0, 2.5, 4.5); put(s, 1, 5.3, 4.5); put(s, 2, 14, 8.5); put(s, 3, 14, 0.5)
+	s.players[0].up = [3, 0, 0]; s.players[0].forge = Weight.SPEED; s.players[0].charge = 3
+	block(s, 3, 4, Weight.CRATE); block(s, 4, 4, Weight.IRON)
+	ev = run(s, 14, [[100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("Таран: рывок ломает ящики и бьёт встречного на 1, один раз", s.cells[4 * 15 + 3] == Weight.FREE and s.cells[4 * 15 + 4] == Weight.FREE and s.players[1].hp == 2 and s.players[0].charge == 2, [s.cells[4 * 15 + 3], s.cells[4 * 15 + 4], s.players[1].hp, s.players[0].charge, s.players[0].x])
+	for k in 2:
+		s.players[0].dash_cd = 0
+		ev = run(s, 14, [[-100, 0, 0, -1, 0, 0, 1], Weight.NONE, Weight.NONE, Weight.NONE])
+	ok("после трёх рывков Таран кончился, ход остался на второй ступени", s.players[0].forge == -1 and s.players[0].up == [2, 0, 0] and has(ev, "spent") == 1 and s.wants(s.players[0], Weight.SPEED), [s.players[0].forge, s.players[0].up])
+	s.items = [{"x": s.players[0].x, "y": s.players[0].y, "kind": Weight.SPEED, "t": 0}]
+	run(s, 2)
+	ok("собрал ещё одно - перековка вернулась", s.players[0].forge == Weight.SPEED and s.players[0].charge == 3)
+	var spent := []                                     # тап перековку не тратит, сильный бросок тратит
+	for power in 3:
+		s = clear(); put(s, 0, 7.5, 4.5); put(s, 1, 14, 8.5); put(s, 2, 1, 8.5); put(s, 3, 14, 0.5)
+		s.players[0].up = [0, 3, 0]; s.players[0].forge = Weight.HEAT; s.players[0].charge = 3
+		while s.cores[0].state != Weight.HOLD or s.cores[0].wound < s.rules.wind + 1 or s.level(s.cores[0].heat) < power + 1: s.step(throwing(1, 0))
+		s.step(throwing(0, 0))
+		spent.append([s.cores[0].power, s.players[0].charge])
+	ok("слабый бросок перековку не тратит, сильный тратит одно применение", spent == [[1, 3], [2, 2], [3, 2]], spent)
 	var turns := []
 	for forge in [-1, Weight.CHAIN]:
 		s = clear({"range": [90000, 90000, 90000, 90000]}); put(s, 0, 6.5, 4.5); put(s, 1, 14, 8.5); put(s, 2, 1, 8.5); put(s, 3, 14, 0.5)
 		block(s, 5, 4, Weight.PILLAR); block(s, 8, 4, Weight.PILLAR)
 		s.players[0].forge = forge
-		c = shot(s, 0, 7.2, 4.5, 1); c.ang = 0; s._speed(c, 380); c.trait_ = s.mark(s.players[0], 1)
+		c = shot(s, 0, 7.2, 4.5, 2); c.ang = 0; s._speed(c, 380); c.trait_ = s.mark(s.players[0], 2)
 		s.players[0].y = 80000
 		turns.append(has(run(s, 60), "bounce"))
 	ok("Рикошет: на один отскок больше", turns[1] == turns[0] + 1, turns)
@@ -424,6 +464,7 @@ func _init() -> void:
 		var me := s.players[0]
 		me.forge = n % 3
 		me.up[me.forge] = 3
+		me.charge = 3
 		var held: int = [14, 40, 100][rnd.randi() % 3]
 		run(s, held, throwing(1, a))
 		c = s.cores[0]
@@ -439,7 +480,7 @@ func _init() -> void:
 			if s.events.any(func(e): return e.e == "hit"): break
 		if s.events.any(func(e): return e.e == "hit" and e.how == "fly"): continue      # остановилось раньше: попало
 		if absf(end.x - c.x) + absf(end.y - c.y) > 1800: lies.append([n, "место", end, c.x, c.y])
-		if (boom.x >= 0) != (me.forge == Weight.HEAT and power > 1): lies.append([n, "взрыв", boom, power])
+		if (boom.x >= 0) != (n % 3 == Weight.HEAT and power > 1): lies.append([n, "взрыв", boom, power])
 		if boom.x >= 0 and boom.distance_to(end) > 1800: lies.append([n, "круг", boom, end])
 		if boom.x >= 0 and (s.players[1].hp < 3) != s.near(s.players[1], int(boom.x), int(boom.y), int(s.rules.burst) + Weight.PR / 2) and s.players[1].kx == 0: lies.append([n, "урон", s.players[1].hp])
 		if s.players[0].hp < 3: lies.append([n, "задел себя"])
@@ -740,19 +781,62 @@ func _init() -> void:
 			for k in z.cores:
 				sum = hash([sum, k.x, k.y, k.heat, k.state])
 				if k.state == Weight.FLY and z.at(k.x / 10000, k.y / 10000) in [Weight.PILLAR, Weight.POST]: wrong["ядро в колонне"] += 1
-				if k.x < z.x0 or k.x > z.x1 or k.y < z.y0 or k.y > z.y1: wrong["за бортом"] += 1
+				if (k.x < z.x0 or k.x > z.x1 or k.y < z.y0 or k.y > z.y1) and k.state != Weight.DRAG: wrong["за бортом"] += 1      # цепь тащит ядро из провала
 			for p in z.players:
 				for u in 3: peak[u] = maxi(peak[u], p.up[u])
 				in_box[p.id] = in_box[p.id] + 1 if p.alive and z._blocked(p.x, p.y) else 0
-				if p.alive and (p.x < z.x0 or p.x > z.x1 or p.y < z.y0 or p.y > z.y1) and z.tick % 60 == 30: wrong["за бортом"] += 1
+				if p.alive and p.fall == 0 and (p.x < z.x0 or p.x > z.x1 or p.y < z.y0 or p.y > z.y1) and z.tick % 60 == 30: wrong["за бортом"] += 1
 				if in_box[p.id] > 40: wrong["боец в ящике"] += 1
 		marks.append([sum, z.tick, z.winner])
 	ok("усиления не выше трёх уровней", peak.max() <= 3, peak)
 	ok("матч повторяется до последнего числа", marks[0] == marks[1] and marks[2] == marks[3] and marks[4] == marks[5] and marks[6] == marks[7] and marks[8] == marks[9], marks)
 	ok("никто не застревает и не вылетает", wrong.values().max() == 0, wrong)
+	# обвал
+	s = clear({"press": [4, 6, 8, 10]})
+	put(s, 0, 0.5, 4.5); put(s, 1, 7.5, 4.5); put(s, 2, 0.5, 0.5); put(s, 3, 7.5, 1.5)
+	s.players[2].safe = 30; s.players[2].struck = -500
+	block(s, 0, 7, Weight.CRATE); block(s, 1, 7, Weight.CRATE)
+	s.items = [{"x": 5000, "y": 25000, "kind": Weight.HEAT, "t": 0}]
+	ev = run(s, 4 * 60)
+	ok("за три секунды до обвала предупреждение, плиты ещё целы", has(ev, "warn") == 1 and s.x0 == 0 and s.players[0].hp == 3)
+	ev = run(s, 1)
+	ok("край упал: на красной плите минус одно, на целой ничего", s.x0 == 10000 and s.y0 == 10000 and s.players[0].hp == 2 and s.players[1].hp == 3 and s.players[3].hp == 3 and has(ev, "ruin") == 1, s.players.map(func(p): return p.hp))
+	ok("неуязвимость рывка от обвала не спасает", s.players[2].hp == 2, s.players[2].hp)
+	ok("ящик и усиление упали вместе с плитами", s.cells[7 * 15] == Weight.FREE and s.cells[7 * 15 + 1] == Weight.CRATE and s.items.is_empty())
+	run(s, 40)
+	ok("цепь вытащила на целый пол", s.players.all(func(p): return p.fall == 0 and s.inside(p.x, p.y) and not s._blocked(p.x, p.y)), s.players.map(func(p): return [p.x, p.y, p.fall]))
+	s = clear({"press": [4, 6, 8, 10]})
+	put(s, 0, 0.5, 4.5); put(s, 1, 7.5, 4.5)
+	s.players[0].hp = 1; s.players[0].shover = 1; s.players[0].shoved = 200
+	ev = run(s, 4 * 60 + 2)
+	ok("столкнули на красную плиту: выбит, и засчитано тому, кто толкнул", not s.players[0].alive and s.players[1].kills == 1 and ev.any(func(e): return e.e == "wreck" and e.get("deep", false)), [s.players[0].alive, s.players[1].kills])
+	s = clear({"press": [4, 6, 8, 10]})                 # ядро вернулось, пока тащит из провала, а кнопку уже отпустили
+	put(s, 0, 0.5, 4.5)
+	run(s, 4 * 60 + 1)
+	s.cores[0].state = Weight.BACK; s.cores[0].by = 0; s.cores[0].x = s.players[0].x + 4000; s.cores[0].y = s.players[0].y
+	run(s, 8, [[0, 0, 1, 500, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+	run(s, 40)
+	ok("из провала: кнопку отпустил - ядро не крутится само", s.players[0].core == -1 and s.cores[0].state == Weight.HOME, [s.players[0].core, s.cores[0].state])
+	s = clear({"press": [4, 6, 8, 10], "god": 0})
+	put(s, 0, 0.5, 4.5); s.players[0].hp = 1
+	run(s, 4 * 60 + 60)
+	ok("мастерская: бессмертный переживает и обвал", s.players[0].alive and s.inside(s.players[0].x, s.players[0].y))
+	s = clear({"press": [4, 6, 8, 10]})
+	shot(s, 0, 0.8, 4.5, 3); s.players[0].x = 75000; s.players[0].y = 45000
+	s.tick = 239
+	run(s, 60)
+	ok("ядро над провалом возвращается к хозяину", s.cores[0].state == Weight.HOME, s.cores[0].state)
 	s = clear({"press": [4, 6, 8, 10]})
 	run(s, 11 * 60)
-	ok("борта сходятся до 7 на 5", s.x0 == 40000 and s.y0 == 20000 and s.final())
-	ok("бойцы остаются внутри", s.players.all(func(p): return p.x > s.x0 and p.x < s.x1 and p.y > s.y0 and p.y < s.y1))
+	ok("остаётся островок 7 на 5", s.x0 == 40000 and s.y0 == 20000 and s.final())
+	ok("все живые стоят на нём", s.players.all(func(p): return not p.alive or s.inside(p.x, p.y)))
+	var duel := func(t: int, interval: int) -> Weight:
+		var z := clear({"duel": true, "duel_step": interval})
+		z.tick = t * Weight.TPS - 1
+		z.players[2].alive = false
+		z.players[3].alive = false
+		z.step(STAY)
+		return z
+	ok("остались двое: край рушится раньше, но не позже срока", duel.call(60, 12).rules.press == [72, 84, 96, 108] and duel.call(94, 12).rules.press == [100, 112, 124, 136] and duel.call(60, 0).rules.press == [100, 120, 140, 160])
 	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
 	quit(mini(bad, 1))

@@ -380,24 +380,6 @@ func _hands(p: Player, held: bool, inp: Array) -> void:
 # ---------- рывок ----------
 func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.stun == 0 and p.open == 0 and p.pull == 0
 
-## Короткий бросок телом: пока летишь, ядра проходят сквозь, и гасит то, что несёт после удара.
-func _dash(p: Player, a: int) -> void:
-	p.dash = rules.dash
-	p.dash_cd = rules.dash_cd
-	p.dx = co(a) * per(rules.dash_v) / ONE
-	p.dy = si(a) * per(rules.dash_v) / ONE
-	p.kx = 0
-	p.ky = 0
-	p.ix = 0
-	p.iy = 0
-	p.face = a
-	p.rammed = []
-	p.safe = maxi(p.safe, p.dash + 2)
-	p.hook = false
-	p.leapt = p.fall > 0
-	events.append({"e": "dash", "p": p.id, "x": p.x, "y": p.y, "a": a, "ram": p.forge == SPEED, "air": p.fall > 0})
-	if p.forge == SPEED: _spend(p)
-
 func _rush(p: Player) -> void:
 	p.dash -= 1
 	var ram := p.ramming
@@ -410,25 +392,8 @@ func _rush(p: Player) -> void:
 				if _blocked(x, y): continue
 			p.x = x
 			p.y = y
-	if ram:
-		for q in players:
-			if q.id == p.id or not q.alive or q.safe > 0 or p.rammed.has(q.id) or not near(q, p.x, p.y, 2 * PR + 1200): continue
-			p.rammed.append(q.id)
-			var v := maxi(1, root(p.dx * p.dx + p.dy * p.dy))
-			_hit(q, p.id, rules.ram_power, "ram", p.dx * 1000 / v, p.dy * 1000 / v, (p.x + q.x) / 2, (p.y + q.y) / 2)
+	if ram: _barge(p)
 	if p.dash == 0: p.ramming = false
-
-func _smash(p: Player, x: int, y: int) -> void:
-	for cy in [(y - BR) / U, (y + BR - 1) / U]:
-		for cx in [(x - BR) / U, (x + BR - 1) / U]:
-			if at(cx, cy) == CRATE: _break(cy * W + cx, p.id)
-
-func _spend(p: Player) -> void:
-	if p.forge == SPEED: p.ramming = true
-	p.charge -= 1
-	if p.charge > 0: return
-	events.append({"e": "spent", "p": p.id, "kind": p.forge})
-	p.forge = -1
 
 # ---------- край ----------
 ## Под бойцом нет плиты: повис. Над узким провалом можно пролететь, если несёт быстро.
@@ -808,10 +773,8 @@ func _fly(c: Core) -> void:
 func mark(p: Player, _power: int) -> int: return p.forge if p.forge == HEAT or p.forge == CHAIN else -1
 
 func _throw(p: Player, slip: bool) -> void:
-	var own := p.core == p.id
 	super._throw(p, slip)
 	p.safe = mini(p.safe, rules.safe)                # вернулся на арену и уже бьёт - защита кончилась
-	if own and (p.forge == HEAT or p.forge == CHAIN): _spend(p)
 
 func _rest(c: Core, stuck := 0) -> void:
 	if c.trait_ == HEAT and under(c.x, c.y): _burst(c)
@@ -825,6 +788,9 @@ func _core(c: Core) -> void:
 	if c.state == LIE and not under(c.x, c.y) and players[c.id].alive: c.state = DRAG
 	super._core(c)
 
+## Здесь любое ядро отбивает любое: защита от вылета и так дорогая.
+func holds(_mine: int, _theirs: int) -> bool: return true
+
 ## Ядро в ядро: оба летят назад к хозяевам. Удара нет, и усиления за это тоже.
 func _clash() -> void:
 	for i in PLAYERS:
@@ -835,17 +801,12 @@ func _clash() -> void:
 			var dx := b.x - a.x
 			var dy := b.y - a.y
 			if dx * dx + dy * dy >= int(rules.clash) * int(rules.clash): continue
-			events.append({"e": "clash", "x": (a.x + b.x) / 2, "y": (a.y + b.y) / 2, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "hot": -1})
+			events.append({"e": "clash", "x": (a.x + b.x) / 2, "y": (a.y + b.y) / 2, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": -1})
 			for c: Core in [a, b]:
 				players[c.by].rallies += 1
 				_snap(c)
 
 func _touch(c: Core) -> void:
-	for p in players:                              # прошло сквозь рывок
-		if p.alive and p.dash > 0 and p.id != c.by and near(p, c.x, c.y, CR + PR) and (c.watched & (1 << p.id)) == 0:
-			c.watched |= 1 << p.id
-			p.dodges += 1
-			events.append({"e": "dodge", "p": p.id, "q": c.by, "x": p.x, "y": p.y})
 	soft = c.state == FLY and tick - c.born < rules.rush_in
 	extra = int(c.state == FLY and c.trait_ == HEAT)
 	super._touch(c)

@@ -10,7 +10,6 @@ func _initialize() -> void:
 		await process_frame
 		g.ladder.keep = false
 		g.set_physics_process(false)
-		g.opt["classic"] = "1"                         # старые правила: их разминка тоже должна работать
 		g.start(0)
 		g.wait = 0
 		var b := WeightBot.new(0, 100 + n, 1.0)
@@ -28,15 +27,12 @@ func _initialize() -> void:
 			b.grabs = g.lesson == g.LAST
 			for i in 4: inp.append((b if i == 0 else g.bots[i]).think(z))
 			if g.lesson == g.LAST: inp[0][2] = 0        # ждёт урока: сам не нападает
-			if g.lesson == g.DODGE:                    # стоит; увидел бросок и через 0,25 с коротко тапнул
+			b.dashes = false                           # рывок и сбивание делает сам урок
+			if g.lesson == g.DODGE:                    # стоит; увидел бросок и, когда ядро рядом, рванулся вбок
+				inp[0] = [0, 100 if me.y < 45000 else -100, 0, -1, 0, 0, 1] if z.incoming(me, 12) >= 0 else Weight.NONE
+			if g.lesson == g.DODGE + 1:                # увидел бросок и через 0,25 с коротко тапнул
 				see = see + 1 if z.incoming(me, 60) >= 0 else 0
 				inp[0] = [0, 0, int(see >= 15 and see < 19), -1, 0, 0]
-			if g.lesson == g.DODGE + 1:                # ждёт яркого круга, через 0,1 с тапает, а вернувшееся раскалённым сразу бросает
-				if see > 0 or z.parry(me) == 2: see = see + 1 if see < 19 else 0
-				else: see = 0
-				inp[0] = [0, 0, int(see >= 6 and see < 10), -1, 0, 0]
-				if z.cores[0].warm > 0 and z.cores[0].state == Weight.HOME or me.core == 0 and z.cores[0].wound < 15 and see == 0: inp[0] = [0, 0, 1, 0, 0, 0]
-				elif me.core == 0 and see == 0: inp[0] = [0, 0, 0, 0, 0, 0]
 			if g.lesson == 3: inp[0][5] = int(z.can_pull(me))
 			z.step(inp)
 			for p in z.players:

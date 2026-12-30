@@ -53,7 +53,8 @@ var helm := 0                         # 0 свой, 1..8 шлем соперни
 var core := 0
 var metal := 0
 var drill := false                    # разминку прошёл
-var edge := false                     # и новую, по правилам «Выбей с арены»
+var dash := false                     # знает про рывок и новый отбив: прошёл разминку 11-й версии или видел подсказки
+var edge := false                     # прошёл разминку «Выбей с арены»
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1
@@ -143,6 +144,7 @@ static func lab(from: WeightLadder) -> WeightLadder:
 	z.keep = false
 	z.all = true
 	z.drill = true
+	z.dash = true
 	return z
 
 func jump(n: int) -> void:                       # сразу в эту лигу
@@ -151,7 +153,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "edge", "count", "next", "arena", "shop"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "count", "next", "arena", "shop"]
 
 func pack() -> String:
 	var d := {}

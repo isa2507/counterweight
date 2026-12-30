@@ -24,6 +24,7 @@ func _match(m: int) -> void:
 	if m % 4 > 0:                                      # три боя из четырёх обезьяна сразу перекована: приёмы проверяются чаще
 		z.players[0].forge = m % 4 - 1
 		z.players[0].up[m % 4 - 1] = 3
+		z.players[0].charge = 99
 	var bots := []
 	for i in 4: bots.append(WeightBot.new(i, m * 31 + i, 0.75))
 	var go := Vector2i.ZERO
@@ -57,14 +58,15 @@ func _match(m: int) -> void:
 				aim = -1 if rng.randf() < 0.3 else rng.randi() % Weight.N
 		var had := me.core
 		var was := me.aim
-		var inp := [[go.x, go.y, int(hold > 0), aim, int(rng.randf() < 0.01), int(rng.randf() < 0.02)]]
+		var inp := [[go.x, go.y, int(hold > 0), aim, int(rng.randf() < 0.01), int(rng.randf() < 0.02), int(rng.randf() < 0.02)]]
 		for i in range(1, 4): inp.append(bots[i].think(z))
 		z.step(inp)
 		for e in z.events: seen[e.e] = int(seen.get(e.e, 0)) + 1
 		if me.alive:
 			var c := z.cores[0]
-			idle = idle + 1 if hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook else 0
+			idle = idle + 1 if hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook and me.fall == 0 else 0
 			if idle == 6: fail("кнопка мертва: держу, ядро у ног, раскрутки нет", z, m, "после удара %d тиков" % (z.tick - me.struck))
+			if me.fall > 0 and me.core >= 0: fail("раскрутка в провале", z, m)
 			if hold > 0 and me.core >= 0 and had == me.core and aim >= 0 and not me.late and me.aim != aim: fail("прицел не слушается", z, m, "%d вместо %d" % [me.aim, aim])
 			if loose and had == 0 and was >= 0 and z.cores[0].wound > int(z.rules.wind):
 				var t: Array = z.events.filter(func(e): return e.e == "throw" and e.p == 0)
@@ -73,18 +75,19 @@ func _match(m: int) -> void:
 				elif not t.is_empty() and t[0].a != aim: fail("бросок не туда", z, m, "%d вместо %d" % [t[0].a, aim])
 			var x := me.x / Weight.U + signi(go.x)
 			var y := me.y / Weight.U + signi(go.y)
-			var free_: bool = go != Vector2i.ZERO and (go.x == 0 or go.y == 0) and z.empty(x, y) and Weight.mid(y * Weight.W + x).x > z.x0 and Weight.mid(y * Weight.W + x).x < z.x1 and Weight.mid(y * Weight.W + x).y > z.y0 and Weight.mid(y * Weight.W + x).y < z.y1 and me.kx == 0 and me.ky == 0 and me.open == 0 and me.pull == 0 and me.tied == 0
+			var free_: bool = go != Vector2i.ZERO and (go.x == 0 or go.y == 0) and z.empty(x, y) and Weight.mid(y * Weight.W + x).x > z.x0 and Weight.mid(y * Weight.W + x).x < z.x1 and Weight.mid(y * Weight.W + x).y > z.y0 and Weight.mid(y * Weight.W + x).y < z.y1 and me.kx == 0 and me.ky == 0 and me.open == 0 and me.pull == 0 and me.tied == 0 and me.fall == 0
 			stuck = stuck + 1 if free_ and absi(me.vx) + absi(me.vy) < 20 else 0
 			if stuck == 40: fail("дорога свободна, а боец стоит", z, m, "(%d %d) ход %s" % [me.x, me.y, go])
 		for p in z.players:
 			if not p.alive and p.wreck <= 0: continue
 			in_wall[p.id] = in_wall[p.id] + 1 if z.solid(z.cells[Weight.cell(clampi(p.x, 0, 149999), clampi(p.y, 0, 89999))]) else 0
 			if in_wall[p.id] == 15: fail("боец внутри колонны или стены", z, m, "п%d (%d %d) жив %s" % [p.id, p.x, p.y, p.alive])
+			if p.fall > 0: continue                          # цепь тащит из провала
 			if p.x < z.x0 - 4000 or p.x > z.x1 + 4000 or p.y < z.y0 - 4000 or p.y > z.y1 + 4000: fail("боец за бортом", z, m, "п%d (%d %d)" % [p.id, p.x, p.y])
 		for p in z.players:
 			tied[p.id] = tied[p.id] + 1 if p.alive and p.tied > 0 else 0
 			if tied[p.id] == int(z.rules.whiff) + 3: fail("цепь держит дольше положенного", z, m, "п%d" % p.id)
 			if p.forge >= 0 and p.up[p.forge] != 3 or p.up.count(3) > 1: fail("перековано не то", z, m, "п%d %s" % [p.id, p.up])
 		for c in z.cores:
-			if c.x < z.x0 - 9000 or c.x > z.x1 + 9000 or c.y < z.y0 - 9000 or c.y > z.y1 + 9000: fail("ядро за бортом", z, m, "%d (%d %d) состояние %d" % [c.id, c.x, c.y, c.state])
+			if c.state != Weight.DRAG and (c.x < z.x0 - 9000 or c.x > z.x1 + 9000 or c.y < z.y0 - 9000 or c.y > z.y1 + 9000): fail("ядро за бортом", z, m, "%d (%d %d) состояние %d" % [c.id, c.x, c.y, c.state])
 			if c.state == Weight.HOLD and z.players[c.by].core != c.id: fail("ядро в чужих руках", z, m)

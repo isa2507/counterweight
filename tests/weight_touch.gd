@@ -105,10 +105,35 @@ func _initialize() -> void:
 	z2.players[0].core = 0
 	for deg in [0, 3, 5, 9, 20]: pull.append(snappedf(Weight.turn(game._magnet(z2.players[0], deg * Weight.N / 360)) * 360.0 / Weight.N, 0.1))
 	ok("прицел чуть липнет к врагу, издалека не мешает", absf(pull[0]) < 0.3 and pull[1] < 2.0 and pull[2] < 4.0 and pull[3] > 8.8 and pull[4] > 19.8, pull)
-	# новые кнопки: рывок, отбор и спасение из провала
+	# кнопки: рывок, отбор и спасение из провала
 	for id: int in [0, -1550254330, 2147483647]:
 		seed(4)
 		game.start(2)
+		game.wait = 0
+		var u: Weight = game.sim
+		for i in range(1, 4): game.bots[i].calm = true
+		for n in 5: game._physics_process(0.016)
+		touch(id, game.hud.dash_pos(), true)
+		game._physics_process(0.016)
+		var moved: bool = u.players[0].dash > 0
+		touch(id, game.hud.dash_pos(), false)
+		for n in 40: game._physics_process(0.016)
+		touch(id, game.hud.grab_pos(), true)
+		game._physics_process(0.016)
+		var caught: bool = u.players[0].grab > 0
+		touch(id, game.hud.grab_pos(), false)
+		for n in 60: game._physics_process(0.016)
+		u.cores[0].state = Weight.LIE
+		u.cores[0].by = 0
+		u.cores[0].t = 200
+		u.sweep()
+		u.cores[0].x = 65000
+		u.cores[0].y = u.players[0].y
+		touch(id, game.hud.leap_pos(), true)
+		game._physics_process(0.016)
+		ok("палец №%d, главный бой: рывок, отбор, «К ядру»" % id, moved and caught and u.players[0].pull > 0, [moved, caught, u.players[0].pull])
+		touch(id, game.hud.leap_pos(), false)
+		game.start(2, true)
 		game.wait = 0
 		var r: Ring = game.sim
 		for i in range(1, 4): game.bots[i].calm = true
