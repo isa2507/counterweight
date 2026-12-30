@@ -315,7 +315,7 @@ func _loose() -> void:
 	press = false
 	box = -1
 	steady = 0
-	sleep = int(rng.randi_range(int(lerpf(100, 26, skill)), int(lerpf(260, 100, skill))) * pause)
+	sleep = int(rng.randi_range(int(lerpf(125, 40, skill)), int(lerpf(300, 135, skill))) * pause)
 	_mood()
 
 ## Угол на лучшую цель с упреждением. Дороже всего та, что после удара улетит за край.
@@ -332,8 +332,8 @@ func _pick(r: Ring, p: Weight.Player, lv: int) -> int:
 		var d := Vector2(q.x - p.x, q.y - p.y)
 		if d.length() > r.reach(p) + 4000: continue
 		var lead := d + Vector2(q.vx, q.vy) * (d.length() / v) * clampf(skill * 1.15, 0, 1)
-		var end := Vector2(q.x, q.y) + lead.normalized() * r.throw_of(q, lv)
-		var out := not r.under(int(end.x), int(end.y))
+		var end := r.landing(q, lead.normalized(), lv)
+		var out := not r.under(end.x, end.y)
 		var worth := d.length() * (1.0 - 0.5 * float(out) * skill) * (0.75 if q.core >= 0 or q.stun > 0 or q.dash_cd > 40 else 1.0)
 		if worth > best: continue
 		var a := Weight.angle(int(lead.x), int(lead.y))

@@ -612,6 +612,35 @@ func _wall(x: int, y: int, axis: int) -> int:
 	return best
 
 ## Насколько унесёт этого бойца удар такой силы, в единицах поля.
+## Направление на ближайшую плиту: повисшему видно, куда рваться.
+func shore(p: Player) -> Vector2:
+	var best := 1e18
+	var way := Vector2.ZERO
+	for i in tiles.size():
+		if tiles[i] == 0 or cells[i] != FREE: continue
+		var m := mid(i)
+		var d := Vector2(m.x - p.x, m.y - p.y)
+		if d.length_squared() < best:
+			best = d.length_squared()
+			way = d.normalized()
+	return way
+
+## Где остановится p, если ударить с такой силой в эту сторону: колонна держит, ящик ломается и гасит полёт.
+func landing(p: Player, dir: Vector2, power: int) -> Vector2i:
+	var left := float(throw_of(p, power))
+	var at := Vector2(p.x, p.y)
+	var last := -1
+	while left > 0:
+		var to := at + dir * minf(left, 2000.0)
+		if _blocked(int(to.x), int(to.y)) and not _blocked(int(at.x), int(at.y)):
+			var i := cell(int((to + dir * BR).x), int((to + dir * BR).y))
+			if i < 0 or i >= cells.size() or cells[i] != CRATE: break
+			if i != last: left *= int(rules.ram_drag) / 100.0
+			last = i
+		at = to
+		left -= 2000.0
+	return Vector2i(int(at.x), int(at.y))
+
 func throw_of(p: Player, power: int) -> int:
 	return int(rules.knock[clampi(power, 1, 3) - 1]) * (100 + p.crack * int(rules.brittle) / 100) / 100
 

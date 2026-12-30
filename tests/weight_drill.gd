@@ -10,6 +10,7 @@ func _initialize() -> void:
 		await process_frame
 		g.ladder.keep = false
 		g.set_physics_process(false)
+		g.opt["classic"] = "1"                         # старые правила: их разминка тоже должна работать
 		g.start(0)
 		g.wait = 0
 		var b := WeightBot.new(0, 100 + n, 1.0)

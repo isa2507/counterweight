@@ -1156,9 +1156,9 @@ func _paint_walls(l: Node2D) -> void:
 func _flight(l: Node2D) -> void:
 	var q := sim.players[aim_hit]
 	var from := pos(aim_hit)
-	var far := ring.throw_of(q, aim_power) / float(Weight.U)
-	var end := from + aim_dir * far
-	var out := not ring.under(int(end.x * Weight.U), int(end.y * Weight.U))
+	var end := ring.landing(q, aim_dir, aim_power)
+	var out := not ring.under(end.x, end.y)
+	var far := Vector2(end.x - q.x, end.y - q.y).length() / Weight.U
 	var col := Color("ff4a26") if out else Color(BONE, 0.85)
 	var n := clampi(int((far - 0.5) / 0.42), 1, 9)
 	for k in n:

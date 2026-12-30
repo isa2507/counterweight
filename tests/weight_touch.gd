@@ -102,5 +102,49 @@ func _initialize() -> void:
 	z2.players[0].core = 0
 	for deg in [0, 3, 5, 9, 20]: pull.append(snappedf(Weight.turn(game._magnet(z2.players[0], deg * Weight.N / 360)) * 360.0 / Weight.N, 0.1))
 	ok("прицел чуть липнет к врагу, издалека не мешает", absf(pull[0]) < 0.3 and pull[1] < 2.0 and pull[2] < 4.0 and pull[3] > 8.8 and pull[4] > 19.8, pull)
+	# новые кнопки: рывок, отбор и спасение из провала
+	for id: int in [0, -1550254330, 2147483647]:
+		game.start(2)
+		game.wait = 0
+		var r: Ring = game.sim
+		for i in range(1, 4): game.bots[i].calm = true
+		for n in 5: game._physics_process(0.016)
+		var h: Node = game.hud
+		var spread: float = [h.dash_pos().distance_to(h.fire_pos()), h.dash_pos().distance_to(h.grab_pos()), h.grab_pos().distance_to(h.fire_pos()), h.leap_pos().distance_to(h.fire_pos()), h.leap_pos().distance_to(h.grab_pos())].min()
+		touch(id, h.dash_pos(), true)
+		game._physics_process(0.016)
+		var dashed: bool = r.events.any(func(e): return e.e == "dash" and e.p == 0)
+		touch(id, h.dash_pos(), false)
+		for n in 40: game._physics_process(0.016)
+		touch(id, h.grab_pos(), true)
+		game._physics_process(0.016)
+		var grabbed: bool = r.players[0].grab > 0
+		touch(id, h.grab_pos(), false)
+		for n in 60: game._physics_process(0.016)
+		r._stand(0, -3000, 45000)                     # завис за левым краем, ядро осталось на плите
+		r.players[0].core = -1
+		r.players[0].stun = 0
+		r.cores[0].state = Weight.LIE
+		r.cores[0].x = 35000
+		r.cores[0].y = 45000
+		game._physics_process(0.016)
+		var hung: bool = r.players[0].fall > 0
+		touch(id, Vector2(h.pad.size.x * 0.72, 120), true)       # не в кнопку, а просто в правую половину
+		for n in 40:
+			game._physics_process(0.016)
+			if r.players[0].saves > 0: break
+		touch(id, Vector2(h.pad.size.x * 0.72, 120), false)
+		var chain: int = r.players[0].saves
+		for n in 160: game._physics_process(0.016)
+		r._stand(0, -3000, 45000)                     # а теперь ядра на плите нет: то же касание делает рывок к плите
+		r.players[0].core = -1
+		r.cores[0].by = 1
+		r.cores[0].state = Weight.HOME
+		game._physics_process(0.016)
+		touch(id, Vector2(h.pad.size.x * 0.72, 120), true)
+		for n in 16: game._physics_process(0.016)
+		touch(id, Vector2(h.pad.size.x * 0.72, 120), false)
+		ok("палец №%d: без ядра тем же касанием спасает рывок" % id, r.players[0].saves == chain + 1 and r.players[0].x > Weight.U, [r.players[0].saves, r.players[0].x])
+		ok("палец №%d: рывок, отбор, спасение касанием в любом месте справа; кнопки не слиплись" % id, dashed and grabbed and hung and chain == 1 and spread > 100, [dashed, grabbed, hung, chain, spread])
 	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
 	quit(bad)

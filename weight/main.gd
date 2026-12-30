@@ -327,8 +327,11 @@ func _human() -> Array:
 	var p := sim.players[ME]
 	if a >= 0 and p.core >= 0 and hud.menu.assist: a = _magnet(p, a)
 	if space and a == -1 and p.core >= 0 and sim.cores[p.core].wound >= sim.rules.tap: a = p.face      # с клавиатуры ядро летит туда, куда смотришь
+	if h.size() > 5 and h[5] and p.fall > 0:             # повис: рывок идёт к плите, если стик не показывает на неё сам
+		var way := (sim as Ring).shore(p)
+		if s.normalized().dot(way) < 0.5: s = way
 	leap_hold = 18 if h[4] else maxi(0, leap_hold - 1)      # нажал чуть раньше, чем вылетел за край: засчитать
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or p.fall > 0 and leap_hold > 0 or Input.is_physical_key_pressed(KEY_Q)), int(h[5] or Input.is_physical_key_pressed(KEY_SHIFT))]
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or p.fall > 0 and leap_hold > 0 or Input.is_physical_key_pressed(KEY_Q)), int(h.size() > 5 and h[5] or Input.is_physical_key_pressed(KEY_SHIFT))]
 
 func _process(_dt: float) -> void:
 	_beat()

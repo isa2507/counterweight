@@ -210,8 +210,12 @@ func _input(e: InputEvent) -> void:
 				dash = true
 				dash_id = e.index
 			elif ring != null and sim.players[0].fall > 0:      # повис над провалом: спасает касание в любом месте справа
-				leap = true
-				leap_id = e.index
+				if ring.can_pull(sim.players[0]) or not ring.can_dash(sim.players[0]):
+					leap = true
+					leap_id = e.index
+				else:                                            # ядра на плите нет: остаётся рывок
+					dash = true
+					dash_id = e.index
 			elif e.position.distance_to(grab_pos()) < (84 if ring == null else 58):
 				grab = true
 				grab_id = e.index
@@ -407,6 +411,13 @@ func _draw_dash(p: Weight.Player) -> void:
 	var cd := p.dash_cd / float(sim.rules.dash_cd)
 	var can := ring.can_dash(p)
 	var ram := p.forge == Weight.SPEED
+	if p.fall > 0 and can and not ring.can_pull(p):      # ядро не поможет: спасёт только рывок
+		var beat := 1.0 + 0.10 * sin(Time.get_ticks_msec() / 45.0)
+		_disc(c, 104 * beat, Color(EMBER, 0.35))
+		_disc(c, 78 * beat, EMBER)
+		WeightView.arc(pad, c, 92, -PI / 2, -PI / 2 + TAU * p.fall / float(sim.rules.fall), BONE, 12, 32)
+		_text(bold, c, "РЫВОК!", 30, Color("1c1210"))
+		return
 	_disc(c, 66, Color(INK, 0.55))
 	_disc(c, 55 if dash_id == NOBODY else 50, (WeightView.TINT[Ring.TOOL] if ram else BONE) if can else Color("4b444a"))
 	if cd > 0: WeightView.arc(pad, c, 61, -PI / 2, -PI / 2 + TAU * (1.0 - cd), BONE, 9, 32)
@@ -484,16 +495,17 @@ func _tag(i: int, s: Vector2) -> void:
 	if not tall: return
 	if p.kills > 0: _text(bold, Vector2(x + w - 10, y + 68), "×%d" % p.kills, 19, Color(EMBER, on), 2)
 	var n := 0
+	var gap := 16.0 if p.forge >= 0 else 0.0            # справа от оружия - заряды
 	if p.forge >= 0:
 		_icon(Vector2(x + 26, y + 68), WeightView.ICON[Ring.TOOL + p.forge], 32, on)
 		for k in p.charge: pad.draw_rect(Rect2(x + 46 + k * 7, y + 61, 5, 14), Color(WeightView.TINT[Ring.TOOL + p.forge], on))
 		n = 1
 	if p.shield:
-		_icon(Vector2(x + 26 + n * 50, y + 68), WeightView.SHIELD, 28, on)
+		_icon(Vector2(x + 26 + gap + n * 42, y + 68), WeightView.SHIELD, 28, on)
 		n += 1
 	for u in 3:
 		if p.up[u] == 0 or n > 2: continue
-		var at := Vector2(x + 26 + n * 46, y + 68)
+		var at := Vector2(x + 26 + gap + n * 42, y + 68)
 		_icon(at, WeightView.ICON[u], 24, on)
 		for k in p.up[u]: pad.draw_rect(Rect2(at + Vector2(14, 5 - k * 6), Vector2(6, 4)), Color(WeightView.TINT[u], on))
 		n += 1
