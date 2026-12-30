@@ -299,7 +299,7 @@ func _duel_over() -> void:
 	menu.match_stats = duel_stats.duplicate(true)
 	menu.match_stats["round_wins"] = duel_score.x
 	menu.match_stats["round_losses"] = duel_score.y
-	menu.lines = ["Совет: наказывай восстановление после тяжёлого броска." if duel_stats.precise == 0 else "Совет: после точного перехвата немедленно контратакуй."]
+	menu.lines = ["Совет: после тяжёлого броска враг открыт. Бей в этот миг." if duel_stats.precise == 0 else "Совет: поймал чужое ядро, сразу бросай его обратно."]
 	_sound("win" if won else "lose", -6, 1.0, true)
 	menu.open("result")
 	if opt.has("once"):
@@ -633,13 +633,13 @@ func _finish(place: int) -> void:
 		"Выбито: %d · Попадания: %d · Броски: %d" % [p.kills, p.hits, p.throws],
 		"Уклонения: %d · Ящики: %d · Перехваты: %d / %d" % [p.dodges, p.crates, p.perfects, p.tries]]
 	if hud.desk:
-		var tip := "Совет: после попадания смени позицию, пока ядро возвращается."
+		var tip := "Совет: попал, сразу меняй место. Пока ядро возвращается, ты открыт."
 		if p.tries >= 3 and p.perfects == 0:
-			tip = "Совет: перехватывай в последний момент, лицом к летящему ядру."
+			tip = "Совет: лови ядро в последний миг и лицом к нему."
 		elif p.throws >= 4 and p.hits == 0:
-			tip = "Совет: целься чуть впереди движущегося соперника."
+			tip = "Совет: целься туда, где враг будет, а не туда, где он стоит."
 		elif p.dodges == 0 and place > 1:
-			tip = "Совет: сохрани рывок для сильного чужого ядра."
+			tip = "Совет: береги рывок для раскалённого ядра."
 		if sim.pc:
 			menu.lines.append("Точных перехватов: %d" % p.precisions)
 			if last_replay!=null and last_replay.valid():tip=last_replay.coaching(menu.match_stats,place)

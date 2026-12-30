@@ -237,6 +237,11 @@ func _draw() -> void:
 	var step := posmod(int(floor((roll - low / TURN) / (TAU / 50.0))), 10)
 	draw_texture_rect_region(_pic("wheel"), Rect2(hub - Vector2.ONE * 63.25, Vector2.ONE * 126.5), Rect2(step % 5 * 253, step / 5 * 253, 253, 253), lit)
 	if not shown.is_empty() and hang.y > -170.0: _stage(hang)
+	# взятый щит лиги дуэлей висит на своей цепи
+	if ladder != null and ladder.duels.taken > 0:
+		draw_set_transform(foot, tilt)
+		_shadow(Vector2(LUG.x + 3, LUG.y - 196), Vector2(46, 54), 0.6)
+		draw_texture_rect_region(_pic("duels"), Rect2(LUG.x - 55, LUG.y - 262, 110, 110), Rect2((ladder.duels.taken - 1) * 384 + 1, 1, 382, 382), lit)
 	# площадка и боец
 	draw_set_transform(foot, tilt)
 	draw_texture_rect(_pic("plate"), Rect2(-216, -119.5 + 25.2, 432, 239), false)

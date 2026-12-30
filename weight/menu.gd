@@ -668,8 +668,9 @@ func _home(o: Vector2) -> Dictionary:
 			_title(o, "Лига дуэлей · " + ("бой за " + WeightDuels.FOR[d.shield()] if d.keeper() else WeightLadder.ARENAS[d.arena]), WeightLadder.RIVALS[d.rival].name)
 			_text(FONT, o + Vector2(MID - 173.5, 515), WeightLadder.RIVALS[d.rival].say, 16, DIM, 1, 270)
 			if d.champion(): _text(BOLD, o + Vector2(MID - 173.5, 547), _duel_line(d), 17, BONE, 1, 290)
-			else: _links(o + Vector2(MID - 173.5, 547), d.links)
-			_cup(d.shield(), o + Vector2(MID + 138, 530), 72, Color.WHITE, "duels")
+			else:
+				_links(o + Vector2(MID - 173.5, 547), d.links)
+				_cup(d.shield(), o + Vector2(MID + 138, 530), 72, Color.WHITE, "duels")
 			hall.lift = 1.0 if d.champion() else d.links / float(WeightDuels.LINKS)
 			areas.append([Rect2(o + Vector2(MID - 90, 130), Vector2(180, 220)), "league"])
 			hall.near = _hover_amount("league")
@@ -919,7 +920,7 @@ func _result(o: Vector2) -> void:
 	if mode == 1 and not won.is_empty(): _result_ladder(o)
 	elif mode == 4 and not duel_won.is_empty(): _result_duel(o)
 	else: _result_plain(o)
-	_main(o, "ЕЩЁ БОЙ" if mode != 4 else "ЕЩЁ ДУЭЛЬ", _again())
+	_main(o, "ЕЩЁ БОЙ" if mode != 4 else "БОЙ ЗА ЩИТ" if ladder.duels.keeper() else "ЕЩЁ ДУЭЛЬ", _again())
 	var items := []
 	if replay_ready: items.append(["Повтор", "replay"])
 	if mode == 1: items.append(["Доспехи", "looks"])

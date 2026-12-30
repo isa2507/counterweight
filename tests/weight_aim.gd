@@ -129,7 +129,7 @@ func _init() -> void:
 	var targets := s.yank_targets(c)
 	var actual: Array[int] = []
 	for t in 45:
-		s.step([[0, 0, int(t == 0), -1, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+		s.step([[0, 0, int(t == 0), -1, 0, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
 		for e: Dictionary in s.events:
 			if e.e == "hit" and e.how == "back": actual.append(e.p)
 	if targets != [2, 1] or actual != targets:

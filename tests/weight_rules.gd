@@ -348,7 +348,7 @@ func _init() -> void:
 				var may := z.answer(z.players[0])
 				said[may] += 1
 				if may == 0: continue
-				var got := run(z, 4, [[0, 0, 1, -1, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
+				var got := run(z, 4, [[0, 0, 1, -1, 0, 0, 0], Weight.NONE, Weight.NONE, Weight.NONE])
 				got.append_array(run(z, 70))
 				if (has(got, "hit") > 0) != (may < 0): fibs.append([power, step, tilt, may, has(got, "hit"), has(got, "clash")])
 	ok("«Сбей!» - тап спасёт, «Уйди!» - не спасёт: %d проверок" % (said[1] + said[-1]), said[1] > 25 and said[-1] > 25 and fibs.size() <= 4, [said, fibs.size(), fibs.slice(0, 14)])

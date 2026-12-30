@@ -1,7 +1,8 @@
 extends SceneTree
 ## «Обезьяна» вместо человека: случайно ходит, целится, бросает, отбирает и подтягивается против трёх ботов на всех аренах.
 ## Каждый тик проверяем, что управление слушается, а бойцы и ядра не попадают в невозможные места.
-## godot --headless -s tests/weight_monkey.gd -- <с боя> <по бой>; с 500-го - большое поле
+## godot --headless -s tests/weight_monkey.gd -- <с боя> <по бой>
+## 0.. телефон, 500.. телефон на большом поле, 1000.. и 1500.. то же на компьютере, 2000.. дуэль на компьютере
 const N := Weight.NONE
 var bad := {}
 var seen := {}
@@ -20,8 +21,8 @@ func _init() -> void:
 func _match(m: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = m * 7919 + 5
-	var z := Weight.new({"seed": m, "arena": m % 5, "big": int(m >= 500)})
-	if m % 4 > 0:                                      # три боя из четырёх обезьяна сразу перекована: приёмы проверяются чаще
+	var z := Weight.new({"seed": m, "arena": m % 5, "big": int(m % 1000 >= 500), "desktop": m >= 1000, "duel_mode": m >= 2000})
+	if m % 4 > 0 and m < 2000:                         # три боя из четырёх обезьяна сразу перекована: приёмы проверяются чаще
 		z.players[0].forge = m % 4 - 1
 		z.players[0].up[m % 4 - 1] = 3
 		z.players[0].charge = 99
@@ -37,6 +38,8 @@ func _match(m: int) -> void:
 	var in_wall := [0, 0, 0, 0, 0, 0, 0, 0]
 	var tied := [0, 0, 0, 0, 0, 0, 0, 0]
 	var loose := false
+	var owe := 0                                       # на компьютере: отпустил посреди рывка, бросок обязан быть к этому тику
+	var owe_a := 0
 	while not z.over:
 		var me := z.players[0]
 		if me.alive and me.hp < 2 and me.safe == 1 and rng.randf() < 0.8: me.hp = 3      # живёт подольше: больше случаев
@@ -58,21 +61,34 @@ func _match(m: int) -> void:
 				aim = -1 if rng.randf() < 0.3 else rng.randi() % Weight.N
 		var had := me.core
 		var was := me.aim
+		var dashed := me.dash > 0
 		var inp := [[go.x, go.y, int(hold > 0), aim, int(rng.randf() < 0.01), int(rng.randf() < 0.02), int(rng.randf() < 0.02)]]
 		for i in range(1, z.PLAYERS): inp.append(bots[i].think(z))
 		z.step(inp)
 		for e in z.events: seen[e.e] = int(seen.get(e.e, 0)) + 1
 		if me.alive:
 			var c := z.cores[0]
-			idle = idle + 1 if hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook and me.fall == 0 else 0
+			idle = idle + 1 if hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook and me.fall == 0 and me.recover == 0 and me.dash == 0 and me.grab == 0 else 0
 			if idle == 6: fail("кнопка мертва: держу, ядро у ног, раскрутки нет", z, m, "после удара %d тиков" % (z.tick - me.struck))
 			if me.fall > 0 and me.core >= 0: fail("раскрутка в провале", z, m)
 			if hold > 0 and me.core >= 0 and had == me.core and aim >= 0 and not me.late and me.aim != aim: fail("прицел не слушается", z, m, "%d вместо %d" % [me.aim, aim])
 			if loose and had == 0 and was >= 0 and z.cores[0].wound > int(z.rules.wind):
 				var t: Array = z.events.filter(func(e): return e.e == "throw" and e.p == 0)
 				var hurt: bool = z.events.any(func(e): return e.e == "hit" and e.p == 0)
-				if t.is_empty() and not hurt: fail("отпустил, а броска нет", z, m, "open %d late %s core %d рана %d события %s" % [me.open, me.late, me.core, z.cores[0].wound, z.events.map(func(e): return e.e)])
+				if t.is_empty() and not hurt and z.pc and (dashed or me.dash > 0) and me.late:
+					owe = z.tick + me.dash + 2
+					owe_a = aim
+				elif t.is_empty() and not hurt: fail("отпустил, а броска нет", z, m, "open %d late %s core %d рана %d события %s" % [me.open, me.late, me.core, z.cores[0].wound, z.events.map(func(e): return e.e)])
 				elif not t.is_empty() and t[0].a != aim: fail("бросок не туда", z, m, "%d вместо %d" % [t[0].a, aim])
+			if owe > 0:
+				var gone: Array = z.events.filter(func(e): return e.e == "throw" and e.p == 0)
+				if not gone.is_empty():
+					if gone[0].a != owe_a: fail("бросок после рывка не туда", z, m, "%d вместо %d" % [gone[0].a, owe_a])
+					owe = 0
+				elif me.core < 0: owe = 0                    # выбили, отменил или поймал другое
+				elif z.tick > owe:
+					fail("рывок кончился, а обещанного броска нет", z, m)
+					owe = 0
 			var x := me.x / Weight.U + signi(go.x)
 			var y := me.y / Weight.U + signi(go.y)
 			var free_: bool = go != Vector2i.ZERO and (go.x == 0 or go.y == 0) and z.empty(x, y) and z.mid(y * z.W + x).x > z.x0 and z.mid(y * z.W + x).x < z.x1 and z.mid(y * z.W + x).y > z.y0 and z.mid(y * z.W + x).y < z.y1 and me.kx == 0 and me.ky == 0 and me.open == 0 and me.pull == 0 and me.tied == 0 and me.fall == 0

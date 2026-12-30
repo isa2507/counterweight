@@ -375,9 +375,9 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 		var k := 1.0 + 0.45 * pow(maxf(0.0, 1.0 - (h.big_len - h.big_t) / 0.15), 2)
 		if h.big_at == 0.0:                              # не закрывать собой бойца: он ищет себя глазами
 			var y := s.y * 0.25
-			h.big_at = 0.40 if round_ else 0.62 if absf(h.spot.x - s.x / 2) < 320.0 and absf(h.spot.y - y) < 120.0 else 0.25
+			h.big_at = 0.30 if round_ else 0.62 if absf(h.spot.x - s.x / 2) < 320.0 and absf(h.spot.y - y) < 120.0 else 0.25
 		on_.draw_set_transform(Vector2(s.x / 2, s.y * h.big_at), 0, Vector2(k, k))
 		_text(WeightMenu.HEAD, Vector2.ZERO, h.big.to_upper(), 92 if round_ else 58, Color(BONE, minf(1, h.big_t * 4)), 0, 20 if round_ else 16)
 		on_.draw_set_transform(Vector2.ZERO)
-		if round_: _line(h.font, s.y * 0.40 + 56, s, h.round_intro, 16, Color(DIM, minf(1, h.big_t * 4)))
+		if round_: _line(h.font, s.y * h.big_at + 60, s, h.round_intro, 17, Color(DIM, minf(1, h.big_t * 4)))
 	if h.camera_notice_t > 0: _text(h.bold, Vector2(s.x / 2, s.y - 128), "Крупный план" if h.view.close_camera else "Вся арена", 22, Color(BONE, minf(1.0, h.camera_notice_t * 4.0)), 0, 8)

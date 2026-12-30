@@ -796,7 +796,7 @@ func _loose() -> void:
 	press = false
 	job = -1
 	steady = 0
-	sleep = int(rng.randi_range(28 if pc else 40, int(lerpf(120, 60, skill) if pc else lerpf(150, 70, skill))) * pause * hurry)
+	sleep = int(rng.randi_range(28 if pc else 40, int(lerpf(120, 60, skill) if pc else lerpf(150, 70, skill))) * (lerpf(1.0, pause, 0.55) if pc else pause) * hurry)      # на компьютере спешка давала Шипу три победы из четырёх при равном умении
 	_mood()
 
 ## Угол на лучшую цель с упреждением или -1. Считается не каждый тик.
