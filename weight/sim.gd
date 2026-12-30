@@ -99,10 +99,33 @@ const RULES := {
 	"riches": 9,               # большое поле: столько усилений в каждой четверти
 }
 ## Чем большой бой отличается от обычного.
+## Профиль ПК: быстрее прицеливание и смена решения; полная сила всё ещё требует риска.
+## Применяется одинаково к человеку и ботам. Мобильная версия и режим открытых краёв без изменений.
+const DESKTOP := {
+	"heat": 20, "wind": 9, "over": 72, "carry": 55,
+	"fly": [400, 480, 560], "dash_cd": 192, "grab": 9, "safe": 120,
+	# Отбор открыт 9 тиков, но только первые 3 — точный контрудар (50 мс).
+	"grab_cone": 465, "precision_ticks": 3, "precision_cone": 300, "open": 40,
+	# После броска — короткая инерция. Рывок/подтягивание/новый бросок запрещены, отбор доступен.
+	"throw_recover": [8, 16, 26], "counter_recover": 8, "recover_walk": 76,
+	"cancel_recover": 6, "return_recover": 8, "guard_walk": 65,
+	"fire_buffer": 4,          # последние 67 мс восстановления: короткий клик не теряется
+}
+## Дуэль PC: ровно два участника, никаких усилений или случайной геометрии.
+const DUEL_RULES := {
+	"big": 0, "walls": false, "gate": 0, "items": false, "chest": 0, "forge": false,
+	"blocks": true, "supply": [999999, 999999], "duel": false,
+	"press": [28, 40, 52, 64], "limit": 80, "safe": 84, # 1,4 сек: лучше темп дуэли, см. QA/v17
+}
+## PC-восьмёрка: раньше начинается борьба за центр, меньше безопасных пауз после урона.
+## Открытые проходы V18: 34% только допустимых клеток под ящики (не доля всей арены).
+## Проверено на 600 геометриях и 60 матчах, см. QA/v18/GEOMETRY.md.
+## Подобрано по одинаковым seed; не влияет на 4-player, mobile, Ring и турнирную дуэль.
+const DESKTOP_LARGE := {"press": [45, 65, 85, 105], "limit": 145, "safe": 100, "fill": 34}
 const LARGE := {
 	"walls": false,
 	"gate": 0,
-	"fill": 78,
+	"fill": 72,
 	"iron": 25,
 	"chest": 30 * 60,
 	"supply": [12 * 60, 7 * 60],
@@ -264,7 +287,12 @@ class Player:
 	var hits := 0
 	var crates := 0
 	var backs := 0            # попаданий возвратом
-	var perfects := 0         # отборов
+	var perfects := 0         # всех отборов (в том числе неточных; для прежнего прогресса)
+	var precisions := 0       # PC: точные отборы, усиливающие чужое ядро
+	var recover := 0          # PC: восстановление после атаки, тиков
+	var fire_buffer := 0      # PC: одно намерение атаки/возврата в конце восстановления
+	var buffer_aim := -1      # направление события отпускания
+	var buffer_action := 0     # 1 — замах; 2 — возврат. Не подменяем один другим.
 	var tries := 0
 	var blasts := 0           # попаданий котлом
 	var top := 0              # самый сильный бросок
@@ -330,6 +358,7 @@ class Core:
 	var watched := 0          # кого это ядро уже пролетело насквозь, по биту на бойца
 	var snap := false         # цепь возвращает быстро
 	var trait_ := -1          # перековка, с которой брошено: HEAT взорвётся, CHAIN отскочит лишний раз
+	var counter := false      # PC: поймано точно; следующий бросок быстрый
 	var full := false         # брошено силой 3: промах дорого стоит
 	var scored := false       # уже во что-то попало
 	var hurt := []            # кого уже задел этим возвратом
@@ -378,9 +407,21 @@ static func _static_init() -> void:
 		SIN.append(roundi(sin(i * TAU / N) * ONE))
 
 func _init(change := {}) -> void:
-	if int(change.get("big", 0)) == 1: _large()
+	if change.get("duel_mode", false): _duel_setup()
+	elif int(change.get("big", 0)) == 1: _large()
+	if change.get("desktop", false):
+		rules.merge(DESKTOP.duplicate(true), true)
+		if PLAYERS == 8: rules.merge(DESKTOP_LARGE.duplicate(true), true)
 	for k in change:
 		rules[k] = change[k]
+	if change.get("duel_mode", false): rules.merge(DUEL_RULES.duplicate(true), true)
+	# Только явно включённый PC FFA: меняем назначение существующих стартов,
+	# не геометрию и не генератор. Старый повтор без spawn_shift остаётся прежним.
+	if PLAYERS == 8 and rules.get("desktop", false):
+		var shift := posmod(int(rules.get("spawn_shift",0)),PLAYERS)
+		if shift != 0:
+			var original := STARTS.duplicate()
+			for i in PLAYERS: STARTS[i] = original[(i+shift)%PLAYERS]
 	dice = (int(rules.seed) * 2654435761 + 12345) & 0x7fffffff
 	for i in 4: roll(2)
 	for i in PLAYERS:
@@ -398,6 +439,21 @@ func _init(change := {}) -> void:
 		c.y = p.y
 		cores.append(c)
 	_build()
+
+static func spawn_shift(seed_:int) -> int:
+	var slot := posmod(seed_,8)
+	return slot/2+(slot%2)*4 # 0,4,1,5,2,6,3,7 — чередуем семейства стартов
+
+## Малое поле для 1 на 1. Никаких неиспользуемых слотов или призрачных ядер.
+func _duel_setup() -> void:
+	W = 11
+	H = 7
+	PLAYERS = 2
+	HUB = 3 * W + 5
+	x1 = W * U
+	y1 = H * U
+	PRESS = [Vector2i(0, 0), Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 2), Vector2i(4, 2)]
+	STARTS = [Vector2i(25000, 35000), Vector2i(85000, 35000)]
 
 ## Большое поле: восемь бойцов, стен между ними нет.
 func _large() -> void:
@@ -457,6 +513,9 @@ func _shuffle(a: Array) -> void:
 
 func _build() -> void:
 	cells.resize(W * H)
+	if rules.get("duel_mode", false):
+		_build_duel()
+		return
 	if PLAYERS == 8:
 		_build_large()
 		return
@@ -503,6 +562,12 @@ func _build() -> void:
 		for q: Vector2i in mirrors(spots[i]): loot[q.y * W + q.x] = a[i]
 	for i in mini(b.size(), shared.size()):
 		for q: Vector2i in mirrors(shared[i]): loot[q.y * W + q.x] = b[i]
+
+## Фиксированная геометрия дуэли: две центральные колонны, проходы вокруг, пустая линия боя.
+func _build_duel() -> void:
+	map = 0
+	for q: Vector2i in [Vector2i(5, 1), Vector2i(5, 5)]:
+		cells[q.y * W + q.x] = PILLAR
 
 ## Большое поле рисуется четвертью: # колонна, O котёл, s и S решётки двух половин, P тумба, ~ лёд, _ всегда пусто, . ящик, если выпадет.
 func _build_large() -> void:
@@ -822,7 +887,25 @@ func _player(p: Player, inp: Array) -> void:
 	p.pull_cd = maxi(0, p.pull_cd - 1)
 	p.tied = maxi(0, p.tied - 1)
 	p.dash_cd = maxi(0, p.dash_cd - 1)
+	p.recover = maxi(0, p.recover - 1)
+	var desktop: bool = rules.get("desktop", false)
 	var held: bool = inp[2] > 0 and p.open == 0
+	var guard_pressed: bool = inp[4] > 0
+	if desktop:
+		# Буфер не даёт атаковать раньше, только сохраняет намерение на границе готовности.
+		# Отмена и защитная команда имеют приоритет, из оглушения и рывка не стреляет.
+		var legal: bool = p.open == 0 and p.dash == 0 and p.fall == 0 and p.pull == 0 and p.grab == 0 and not p.hook and p.tied == 0 and not guard_pressed and inp[3] != CANCEL
+		if inp.size() > 6 and inp[6] > 0: legal = false
+		if inp.size() > 5 and inp[5] > 0: legal = false
+		p.fire_buffer = maxi(0, p.fire_buffer - 1) if legal else 0
+		if legal and p.recover > 0 and p.recover <= int(rules.fire_buffer) and held and not p.down and p.core < 0:
+			var own := cores[p.id]
+			if own.by == p.id and (own.state == HOME or (own.state in [FLY, LIE] and own.stuck == 0)):
+				p.fire_buffer = int(rules.fire_buffer) + 1
+				p.buffer_aim = inp[3]
+				p.buffer_action = 1 if own.state == HOME else 2
+		if p.fire_buffer == 0: p.buffer_action = 0
+		if p.fire_buffer > 0 and (held or p.down) and inp[3] >= 0: p.buffer_aim = inp[3]
 	var sx := clampi(inp[0], -100, 100)
 	var sy := clampi(inp[1], -100, 100)
 	var l := root(sx * sx + sy * sy)
@@ -840,10 +923,28 @@ func _player(p: Player, inp: Array) -> void:
 		p.down = held
 		return
 	if inp.size() > 6 and inp[6] > 0 and can_dash(p): _dash(p, angle(sx, sy) if l > 20 else p.face)
-	if held and not p.down and not p.hook: _button(p)
-	elif held and p.core < 0 and not p.hook and cores[p.id].state == HOME: _hold(p, cores[p.id])      # удар выбил ядро, а кнопку держишь: раскрутка с начала
+	# В PC рывок не совмещается с раскруткой, а во время защиты/восстановления атака не начинается.
+	var ready := not desktop or (p.recover == 0 and p.dash == 0 and p.grab == 0 and not guard_pressed)
+	if desktop and ready and p.fire_buffer > 0:
+		p.fire_buffer = 0
+		var own := cores[p.id]
+		var action := p.buffer_action
+		p.buffer_action = 0
+		# Ядро могло успеть вернуться или быть отобранным. Нельзя превращать
+		# уже отпущенную команду возврата в неожиданный новый бросок.
+		var same_action := own.by == p.id and ((action == 1 and own.state == HOME) or (action == 2 and own.state in [FLY,LIE] and own.stuck == 0))
+		if p.core < 0 and not p.hook and same_action:
+			_button(p)
+			if p.core >= 0 and not held:
+				p.aim = p.buffer_aim if p.buffer_aim >= 0 else p.face
+				p.late = true
+	elif held and not p.down and not p.hook and ready: _button(p)
+	elif held and p.core < 0 and not p.hook and ready and cores[p.id].state == HOME: _hold(p, cores[p.id])      # удар выбил ядро, а кнопку держишь: раскрутка с начала
 	if p.core >= 0:
 		var loose := p.down and not held
+		# PC: прицел берётся в тик отпускания. Если короткий клик ещё замахивается —
+		# запоминаем угол, чтобы движение мыши после клика не меняло траекторию.
+		if desktop and loose and inp[3] >= 0: p.aim = inp[3]
 		if held and not p.late: p.aim = inp[3]
 		elif loose and inp[3] == CANCEL: _cancel(p)
 		elif loose and p.aim < 0 and p.core == p.id and not (p.quick and cores[p.core].wound < rules.tap): _cancel(p)      # держал, но не тянул: передумал
@@ -855,8 +956,17 @@ func _player(p: Player, inp: Array) -> void:
 	if inp[4] > 0 and p.dash == 0: _grab(p)
 	var v: int = per(rules.walk) * rules.run_up[p.up[SPEED]] / 100
 	if p.core >= 0: v = v * int(rules.carry) / 100
-	if p.tied > 0: v = v * int(rules.tied) / 100
-	if p.open > 0: v = v * 25 / 100
+	# Восстановление/уязвимость не складывают проценты: применяется наибольшее ограничение.
+	if desktop:
+		var pace := 100
+		if p.tied > 0: pace = mini(pace, int(rules.tied))
+		if p.recover > 0: pace = mini(pace, int(rules.recover_walk))
+		if p.grab > 0: pace = mini(pace, int(rules.guard_walk))
+		if p.open > 0: pace = mini(pace, 25)
+		v = v * pace / 100
+	else:
+		if p.tied > 0: v = v * int(rules.tied) / 100
+		if p.open > 0: v = v * 25 / 100
 	var ox := p.x
 	var oy := p.y
 	if p.dash > 0: _rush(p)
@@ -870,10 +980,23 @@ func _player(p: Player, inp: Array) -> void:
 	p.vy = p.y - oy
 
 # ---------- рывок ----------
-func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0
+func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0 and (not rules.get("desktop", false) or p.recover == 0)
 
 ## Короткий бросок телом: пока летишь, ядра проходят сквозь, и гасит то, что несёт после удара.
 func _dash(p: Player, a: int) -> void:
+	p.fire_buffer = 0
+	p.buffer_action = 0
+	if rules.get("desktop", false) and p.core >= 0:
+		# Выбор: защищаться или закончить удар. Нельзя пронести полный заряд под неуязвимостью.
+		if p.core == p.id:
+			_cancel(p, "dash")
+		else:
+			var c := cores[p.core]
+			_land(c)
+			p.core = -1
+			p.aim = -1
+			p.late = false
+			events.append({"e": "cancel", "p": p.id, "reason": "dash"})
 	p.dash = rules.dash
 	p.dash_cd = rules.dash_cd
 	p.dx = co(a) * per(rules.dash_v) / ONE
@@ -1108,7 +1231,7 @@ func _button(p: Player) -> void:
 func yank_targets(c: Core) -> Array[int]:
 	var targets: Array[int] = []
 	var owner := players[c.id]
-	if not owner.alive or owner.core >= 0 or owner.hook or owner.pull > 0 or owner.open > 0 or owner.tied > 0 or owner.down: return targets
+	if not owner.alive or owner.core >= 0 or owner.hook or owner.pull > 0 or owner.open > 0 or owner.tied > 0 or owner.down or (rules.get("desktop", false) and owner.recover > 0): return targets
 	if c.by != c.id or c.stuck > 0 or c.state not in [FLY, LIE]: return targets
 	var x := c.x
 	var y := c.y
@@ -1123,7 +1246,7 @@ func yank_targets(c: Core) -> Array[int]:
 		y += dy * v / d
 		for q in players:
 			if q.id == c.id or not q.alive or q.id in targets: continue
-			if q.grab >= step_idx and near(q, x, y, CR + PR + int(rules.grab_reach)) and absi(turn(angle(-dx, -dy) - q.face)) <= rules.grab_cone: return targets
+			if q.grab >= step_idx and near(q, x, y, CR + PR + int(rules.grab_reach)) and absi(turn((angle(x - q.x, y - q.y) if rules.get("desktop", false) else angle(-dx, -dy)) - q.face)) <= rules.grab_cone: return targets
 			if q.safe <= step_idx and near(q, x, y, CR + PR): targets.append(q.id)
 	return targets
 
@@ -1132,13 +1255,14 @@ func _yank(p: Player, c: Core) -> void:
 	c.power = 1
 	c.watched = 0
 	c.hurt = []
+	if rules.get("desktop", false): p.recover = int(rules.return_recover)
 	events.append({"e": "back", "p": p.id, "x": c.x, "y": c.y})
 
 # ---------- к ядру ----------
 ## Можно ли лететь по цепи: ядро брошено, далеко, и дорога к нему чистая.
 func can_pull(p: Player) -> bool:
 	var c := cores[p.id]
-	if p.pull_cd > 0 or p.pull > 0 or p.hook or p.core >= 0 or p.open > 0 or p.dash > 0 or p.fall > 0 or c.by != p.id or (c.state != FLY and c.state != LIE): return false
+	if p.pull_cd > 0 or p.pull > 0 or p.hook or p.core >= 0 or p.open > 0 or p.dash > 0 or p.fall > 0 or (rules.get("desktop", false) and (p.recover > 0 or p.grab > 0)) or c.by != p.id or (c.state != FLY and c.state != LIE): return false
 	var x := c.x
 	var y := c.y
 	if c.state == FLY:                             # ещё летит: важно, где упадёт
@@ -1238,6 +1362,7 @@ func _hold(p: Player, c: Core) -> void:
 	c.by = p.id
 	c.heat = rules.steps[c.warm_lv - 1] if c.warm > 0 else 0
 	c.warm = 0
+	c.counter = false
 	c.wound = 0
 	c.over = 0
 	c.x = p.x
@@ -1251,12 +1376,14 @@ func _hold(p: Player, c: Core) -> void:
 	events.append({"e": "spin", "p": p.id, "x": c.x, "y": c.y})
 
 ## Передумал: своё ядро гаснет, отобранное остаётся в руках до срока.
-func _cancel(p: Player) -> void:
+func _cancel(p: Player, reason := "feint") -> void:
 	p.aim = -1
 	if p.core != p.id: return
 	cores[p.core].state = HOME
 	p.core = -1
-	events.append({"e": "cancel", "p": p.id})
+	p.late = false
+	if rules.get("desktop", false) and reason != "dash": p.recover = int(rules.cancel_recover)
+	events.append({"e": "cancel", "p": p.id, "reason": reason})
 
 func _throw(p: Player, slip: bool) -> void:
 	var c := cores[p.core]
@@ -1275,11 +1402,15 @@ func _throw(p: Player, slip: bool) -> void:
 	c.watched = 0
 	c.born = tick
 	_speed(c, rules.fly[c.power - 1])
+	var counter_ := c.counter
+	c.counter = false
+	if rules.get("desktop", false):
+		p.recover = int(rules.counter_recover) if counter_ else int(rules.throw_recover[c.power - 1])
 	p.core = -1
 	p.aim = -1
 	p.throws += 1
 	p.top = maxi(p.top, c.power)
-	events.append({"e": "throw", "p": p.id, "c": c.id, "x": c.x, "y": c.y, "a": c.ang, "power": c.power, "slip": slip})
+	events.append({"e": "throw", "p": p.id, "c": c.id, "x": c.x, "y": c.y, "a": c.ang, "power": c.power, "slip": slip, "counter": counter_})
 	if c.trait_ >= 0 and c.id == p.id: _spend(p)
 
 func _speed(c: Core, v: int) -> void:
@@ -1296,13 +1427,26 @@ func _grab(p: Player) -> void:
 	p.grab = rules.grab
 	events.append({"e": "grab", "p": p.id, "x": p.x, "y": p.y})
 
+## В PC курсор направлен прямо на летящее ядро. В классике прежняя ориентация против скорости.
+func guard_angle(p: Player, c: Core) -> int:
+	return angle(c.x - p.x, c.y - p.y) if rules.get("desktop", false) and (c.x != p.x or c.y != p.y) else angle(-c.vx, -c.vy)
+
+## Точный перехват требует одновременно фронтального прицела и свежего нажатия.
+func precise_catch(p: Player, c: Core) -> bool:
+	if not rules.get("desktop", false): return false
+	return p.grab >= int(rules.grab) - int(rules.precision_ticks) + 1 and absi(turn(guard_angle(p, c) - p.face)) <= int(rules.precision_cone)
+
 func _catch(p: Player, c: Core) -> void:
 	var from := c.by
-	if p.core >= 0: cores[p.core].state = HOME     # успел начать раскрутку своего: оно гаснет, руки заняты чужим
-	c.heat = rules.steps[mini(2, c.power)]         # отобранное сильнее на ступень
+	var desktop: bool = rules.get("desktop", false)
+	var precise := precise_catch(p, c)
+	if p.core >= 0: cores[p.core].state = HOME     # руки заняты только одним ядром
+	# Обычный PC-отбор сохраняет силу. Точный (+1) становится мгновенно готовым контрударом.
+	c.heat = rules.steps[mini(2, c.power)] if precise or not desktop else rules.steps[clampi(c.power - 1, 0, 2)]
+	c.counter = precise
 	c.by = p.id
 	c.state = HOLD
-	c.wound = 0
+	c.wound = int(rules.wind) if precise else 0
 	c.over = 0
 	c.vx = 0
 	c.vy = 0
@@ -1311,11 +1455,16 @@ func _catch(p: Player, c: Core) -> void:
 	p.late = false
 	p.grab = 0
 	p.grab_cd = 30
+	if desktop:
+		p.recover = 0
+		p.fire_buffer = 0
+		p.buffer_action = 0
+		if precise: p.precisions += 1
 	p.keep = rules.keep
 	p.pull = 0
 	p.hook = false
 	p.perfects += 1
-	events.append({"e": "perfect", "p": p.id, "q": from, "c": c.id, "x": c.x, "y": c.y, "power": level(c.heat)})
+	events.append({"e": "perfect", "p": p.id, "q": from, "c": c.id, "x": c.x, "y": c.y, "power": level(c.heat), "precise": precise})
 
 ## Окно закрылось ни с чем: боец открыт. Картинка скажет, в чём ошибка.
 func _window() -> void:
@@ -1328,17 +1477,31 @@ func _window() -> void:
 		var why := "side" if p.side else ("late" if tick - p.struck < 20 else ("early" if incoming(p, 40) >= 0 else "none"))
 		events.append({"e": "miss", "p": p.id, "why": why, "x": p.x, "y": p.y})
 
-## Чужое ядро, которое коснётся меня в ближайшие тики.
-func incoming(p: Player, soon: int) -> int:
+## Чужое ядро, которое скорее всего коснётся меня первым на текущем отрезке.
+## Не порядок в массиве, а время до контакта; подсказка не реагирует на уже отбитый/пройденный удар.
+func incoming(p: Player, soon: int, ignore_mask := 0) -> int:
+	var best := -1
+	var best_t := 100000000
 	for c in cores:
-		if not c.hits() or c.by == p.id: continue
+		if ignore_mask & (1 << c.id): continue
+		if not c.hits() or c.by == p.id or c.watched & (1 << p.id): continue
+		if c.state == BACK and c.hurt.has(p.id): continue
 		var dx := p.x - c.x
 		var dy := p.y - c.y
-		var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
+		var v := root(c.vx * c.vx + c.vy * c.vy)
+		if v == 0: continue
 		var along := (dx * c.vx + dy * c.vy) / v
 		if along < -PR or along > v * soon + CR + PR: continue
-		if absi(dx * c.vy - dy * c.vx) / v < CR + PR: return c.id
-	return -1
+		var across := absi(dx * c.vy - dy * c.vx) / v
+		var radius := CR + PR
+		if across >= radius: continue
+		var distance := maxi(0, along - root(radius * radius - across * across))
+		if c.state == FLY and distance > c.left: continue
+		var t := distance * 1024 / v
+		if t < best_t or t == best_t and (best < 0 or c.power > cores[best].power):
+			best = c.id
+			best_t = t
+	return best
 
 ## Удержит ли моё ядро чужое, если они встретятся: равное отбросит, слабое пропустит.
 func holds(mine: int, theirs: int) -> bool: return mine >= theirs
@@ -1529,6 +1692,7 @@ func _burst(c: Core) -> void:
 		_hit(p, c.by, 1, "burst", (p.x - c.x) * 1000 / d, (p.y - c.y) * 1000 / d, c.x, c.y)
 
 func _land(c: Core, stuck := 0) -> void:
+	c.counter = false
 	events.append({"e": "land", "c": c.id, "x": c.x, "y": c.y})
 	c.state = LIE
 	c.by = c.id                                    # отобранное после броска возвращается хозяину
@@ -1560,9 +1724,12 @@ func _return(c: Core, p: Player) -> void:
 	c.heat = rules.steps[1] if c.state == BACK else 0
 	if d < 6000 + v:
 		c.snap = false
-		if p.down and p.core < 0 and p.open == 0 and p.fall == 0: _hold(p, c)     # держишь кнопку - сразу новая раскрутка; из провала сначала вытащит
+		if p.down and p.core < 0 and p.open == 0 and p.fall == 0 and (not rules.get("desktop", false) or (p.recover == 0 and p.dash == 0 and p.grab == 0)): _hold(p, c)     # держишь кнопку - сразу новая раскрутка; из провала сначала вытащит
 		else:
 			c.state = HOME
+			# Цепь может достигнуть владельца у новой кромки из-за обвала.
+			# Возвращённое ядро сразу помещаем на пол, не оставляем снаружи на один тик.
+			if not inside(c.x, c.y): _inside(c)
 			events.append({"e": "home", "p": p.id, "x": c.x, "y": c.y})
 		return
 	c.x += c.vx
@@ -1621,7 +1788,7 @@ func _touch(c: Core) -> void:
 		if not p.alive or p.id == c.by or c.watched & (1 << p.id):      # от чего увернулся, то уже не заденет
 			continue
 		if p.grab > 0 and near(p, c.x, c.y, CR + PR + int(rules.grab_reach)):
-			if absi(turn(angle(-c.vx, -c.vy) - p.face)) <= rules.grab_cone:
+			if absi(turn(guard_angle(p, c) - p.face)) <= rules.grab_cone:
 				_catch(p, c)
 				return
 			p.side = true
@@ -1641,6 +1808,9 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	p.safe = rules.safe
 	p.struck = tick
 	p.hook = false
+	p.recover = 0
+	p.fire_buffer = 0
+	p.buffer_action = 0
 	var pay: bool = p.tied > 0 and how in ["fly", "back", "burst", "ram"]
 	p.tied = 0
 	if how in ["fly", "back", "burst", "ram"]:
@@ -1914,9 +2084,25 @@ func _end() -> void:
 	if left.size() > 1:                           # время вышло: у кого больше здоровья, потом выбитых, потом попаданий
 		var worth := func(p: Player) -> int: return p.hp * 10000 + p.kills * 100 + mini(99, p.hits)
 		left.sort_custom(func(a, b): return worth.call(a) > worth.call(b))
-		if worth.call(left[0]) == worth.call(left[1]):
-			left = []
+		var shared_top: bool = worth.call(left[0]) == worth.call(left[1])
+		if rules.get("desktop",false):
+			# При лимите раньше только победитель получал место; остальные живые
+			# получали случайный запасной результат «2». Расставляем по тем же
+			# открытым критериям: здоровье, выбитые, попадания. Равные — одно место.
+			var previous := -1
+			var place_ := 1
+			for i in left.size():
+				var score: int = worth.call(left[i])
+				if i==0: place_=2 if shared_top else 1
+				elif score!=previous:place_=i+1
+				left[i].place=place_
+				previous=score
+		if shared_top: left=[]
 	if not left.is_empty():
 		winner = left[0].id
 		left[0].place = 1
+	elif rules.get("desktop",false):
+		# Взаимное выбивание: проигравший порядок обхода тика не делает победителя.
+		for p in players:
+			if p.place==1:p.place=2
 	events.append({"e": "end", "winner": winner})

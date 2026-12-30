@@ -6,6 +6,9 @@ const STATE := DIR + "/state.cfg"
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("0e0c0b"))
+	if OS.has_feature("pc"):
+		get_tree().change_scene_to_file.call_deferred("res://weight/main.tscn")
+		return
 	var build := int(str(ProjectSettings.get_setting("application/config/version", "0")))      # что поставлено кабелем
 	var s := ConfigFile.new()
 	s.load(STATE)

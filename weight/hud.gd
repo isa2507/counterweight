@@ -40,6 +40,19 @@ var trail: Array[Vector2] = []   # каким он был последние т�
 var far := false                 # уже оттягивал: возврат пальца в середину отменяет бросок
 var void_ := false               # пальцы убрала сама игра (пауза, поворот): бросок отменить, а не выпустить
 var tap := false                 # нажатие, которое успело закончиться между тиками
+# Мышь: запоминаем именно направление в событии отпускания, не следующую позицию курсора.
+var desk_release_pending := false
+var desk_release_dir := Vector2.RIGHT
+var desk_last_dir := Vector2.RIGHT
+# PC controller: analog movement, independent right-stick direction, no aim assist.
+const JOY_DEAD := 0.20
+var gamepad_mode := false
+var joy_id := -1
+var joy_move_raw := Vector2.ZERO
+var joy_aim_raw := Vector2.ZERO
+var joy_dir := Vector2.RIGHT
+var joy_fire := false
+var joy_trigger_held := false
 var grab := false
 var grab_id := NOBODY
 var leap := false                # нажал «К ядру»
@@ -49,7 +62,7 @@ var dash := false                # нажал «Рывок»
 var dash_id := NOBODY
 var ring: Ring                   # бой на открытой плите; иначе null
 var tip := ""                    # маленькая строка под часами
-const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [19, 8, true], [24, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true], [30, 0, true], [23, 0, true], [18, 0, true], [15, 0, true]]   # размер, обводка, жирный
+const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [19, 8, true], [24, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true], [30, 0, true], [23, 0, true], [18, 0, true], [15, 0, true], [13, 0, true], [13, 0, false], [16, 0, false]]   # размер, обводка, жирный
 const ABC := "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:;!?-+×%«»()"
 var warm := 0
 const REACH := 100.0              # на столько тянется ручка
@@ -61,10 +74,40 @@ var word := ""                  # короткое слово рядом с бо
 var word_t := 0.0
 var spot := Vector2.ZERO        # где боец на экране
 var view_mid := 360.0
+var duel_round := 0
+var duel_score := Vector2i.ZERO
+var round_intro := ""
+var notice := ""
+var notice_detail := ""
+var notice_color := Color("9be7ef")
+var notice_t := 0.0
+var camera_notice_t := 0.0
+var lesson_total := 0
+var lesson_done := 0
+var lesson_title := ""
+var lesson_detail := ""
+var lesson_progress := ""
+var map_texture: ImageTexture
+var map_state := -1
+var map_instance: Weight
+
+func set_lesson(done:int,total:int,title:String,detail:String,progress:String="") -> void:
+	lesson_done = done
+	lesson_total = total
+	lesson_title = title
+	lesson_detail = detail
+	lesson_progress = progress
+
+func combat_notice(title: String, detail: String, color: Color) -> void:
+	notice = title
+	notice_detail = detail
+	notice_color = color
+	notice_t = 1.25
 
 func _ready() -> void:
-	font = _face(600)
-	bold = _face(800)
+	Input.joy_connection_changed.connect(_joy_connection)
+	font = _face(500)
+	bold = _face(750)
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.draw.connect(_draw_pad)
@@ -95,8 +138,12 @@ func _ready() -> void:
 
 func _face(w: int) -> FontVariation:
 	var f := FontVariation.new()
-	f.base_font = Assets.typeface("res://assets/Rubik.ttf")
-	f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
+	if OS.has_feature("pc"):
+		# Same licensed type family as the desktop menu and review.
+		f.base_font=Assets.typeface("res://assets/weight/menu/PlexBold.ttf" if w>=650 else "res://assets/weight/menu/PlexRegular.ttf")
+	else:
+		f.base_font = Assets.typeface("res://assets/Rubik.ttf")
+		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
 	return f
 
 func shout(t: String, sec := 1.2) -> void:
@@ -108,7 +155,14 @@ func pop(t: String) -> void:
 	word_t = 0.8
 
 func reset() -> void:
+	set_lesson(0,0,"","")
+	map_instance = null
+	map_state = -1
+	map_texture = null
+	camera_notice_t = 0.0
 	word_t = 0.0
+	notice_t = 0.0
+	big_t = 0.0
 	stick = Vector2.ZERO
 	stick_id = NOBODY
 	fire_id = NOBODY
@@ -119,6 +173,13 @@ func reset() -> void:
 	trail.clear()
 	far = false
 	tap = false
+	desk_release_pending = false
+	desk_release_dir = Vector2.RIGHT
+	desk_last_dir = Vector2.RIGHT
+	joy_move_raw=Vector2.ZERO
+	joy_aim_raw=Vector2.ZERO
+	joy_fire=false
+	joy_trigger_held=gamepad_mode and joy_id in Input.get_connected_joypads() and Input.get_joy_axis(joy_id,JOY_AXIS_TRIGGER_RIGHT)>0.35
 	grab = false
 	leap = false
 	leap_id = NOBODY
@@ -129,15 +190,22 @@ func reset() -> void:
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру», нажал рывок]
 func hands() -> Array:
+	if gamepad_mode:_sample_joy_dir()
 	if void_:
 		void_ = false
 		return [0, Vector2.ZERO, true, 0, 0, 0]
-	var h := fire_id != NOBODY or tap
-	if desk and (h or far):                          # мышь: ядро летит туда, где курсор, без сглаживания
-		pull = (mouse - spot).normalized() if mouse.distance_to(spot) > 12.0 else Vector2.RIGHT
+	var fire_down := joy_fire if gamepad_mode else fire_id != NOBODY
+	var h := fire_down or tap
+	if desk and (h or far or desk_release_pending):
+		# Когда нажатие/отпускание попали между двумя тиками, отдаём их по очереди.
+		# При быстром повторном нажатии сначала заканчиваем уже начатый бросок.
+		var releasing := desk_release_pending and far
+		if releasing: h = false
+		pull = desk_release_dir if desk_release_pending and (releasing or not fire_down) else (joy_dir if gamepad_mode else _desk_direction(mouse))
 		var way := [int(h), pull, false, int(grab), int(leap), int(dash)]
+		if not h: desk_release_pending = false
 		far = h
-		tap = false
+		tap = releasing and fire_down
 		grab = false
 		leap = false
 		dash = false
@@ -192,6 +260,7 @@ func _small(at: Vector2) -> String:
 	return out
 
 func pause_pos() -> Vector2:
+	if desk: return Vector2(pad.size.x - 32, 28)
 	return Vector2(side / 2 + nook * 1.3, 330) if side > 170 else Vector2(pad.size.x / 2 + 78, 27)
 
 func home() -> Vector2:
@@ -215,6 +284,11 @@ func _lost(right: bool) -> void:
 		leap_id = NOBODY
 		dash_id = NOBODY
 
+## Никакого самонаведения: внутри небольшого мёртвого круга оставляем последнюю осмысленную сторону.
+func _desk_direction(at: Vector2) -> Vector2:
+	if at.distance_to(spot) > 12.0: desk_last_dir = (at - spot).normalized()
+	return desk_last_dir
+
 ## Мышь и клавиатура: левая - бросок, правая - отбор, пробел - рывок, E - к ядру, Esc - пауза.
 func _desk(e: InputEvent) -> void:
 	if e is InputEventMouse: mouse = e.position
@@ -223,12 +297,20 @@ func _desk(e: InputEvent) -> void:
 			if e.pressed and e.position.distance_to(pause_pos()) < 30:
 				pause.emit()
 				return
-			fire_id = MOUSE if e.pressed else NOBODY
-			if e.pressed: tap = true
+			if e.pressed:
+				fire_id = MOUSE
+				tap = true
+				_desk_direction(e.position)
+			elif fire_id == MOUSE:
+				fire_id = NOBODY
+				desk_release_dir = _desk_direction(e.position)
+				desk_release_pending = true
 		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
 			if fire_id == MOUSE:                             # передумал бросать
 				fire_id = NOBODY
 				far = false
+				tap = false
+				desk_release_pending = false
 				void_ = true
 			else: grab = true
 	elif e is InputEventKey and e.pressed and not e.echo:
@@ -237,15 +319,117 @@ func _desk(e: InputEvent) -> void:
 			KEY_E: leap = true
 			KEY_Q: grab = true
 
+## The last deliberately used device owns gameplay; neutral drift never steals focus.
+func _switch_gamepad(on:bool,id:int=-1) -> void:
+	if gamepad_mode==on and (not on or joy_id==id):return
+	if far or fire_id!=NOBODY or joy_fire or desk_release_pending:void_=true
+	gamepad_mode=on
+	joy_id=id if on else -1
+	joy_move_raw=Vector2.ZERO
+	joy_aim_raw=Vector2.ZERO
+	joy_fire=false
+	joy_trigger_held=false
+	fire_id=NOBODY
+	tap=false
+	far=false
+	desk_release_pending=false
+	grab=false;dash=false;leap=false
+	stick=Vector2.ZERO
+	trail.clear()
+	if on:
+		desk=true
+		joy_dir=desk_last_dir
+
+func _joy_connection(id:int,connected:bool) -> void:
+	if not connected and gamepad_mode and joy_id==id:_switch_gamepad(false)
+
+func joy_move() -> Vector2:
+	var mag:=minf(1.0,joy_move_raw.length())
+	return joy_move_raw.normalized()*((mag-JOY_DEAD)/(1.0-JOY_DEAD)) if mag>JOY_DEAD else Vector2.ZERO
+
+func _sample_joy_dir() -> Vector2:
+	if joy_aim_raw.length()>JOY_DEAD+0.06: joy_dir=joy_aim_raw.normalized()
+	return joy_dir
+
+func desktop_aim() -> Vector2:
+	return _sample_joy_dir()*1000.0 if gamepad_mode else mouse-spot
+
+func _joy(e:InputEvent) -> void:
+	if not OS.has_feature("pc") or turn.visible:return
+	if e is InputEventJoypadButton and e.pressed and e.button_index==JOY_BUTTON_START:
+		if menu.visible and menu.screen=="pause":
+			menu.go.emit("resume")
+			get_viewport().set_input_as_handled()
+		elif active and not menu.visible:
+			_switch_gamepad(true,e.device)
+			pause.emit()
+			get_viewport().set_input_as_handled()
+		return
+	if not active or menu.visible:return
+	var significant:=false
+	if e is InputEventJoypadMotion:significant=absf(e.axis_value)>0.27
+	elif e is InputEventJoypadButton:significant=e.pressed
+	if not gamepad_mode or joy_id!=e.device:
+		if not significant:return
+		_switch_gamepad(true,e.device)
+	if e is InputEventJoypadMotion:
+		match e.axis:
+			JOY_AXIS_LEFT_X:joy_move_raw.x=e.axis_value
+			JOY_AXIS_LEFT_Y:joy_move_raw.y=e.axis_value
+			JOY_AXIS_RIGHT_X:joy_aim_raw.x=e.axis_value
+			JOY_AXIS_RIGHT_Y:joy_aim_raw.y=e.axis_value
+			JOY_AXIS_TRIGGER_RIGHT:
+				if not joy_trigger_held and e.axis_value>0.55:
+					joy_trigger_held=true
+					joy_fire=true
+					tap=true
+				elif joy_trigger_held and e.axis_value<0.35:
+					joy_trigger_held=false
+					if joy_fire:
+						joy_fire=false
+						desk_release_dir=_sample_joy_dir()
+						desk_release_pending=true
+	elif e is InputEventJoypadButton and e.pressed:
+		match e.button_index:
+			JOY_BUTTON_A:dash=true
+			JOY_BUTTON_LEFT_SHOULDER:leap=true
+			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
+				if joy_fire:
+					joy_fire=false
+					far=false
+					tap=false
+					desk_release_pending=false
+					void_=true
+				elif e.button_index==JOY_BUTTON_RIGHT_SHOULDER:grab=true
+			JOY_BUTTON_Y:
+				if view!=null and sim!=null and sim.W>15 and ring==null:
+					view.close_camera=not view.close_camera
+					camera_notice_t=1.15
+	get_viewport().set_input_as_handled()
+
 func _input(e: InputEvent) -> void:
+	if e is InputEventJoypadMotion or e is InputEventJoypadButton:
+		_joy(e)
+		return
+	if gamepad_mode and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		if (e is InputEventMouseButton and e.pressed) or (e is InputEventMouseMotion and e.relative.length()>4.0) or (e is InputEventKey and e.pressed and not e.echo) or (e is InputEventScreenTouch and e.pressed):
+			_switch_gamepad(false)
 	if e.device != InputEvent.DEVICE_ID_EMULATION:
 		if e is InputEventMouse or e is InputEventKey: desk = true
 		elif e is InputEventScreenTouch and desk:
 			desk = false
 			fire_id = NOBODY
+			desk_release_pending = false
+	if view != null: view.tactical = desk
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_V and desk and active and not menu.visible and view != null and sim != null and sim.W > 15 and ring == null:
+		view.close_camera = not view.close_camera
+		camera_notice_t = 1.15
+		return
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F11 and OS.has_feature("pc"):      # во весь экран и обратно
-		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		if DisplayServer.get_name()!="headless":
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			menu.sync_fullscreen(not full)
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_ESCAPE and not turn.visible:
 		if menu.visible and menu.screen == "pause": menu.go.emit("resume")
@@ -336,6 +520,7 @@ func struck(i: int, n: int) -> void:
 	if i == 0: sting = minf(1.0, 0.45 + 0.3 * n)
 
 func _process(dt: float) -> void:
+	if view != null: view.tactical = desk
 	if turn.visible: turn.queue_redraw()
 	if not pad.visible:
 		dusk.visible = false
@@ -344,6 +529,8 @@ func _process(dt: float) -> void:
 	sting = maxf(0, sting - dt * 1.9)
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
+	notice_t = maxf(0, notice_t - dt)
+	camera_notice_t = maxf(0, camera_notice_t - dt)
 	if sim == null: return
 	var want := Input.MOUSE_MODE_HIDDEN if desk and active and sim.players[0].alive and not menu.visible and not turn.visible else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != want: Input.mouse_mode = want
@@ -370,38 +557,66 @@ func _draw_pad() -> void:
 		if q[1]: pad.draw_string_outline(bold, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
 	if sting > 0:
-		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n)), 9.5)
-	if sim.PLAYERS > 4:
+		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n) * (0.45 if desk and menu.calm else 1.0)), 9.5)
+	if desk:
+		var bottom:=148.0 if view!=null and view.tutorial_space else 84.0
+		pad.draw_rect(Rect2(0,s.y-bottom,s.x,bottom),Color("171412"))
+		pad.draw_rect(Rect2(0,s.y-bottom,s.x,1),Color("514640"))
+		_draw_pc_header(s)
 		_edges(s)
-		_plate(0, s)
-		for i in range(1, sim.PLAYERS): _row(i, s)
 	else:
-		for i in 4: _plate(i, s)
-	var sec := sim.tick / Weight.TPS
-	var left := side / 2 + nook * 1.3
-	if side > 170: pad.draw_rect(Rect2(left - 56, 231, 112, 68 if tip != "" and not menu.visible else 42), Color(INK, 0.72))      # под таймером край арены
-	_text(bold, Vector2(left, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
-	if active or menu.screen == "pause":
-		var q := pause_pos()
-		_disc(q, 27, Color(INK, 0.6))
-		for x: float in [-6.0, 6.0]: pad.draw_rect(Rect2(q + Vector2(x - 3, -10), Vector2(6, 20)), DIM)
-	if meter != "": _text(bold, Vector2(s.x / 2, s.y - 14), meter, 19, BONE, 0, 8)
-	if tip != "" and not menu.visible: _text(bold, Vector2(left, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER if sim.PLAYERS <= 4 else BONE, 0, 8)
-	if hint != "" and not menu.visible:
+		if sim.PLAYERS > 4:
+			_edges(s)
+			_plate(0, s)
+			for i in range(1, sim.PLAYERS): _row(i, s)
+		else:
+			for i in mini(4, sim.PLAYERS): _plate(i, s)
+		var sec := sim.tick / Weight.TPS
+		var left := side / 2 + nook * 1.3
+		if side > 170: pad.draw_rect(Rect2(left - 56, 231, 112, 68 if tip != "" and not menu.visible else 42), Color(INK, 0.72))      # под таймером край арены
+		_text(bold, Vector2(left, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
+		if active or menu.screen == "pause":
+			var q := pause_pos()
+			_disc(q, 27, Color(INK, 0.6))
+			for x: float in [-6.0, 6.0]: pad.draw_rect(Rect2(q + Vector2(x - 3, -10), Vector2(6, 20)), DIM)
+		if meter != "": _text(bold, Vector2(s.x / 2, s.y - 14), meter, 19, BONE, 0, 8)
+		if tip != "" and not menu.visible: _text(bold, Vector2(left, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER if sim.PLAYERS <= 4 else BONE, 0, 8)
+	if desk and lesson_total>0 and active and not menu.visible:
+		_draw_lesson(s)
+	elif hint != "" and not menu.visible:
 		var hint := _keys(hint)
 		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
-		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
-		var w := minf(box.x, most) + 44
-		var h := box.y + 18
+		var text_size := 18 if desk else 26
+		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, text_size)
+		var w := minf(box.x, most) + 36
+		var h := box.y + 14
 		var low := spot.y > view_mid and sim.PLAYERS <= 4      # подсказка на другой половине поля; под большой ареной снизу всегда есть место
-		var y := s.y - (150 if desk and active else 21) - h if not low else (65.0 if side <= 170 else 21.0)
+		var y := s.y - (76 if desk and active else 21) - h if not low else (65.0 if side <= 170 else 21.0)
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, w, h), Color(INK, 0.88))
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, 5, h), EMBER)
-		pad.draw_multiline_string(font, Vector2(s.x / 2 - most / 2, y + 9 + font.get_ascent(26)), hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26, -1, BONE)
+		pad.draw_multiline_string(font, Vector2(s.x / 2 - most / 2, y + 7 + font.get_ascent(text_size)), hint, HORIZONTAL_ALIGNMENT_CENTER, most, text_size, -1, BONE)
 	if word_t > 0 and not menu.visible:
 		_text(bold, spot - Vector2(0, 66 + 26 * (0.8 - word_t)), word, 27, Color(BONE, minf(1, word_t * 4)), 0, 8)
 	if big_t > 0 and not menu.visible:
-		_text(bold, Vector2(s.x / 2, s.y * 0.38), big, 64, Color(BONE, minf(1, big_t * 3)), 0, 16)
+		if desk:
+			var round_start := duel_round > 0 and big.begins_with("РАУНД ")
+			var a := minf(1, big_t * 4)
+			var w := minf(s.x - 42, 430.0 if round_start else 280.0)
+			var y := s.y * 0.40 if round_start else 91.0
+			var h := 108.0 if round_start else 45.0
+			var r := Rect2(s.x / 2 - w / 2, y - h / 2, w, h)
+			pad.draw_rect(r, Color(0.045,0.052,0.06,0.94*a))
+			pad.draw_rect(Rect2(r.position, Vector2(w, 2.5)), Color(0.68,0.52,0.35,a))
+			_text(bold, Vector2(s.x/2, y - 12 if round_start else y), big, 44 if round_start else 24, Color(BONE,a))
+			if round_start: _text(font, Vector2(s.x/2,y+30),round_intro,14,Color(DIM,a))
+		else: _text(bold, Vector2(s.x / 2, s.y * 0.38), big, 64, Color(BONE, minf(1, big_t * 3)), 0, 16)
+	if notice_t > 0 and desk and not menu.visible:
+		var a := minf(1.0, notice_t * 4.0)
+		var r := Rect2(s.x/2 - 133, 67,266,56)
+		pad.draw_rect(r,Color(0.045,0.058,0.066,0.95*a))
+		pad.draw_rect(Rect2(r.position,Vector2(3,r.size.y)),Color(notice_color,a))
+		_text(bold,Vector2(s.x/2,84),notice,20,Color(notice_color,a))
+		_text(font,Vector2(s.x/2,107),notice_detail,13,Color(BONE,a))
 	if not active or not sim.players[0].alive:
 		return
 	var p := sim.players[0]
@@ -419,37 +634,256 @@ func _draw_pad() -> void:
 	_draw_dash(p)
 	_draw_leap(p)
 
-## Управление мышью: внизу четыре маленькие кнопки с подписью клавиш, у курсора - сила удара.
+## Dedicated PC tutorial rail outside the arena. The exercise never hides the target.
+func _draw_lesson(s:Vector2) -> void:
+	var w:=minf(s.x-34.0,950.0)
+	var r:=Rect2((s.x-w)/2.0,s.y-147.0,w,59.0)
+	pad.draw_rect(r,Color("201b18"))
+	pad.draw_rect(Rect2(r.position,Vector2(w,1)),Color("51443e"))
+	var margin:=14.0
+	var done:=lesson_done>=lesson_total
+	var badge:=("ГОТОВО" if done else "%02d / %02d"%[lesson_done+1,lesson_total])
+	_text(bold,r.position+Vector2(margin,16),badge,15,BONE,1)
+	var gx:=r.position.x+margin
+	var part_w:=minf(10.0,95.0/maxf(1.0,lesson_total))
+	for i in lesson_total:
+		pad.draw_rect(Rect2(gx+i*(part_w+2.0),r.position.y+39,part_w,5.0),Color("df492f") if i<lesson_done else Color("50423b"))
+	var tx:=r.position.x+132.0
+	_text(bold,Vector2(tx,r.position.y+15),lesson_title,19,BONE,1)
+	var right:=r.end.x-margin
+	if lesson_progress!="":_text(bold,Vector2(right,r.position.y+15),lesson_progress,15,Color("e6b498"),2)
+	var detail:=_pad_keys(lesson_detail) if gamepad_mode else lesson_detail
+	var sz:=17
+	var maxw:=right-tx
+	while sz>12 and font.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x>maxw:sz-=1
+	_text(font,Vector2(tx,r.position.y+40),detail,sz,DIM,1)
+
+## ПК: одна информационная строка — своё здоровье слева, время и событие, остальные бойцы справа.
+func _draw_pc_header(s: Vector2) -> void:
+	if duel_round > 0 and sim.PLAYERS == 2:
+		_draw_duel_header(s)
+		return
+	pad.draw_rect(Rect2(0, 0, s.x, 58), Color("161313"))
+	pad.draw_rect(Rect2(0, 57, s.x, 1), Color("514640"))
+	var own := sim.players[0]
+	var us := minf(200.0, s.x * 0.18)
+	var timer_w := minf(154.0, s.x * 0.14)
+	pad.draw_rect(Rect2(12, 7, us - 18, 44), Color("272322"))
+	pad.draw_rect(Rect2(12, 7, 3, 44), team[0])
+	_text(bold, Vector2(23, 18), "ТЫ", 16, BONE, 1)
+	var hp := int(sim.rules.hp)
+	var meter_w := (us - 45.0) / maxf(1.0, hp)
+	for k in hp:
+		var r := Rect2(23 + k * meter_w, 35, meter_w - 4, 7)
+		pad.draw_rect(r, team[0] if k < own.hp else Color("49413d"))
+	if ring != null:
+		var armour := clampf(1.0 - float(own.crack) / 100.0, 0.0, 1.0)
+		pad.draw_rect(Rect2(23, 46, (us - 45.0) * armour, 2), Color("96a5b8"))
+	# Косметики и индикаторы улучшений компактны: видна собственная сборка,
+	# а в верхнем ряду соперников остаются только нужные для решений данные.
+	for u in 3:
+		var x := 65.0 + float(u) * (us - 100.0) / 3.0
+		_icon(Vector2(x, 17), WeightView.ICON[u], 16, 1.0 if own.up[u] > 0 else 0.35)
+		for k in 3:
+			pad.draw_rect(Rect2(x - 7 + k * 5, 27, 3.5, 2.5), WeightView.TINT[u] if k < own.up[u] else Color("49413d"))
+	if own.shield and own.kills == 0: _icon(Vector2(us - 22, 17), WeightView.SHIELD, 17)
+	if own.kills > 0: _text(bold, Vector2(us - 13, 18), "×%d" % own.kills, 14, Color("c0d6ef"), 2)
+	var sec := sim.tick / Weight.TPS
+	var tx := us + timer_w * 0.5
+	_text(bold, Vector2(tx, 19), "%d:%02d" % [sec / 60, sec % 60], 20, BONE)
+	var living := sim.players.filter(func(q): return q.alive).size()
+	_text(font, Vector2(tx, 41), tip if tip != "" else "%d / %d в бою" % [living, sim.PLAYERS], 13, EMBER if tip.begins_with("Обвал") else DIM)
+	var start := us + timer_w + 4
+	var ew := (s.x - start - 66.0) / maxf(1.0, sim.PLAYERS - 1)
+	for i in range(1, sim.PLAYERS):
+		var p := sim.players[i]
+		var x := start + (i - 1) * ew
+		var on := 1.0 if p.alive else 0.36
+		pad.draw_rect(Rect2(x, 7, ew - 5, 44), Color("262221").lerp(Color("171414"), 1.0 - on))
+		pad.draw_rect(Rect2(x, 7, 2.5, 44), Color(team[i], on))
+		var title: String = names[i]
+		var sz := 15
+		while sz > 11 and bold.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > ew - 15: sz -= 1
+		if bold.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > ew - 15: title = title.substr(0, 5) + "…"
+		_text(bold, Vector2(x + 10, 18), title, sz, Color(BONE, on), 1)
+		var bw := (ew - 20) / maxf(1.0, hp)
+		for k in hp:
+			pad.draw_rect(Rect2(x + 10 + k * bw, 35, maxf(1.0, bw - 3), 6), Color(team[i], on) if k < p.hp else Color("473f3b"))
+		if ring != null:
+			var armour := clampf(1.0 - float(p.crack) / 100.0, 0.0, 1.0)
+			pad.draw_rect(Rect2(x + 10, 45, maxf(0.0, (ew - 20) * armour), 2), Color("96a5b8"))
+	if active or menu.screen == "pause":
+		var q := pause_pos()
+		pad.draw_rect(Rect2(q - Vector2(21, 20), Vector2(42, 40)), Color("332b26"))
+		for x: float in [-4, 4]: pad.draw_rect(Rect2(q + Vector2(x - 1.5, -8), Vector2(3, 16)), BONE)
+	if meter != "": _text(font, Vector2(s.x / 2, 66), meter, 13, DIM)
+
+## Дуэль: симметричные полосы здоровья, очки раундов и один центральный таймер.
+func _draw_duel_header(s: Vector2) -> void:
+	pad.draw_rect(Rect2(0,0,s.x,64),Color("161313"))
+	pad.draw_rect(Rect2(0,63,s.x,1),Color("514640"))
+	var center := s.x / 2.0
+	var cw := minf(250.0,s.x*0.33)
+	var card_w := minf(385.0,(s.x-cw)/2.0-28.0)
+	for i in 2:
+		var p := sim.players[i]
+		var accent := team[i]
+		var x := center-cw/2-card_w-8 if i == 0 else center+cw/2+8
+		var rect := Rect2(x,9,card_w,46)
+		pad.draw_rect(rect,Color("272322"))
+		pad.draw_rect(Rect2(x,9,3,46),accent)
+		var nm: String = "ТЫ" if i == 0 else names[1].to_upper()
+		_text(bold,Vector2(x+12,20),nm,17,BONE,1)
+		var score := duel_score.x if i == 0 else duel_score.y
+		for k in 2:
+			pad.draw_rect(Rect2(x+card_w-42+k*16,14,12,12),accent if k < score else Color("49413d"))
+		var hp := int(sim.rules.hp)
+		var uw := (card_w-25.0)/maxf(1.0,hp)
+		for k in hp:
+			pad.draw_rect(Rect2(x+12+k*uw,36,uw-4,9),accent if p.hp>k else Color("49413d"))
+	var sec := maxi(0,int(sim.rules.limit)-int(sim.tick/Weight.TPS))
+	_text(font,Vector2(center,10),"ДУЭЛЬ / РАУНД %d" % duel_round,12,DIM)
+	_text(bold,Vector2(center,31),"%d:%02d" % [sec / 60, sec % 60],24,BONE)
+	_text(font,Vector2(center,53),tip.to_upper() if tip != "" else "ДО ДВУХ ПОБЕД",12,EMBER if tip != "" else DIM)
+	if active or menu.screen == "pause":
+		var q := pause_pos()
+		pad.draw_rect(Rect2(q-Vector2(21,20),Vector2(42,40)),Color("332b26"))
+		for x: float in [-4,4]: pad.draw_rect(Rect2(q+Vector2(x-1.5,-8),Vector2(3,16)),BONE)
+
+## PC: узкая панель клавиш вместо виртуальных мобильных кнопок.
+func _desk_key(at: Vector2, w: float, key: String, label: String, status: String, part: float, ready: bool, alert: bool, col: Color) -> void:
+	var r := Rect2(at - Vector2(w * 0.5, 25.0), Vector2(w, 50.0))
+	pad.draw_rect(r, Color("161313").lerp(Color("3d251e"), 0.4 if alert else 0.0))
+	pad.draw_rect(r, Color(col, 0.85 if alert else 0.22), false, 1.5)
+	var cap := Rect2(r.position + Vector2(7, 8), Vector2(55, 32))
+	pad.draw_rect(cap, Color(col, 0.82) if alert else Color("39312e"))
+	_text(bold, cap.get_center(), key, 16 if key.length() <= 3 else 13, Color("151219") if alert else BONE)
+	_text(bold, r.position + Vector2(70, 14), label, 16, BONE if ready or alert else DIM, 1)
+	_text(font, r.position + Vector2(70, 33), status, 13, col if ready or alert else Color("aaa9a7"), 1)
+	pad.draw_rect(Rect2(r.position + Vector2(1, 47), Vector2(maxf(0, w - 2), 2)), Color("4f423a"))
+	if part > 0.0:
+		pad.draw_rect(Rect2(r.position + Vector2(1, 47), Vector2((w - 2) * clampf(part, 0, 1), 2)), Color(col, 0.95 if alert else 0.65))
+
 func _draw_desk(p: Weight.Player, s: Vector2) -> void:
-	var row := [[_draw_fire, fire_pos(), "ЛКМ", 0.44], [_draw_dash, dash_pos(), "Пробел", 0.62], [_draw_grab, grab_pos(), "ПКМ", 0.74], [_draw_leap, leap_pos(), "E", 0.66]]
-	for n in row.size():
-		var at := Vector2(s.x / 2 + (n - 1.5) * 104, s.y - 72)
-		pad.draw_set_transform(at - row[n][1] * row[n][3], 0, Vector2.ONE * row[n][3])
-		row[n][0].call(p)
-		pad.draw_set_transform(Vector2.ZERO)
-		_text(bold, at + Vector2(0, 53), row[n][2], 16, DIM, 0, 6)
+	var core := sim.cores[0]
+	var holding := p.core >= 0
+	var away := not holding and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
+	var recovery := p.recover if sim.rules.get("desktop", false) else 0
+	var can_fire := recovery == 0 and (holding or core.state == Weight.HOME or (away and core.stuck == 0))
+	var level := sim.level(sim.cores[p.core].heat) if holding else 1
+	var heat := float(sim.cores[p.core].heat) if holding else 0.0
+	var max_heat := float(sim.rules.steps[2]) + 1.0
+	var can_dash := sim.can_dash(p)
+	var grab_ready := p.grab_cd == 0 and not holding and p.open == 0 and p.fall == 0
+	var pull_ready := sim.can_pull(p) or p.hook or p.pull > 0
+	var dash_label := "Таран" if p.forge == Weight.SPEED else "Рывок"
+	var fire_label := "Бросок" if not away else "Возврат"
+	var fire_status := ("СИЛА %d" % level) if holding else ("Застряло" if core.stuck > 0 else ("Цепь держит" if p.tied > 0 else ("Готов" if can_fire else "Ждём")))
+	var charge_part := clampf(heat / max_heat, 0.0, 1.0) if holding else float(can_fire)
+	# На третьем уровне полоска показывает оставшееся безопасное окно, а не мёртвые 100%.
+	if holding and level == 3 and p.core == 0:
+		var remaining := maxi(0, int(sim.rules.over) - sim.cores[p.core].over)
+		charge_part = float(remaining) / maxf(1.0, sim.rules.over)
+		fire_status = "3 · %.1f с" % (float(remaining) / Weight.TPS)
+	elif p.forge == Weight.HEAT or p.forge == Weight.CHAIN: fire_status += " · %d" % p.charge
+	if recovery > 0:
+		fire_status = "Восст. %.2f с" % (float(recovery)/Weight.TPS)
+		charge_part = 1.0 - clampf(float(recovery)/26.0,0,1)
+	var falling := ring != null and p.fall > 0
+	var dash_status := "Спасайся!" if falling and can_dash and not pull_ready else ("Готов" if can_dash else ("%.1f с" % (float(p.dash_cd) / Weight.TPS) if p.dash_cd > 0 else "Недоступно"))
+	if p.forge == Weight.SPEED: dash_status += " · %d" % p.charge
+	var precision_live: bool = p.grab > 0 and sim.rules.get("desktop",false) and p.grab > int(sim.rules.grab) - int(sim.rules.get("precision_ticks",3))
+	var grab_status := "Отмена броска" if holding else ("Точное окно" if precision_live else ("Перехват" if p.grab > 0 else ("Готов" if grab_ready else ("%.1f с" % (float(p.grab_cd) / Weight.TPS) if p.grab_cd > 0 else "Недоступно"))))
+	var pull_status := "Спасайся!" if falling and pull_ready else ("Готов" if pull_ready else ("%.1f с" % (float(p.pull_cd) / Weight.TPS) if p.pull_cd > 0 else "Недоступно"))
+	var gap := 6.0
+	var w := minf(204.0, (s.x - 32.0 - 3.0 * gap) / 4.0)
+	var first := Vector2(s.x / 2.0 - (w + gap) * 1.5, s.y - 35.0)
+	_desk_key(first, w, "RT" if gamepad_mode else "ЛКМ", fire_label, fire_status, charge_part, can_fire, urge == 1, WeightView.hot(level) if holding or urge == 1 else Color("9eb0c8"))
+	_desk_key(first + Vector2(w + gap, 0), w, "A" if gamepad_mode else "Пробел", dash_label, dash_status, 1.0 - float(p.dash_cd) / maxf(1.0, sim.rules.dash_cd), can_dash, urge == 2 or (falling and can_dash and not pull_ready), EMBER if falling or urge == 2 else Color("a4bacf"))
+	_desk_key(first + Vector2(2 * (w + gap), 0), w, "RB" if gamepad_mode else "ПКМ", "Перехват" if sim.rules.get("desktop",false) else "Отбор", grab_status, 1.0 - float(p.grab_cd) / maxf(1.0, sim.rules.grab_cd), grab_ready or holding, false, Color("7fd6ea"))
+	_desk_key(first + Vector2(3 * (w + gap), 0), w, "LB" if gamepad_mode else "E", "К ядру", pull_status, 1.0 - float(p.pull_cd) / maxf(1.0, sim.rules.pull_cd), pull_ready, falling and pull_ready, EMBER if falling else Color("a4bacf"))
+	var camera_available := sim.W > 15 and ring == null and view != null
+	var commands := "LS · Движение     RS · Прицел     START · Пауза" if gamepad_mode else "WASD · Движение     ESC · Пауза     F11 · Экран"
+	if camera_available: commands += ("     Y · Камера" if gamepad_mode else "     V · Камера")
+	_text(font, Vector2(s.x / 2, s.y - 69), commands, 13, DIM)
+	if camera_available and view.close_camera: _camera_map(s, w, gap)
+	if camera_notice_t > 0 and camera_available:
+		var msg := "Крупный план" if view.close_camera else "Вся арена"
+		var alpha := minf(1.0,camera_notice_t*4.0)
+		var badge := Rect2(s.x/2-104.0, s.y-123.0,208.0,30.0)
+		pad.draw_rect(badge,Color(INK,0.92*alpha))
+		_text(bold,badge.get_center(),msg,16,Color(BONE,alpha))
+	var crosshair:=spot+joy_dir*maxf(72.0,view.zoom*1.8) if gamepad_mode else mouse
 	var hold := p.core >= 0
 	var col := WeightView.hot(sim.level(sim.cores[p.core].heat)) if hold else BONE
-	WeightView.hoop(pad, atlas, mouse, 17, Color(INK, 0.8), true)
-	WeightView.hoop(pad, atlas, mouse, 15, col, true)
-	_disc(mouse, 3.5, col)
+	for d: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+		pad.draw_line(crosshair + d * 6.0, crosshair + d * 14.0, Color(INK, 0.85), 4.0)
+		pad.draw_line(crosshair + d * 6.0, crosshair + d * 14.0, col, 2.0)
+	_disc(crosshair, 2.5, col)
 	if hold:                                         # три деления раскрутки прямо у прицела
 		for n in 3:
 			var a: float = sim.rules.steps[n]
 			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
 			var from := -PI / 2 + n * TAU / 3 + 0.12
-			WeightView.arc(pad, mouse, 27, from, from + TAU / 3 - 0.24, Color(INK, 0.75), 8, 10)
+			WeightView.arc(pad, crosshair, 27, from, from + TAU / 3 - 0.24, Color(INK, 0.75), 8, 10)
 			var part := clampf((sim.cores[p.core].heat - a) / (b - a), 0, 1)
-			if part > 0: WeightView.arc(pad, mouse, 27, from, from + (TAU / 3 - 0.24) * part, col, 6, 10)
-	elif urge > 0: _text(bold, mouse + Vector2(0, -36), "ЛКМ" if urge == 1 else "Пробел", 22, BONE, 0, 8)
+			if part > 0: WeightView.arc(pad, crosshair, 27, from, from + (TAU / 3 - 0.24) * part, col, 6, 10)
+		if level == 3 and p.core == 0:
+			WeightView.arc(pad, crosshair, 36, -PI/2, -PI/2 + TAU * charge_part, EMBER, 2.5, 28)
+	elif urge > 0: _text(bold, crosshair + Vector2(0, -36), ("RT" if urge == 1 else "A") if gamepad_mode else ("ЛКМ" if urge == 1 else "Пробел"), 22, BONE, 0, 8)
+
+## ПК: карта крупного плана. Она показывает те же открытые сведения, что режим всей арены.
+func _camera_map(s: Vector2, key_w: float, gap: float) -> void:
+	var side_w := (s.x - key_w * 4.0 - gap * 3.0) * 0.5
+	var width := minf(138.0, side_w - 30.0)
+	if width < 84.0: return
+	var h := minf(58.0, width * float(sim.H) / float(sim.W))
+	var x := 17.0
+	var y := s.y - h - 9.0
+	var r := Rect2(x,y,width,h)
+	pad.draw_rect(r.grow(5),Color("161313"))
+	pad.draw_rect(r,Color("382f2b"))
+	var scale := r.size / Vector2(sim.W,sim.H)
+	var safe := Rect2(r.position + Vector2(sim.x0,sim.y0) / Weight.U * scale, Vector2(sim.x1-sim.x0,sim.y1-sim.y0) / Weight.U * scale)
+	pad.draw_rect(safe,Color("50453d"))
+	# Cache one tiny geometry texture; only refresh when the simulation changes a block.
+	# No per-frame loop over hundreds of static cells. Players remain a live overlay.
+	if map_instance != sim or map_state != sim.changed or map_texture == null:
+		var img := Image.create(sim.W*3,sim.H*3,false,Image.FORMAT_RGBA8)
+		img.fill(Color(0,0,0,0))
+		for i in sim.cells.size():
+			if sim.cells[i] != Weight.FREE:
+				img.fill_rect(Rect2i((i % sim.W)*3,(i / sim.W)*3,2,2),Color("282320"))
+		map_texture=ImageTexture.create_from_image(img)
+		map_instance=sim
+		map_state=sim.changed
+	pad.draw_texture_rect(map_texture,r,false)
+	if view.close_camera:
+		var area := view._combat_box()
+		var a := view.world.to_local(area.position)
+		var b := view.world.to_local(area.end)
+		var shown := Rect2(r.position+a*scale,(b-a)*scale).intersection(r)
+		WeightView.frame(pad,shown,Color(BONE,0.54),1.0)
+	for p in sim.players:
+		if not p.alive: continue
+		var at := r.position+Vector2(p.x,p.y)/Weight.U*scale
+		if not r.has_point(at): continue
+		var radius := 3.5 if p.id == 0 else 2.5
+		pad.draw_circle(at,radius+1.3,Color("151212"))
+		pad.draw_circle(at,radius,team[p.id])
+	var txt := ("Y" if gamepad_mode else "V")+("  КРУПНО" if view.close_camera else "  ОБЗОР")
+	_text(bold,Vector2(x,y-9),txt,11,DIM,1)
 
 ## На компьютере подсказки говорят про мышь и клавиши.
 const SAY := [["Зажми БРОСОК, тяни палец в сторону и отпусти", "Зажми левую кнопку мыши, наведи и отпусти"], ["Зажми БРОСОК, тяни палец туда, куда бить, и отпусти", "Зажми левую кнопку мыши, наведи на врага и отпусти"],
 	["Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди", "Целься чуть впереди бегущего"], ["коротко нажми БРОСОК", "щёлкни левой кнопкой"], ["веди стик вбок", "беги вбок"], ["веди стик", "беги"],
 	["нажми «К ядру»", "нажми E"], ["жми «К ЯДРУ»", "жми E"], ["РЫВОК:", "РЫВОК, пробел:"], ["ОТБОР:", "ОТБОР, правая кнопка:"], ["Нажми паузу", "Нажми Esc"]]
+func _pad_keys(t:String)->String:
+	for q in [["ЛКМ","RT"],["ПКМ","RB"],["V —","Y —"],["Пробел","A"],["пробел","A"],["нажми E","нажми LB"],["нажми Esc","нажми Start"],["Esc","Start"],["курсором","правым стиком"],["курсор","правый стик"],["левую кнопку мыши","RT"],["правая кнопка","RB"]]:t=t.replace(q[0],q[1])
+	return t
 func _keys(t: String) -> String:
 	if desk: for q: Array in SAY: t = t.replace(q[0], q[1])
-	return t
+	return _pad_keys(t) if gamepad_mode else t
 
 ## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
 func _draw_fire(p: Weight.Player) -> void:
@@ -516,11 +950,13 @@ func _flare(c: Vector2, r: float) -> void:
 func _edges(s: Vector2) -> void:
 	if view == null or not view.roams() or not active or not sim.players[0].alive or menu.visible: return
 	var p := sim.players[0]
-	var seen_ := Rect2(Vector2.ZERO, s).grow(-6)
-	var i := sim.incoming(p, 110)
+	var seen_ := (view._combat_box() if desk else Rect2(Vector2.ZERO,s)).grow(-6)
+	var i := view.offscreen_threat(p,seen_) if desk and sim.rules.get("desktop",false) else sim.incoming(p,110)
 	if i >= 0:
 		var at := view.on_screen(view.ball(i))
-		if not seen_.has_point(at): _arrow(at, s, WeightView.hot(sim.cores[i].power), 30.0 + 5.0 * sin(Time.get_ticks_msec() / 45.0))
+		if not seen_.has_point(at):
+			_arrow(at,s,WeightView.hot(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
+			if desk:return # a real incoming core takes priority over nearby enemy direction
 	var best := -1
 	var gap := 1e18
 	for q in sim.players:
@@ -530,19 +966,29 @@ func _edges(s: Vector2) -> void:
 		if d < gap:
 			gap = d
 			best = q.id
-	if best > 0: _arrow(view.on_screen(view.pos(best)), s, Color(team[best], 0.85), 20.0)
+	if best > 0: _arrow(view.on_screen(view.pos(best)), s, Color(team[best], 0.85), 12.0 if desk else 20.0,not desk)
 
-func _arrow(to: Vector2, s: Vector2, col: Color, size: float) -> void:
+func _arrow(to: Vector2, s: Vector2, col: Color, size: float,filled:=true) -> void:
 	var d := (to - spot).normalized()
-	var room := Rect2(Vector2.ZERO, s).grow_individual(-46 - nook, -86, -262 - nook, -52)      # справа кнопки и список
+	var room := view._combat_box().grow(-size-9.0) if desk else Rect2(Vector2.ZERO, s).grow_individual(-46 - nook, -86, -262 - nook, -52)
+	var origin := Vector2(clampf(spot.x,room.position.x,room.end.x),clampf(spot.y,room.position.y,room.end.y)) if desk else spot
 	var k := 1e9
 	for a in 2:
-		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - spot[a]) / d[a])
-	var at := spot + d * maxf(60.0, k)
-	var stick_ := home()
-	if at.distance_to(stick_) < 150: at = Vector2(stick_.x + 170, at.y) if absf(d.y) > absf(d.x) else Vector2(at.x, stick_.y - 160)
+		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - origin[a]) / d[a])
+	var at := origin + d * (maxf(0.0,k) if desk else maxf(60.0,k))
+	if not desk:
+		var stick_ := home()
+		if at.distance_to(stick_) < 150: at = Vector2(stick_.x + 170, at.y) if absf(d.y) > absf(d.x) else Vector2(at.x, stick_.y - 160)
 	var n := d.orthogonal()
-	pad.draw_primitive(PackedVector2Array([at + d * (size + 5), at - d * (size * 0.55 + 4) + n * (size + 5), at - d * (size * 0.55 + 4) - n * (size + 5)]), PackedColorArray([INK]), PackedVector2Array())
+	if not filled:
+		# Shape as well as color: hollow chevron = opponent, solid triangle = projectile.
+		var tip:=at+d*size
+		for side_ in [-1,1]:
+			var wing:=at-d*size*0.55+n*size*float(side_)
+			pad.draw_line(wing,tip,INK,7.0,true)
+			pad.draw_line(wing,tip,col,3.0,true)
+		return
+	pad.draw_primitive(PackedVector2Array([at + d * (size + 4), at - d * (size * 0.55 + 3) + n * (size + 4), at - d * (size * 0.55 + 3) - n * (size + 4)]), PackedColorArray([INK]), PackedVector2Array())
 	pad.draw_primitive(PackedVector2Array([at + d * size, at - d * size * 0.55 + n * size, at - d * size * 0.55 - n * size]), PackedColorArray([col]), PackedVector2Array())
 
 ## Перековка у кнопки, которую она меняет: знак и сколько раз ещё сработает.

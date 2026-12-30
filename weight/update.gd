@@ -155,7 +155,7 @@ static func fine() -> void:
 
 ## Приложение вернули на экран, не закрывая: нет ли новой версии. Встанет она при следующем запуске.
 static func ask(host: Node, own: int, then: Callable) -> void:
-	if FEED == "": return
+	if FEED == "" or OS.has_feature("pc"): return
 	var q := HTTPRequest.new()
 	q.timeout = 6.0
 	host.add_child(q)

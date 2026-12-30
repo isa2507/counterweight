@@ -88,6 +88,11 @@ func _run() -> void:
 	# камера: свой боец всегда в кадре и не под пальцами, опасное ядро видно
 	var game: Node = load("res://weight/main.tscn").instantiate()
 	root.add_child(game)
+	game.ladder.keep=false
+	game.hud.menu.sfx_on=false;game.hud.menu.music_on=false
+	# This legacy camera regression specifically tests touch controls, not PC tactical camera.
+	game.hud.desk = false
+	game.opt["classic"] = "1"
 	for size: Vector2 in [Vector2(1560, 720), Vector2(1280, 720), Vector2(1280, 960)]:
 		game.view.box = Rect2(0, 0 if size.x > 1500 else 56, size.x, size.y - (0 if size.x > 1500 else 56))
 		var hidden := 0

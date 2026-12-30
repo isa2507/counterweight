@@ -7,8 +7,18 @@ var view := WeightView.new()
 var hud := WeightHud.new()
 var sim: Weight
 var bots: Array[WeightBot] = []
-var mode := -1                   # -1 показ за меню, 0 разминка, 1 бой за очки, 2 вольный бой, 3 мастерская
+var mode := -1                   # -1 меню; 0 разминка; 1 бой за очки; 2 свободный; 3 мастерская; 4 дуэль
 var knock := false               # и это «Выбей с арены»: другие правила, второй режим без очков
+var duel_score := Vector2i.ZERO
+var duel_round := 0
+var duel_stats := {}
+var duel_last := ""
+var duel_rival := 0
+var duel_power := 1
+var last_recovery := 0
+var recording: WeightReplay
+var last_replay: WeightReplay
+var replay_viewer: WeightReplayViewer
 var wait := 0
 var after := 0
 var sounds := {}
@@ -16,6 +26,7 @@ var voices: Array[AudioStreamPlayer] = []
 var voice := 0
 var opt := {}
 var lesson := 0
+var precision_drill := false
 var fresh := true            # первый бой: показать подсказку
 var streak := 0
 var felled := {}                 # кого выбил я, пока тело ещё летит: что крикнуть
@@ -38,6 +49,7 @@ var rivals := [0, 1, 2]          # кто против тебя; -1 - подма
 var beaten := []                 # кого выбил ты
 var killer := -1                 # кто выбил тебя
 var paused := false
+var quitting := false
 var told := 0                    # подсказки первых боёв
 var frozen := 0                      # сколько боёв на льду уже начато: подсказка только в первом
 var moored := false                   # своё ядро уже отскакивало от тумбы: подсказка больше не нужна
@@ -45,16 +57,20 @@ var learned := {}                 # новые приёмы: сколько ра
 var nudge := ""                  # подсказка по событию, держится недолго
 var nudge_t := 0
 var leap_hold := 0
+var dash_buffer := 0   # короткий буфер ПК, только когда восстановление почти закончилось
 var strong := false              # разминка: попал силой 2
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
+	var start_ms := Time.get_ticks_msec()
 	get_window().title = "COUNTERWEIGHT"
+	if OS.has_feature("pc"):get_tree().auto_accept_quit=false
 	Engine.physics_ticks_per_second = Weight.TPS
 	Engine.max_physics_steps_per_frame = 3       # после задержки не догоняем рывком
 	add_child(view)
 	add_child(hud)
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam"]:
+	var art_ms := Time.get_ticks_msec()
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -73,33 +89,54 @@ func _ready() -> void:
 		if AudioServer.has_method("register_stream_as_sample"): AudioServer.register_stream_as_sample(v.stream)
 		add_child(v)
 		music.append(v)
+	var audio_ms := Time.get_ticks_msec()
+	hud.desk = OS.has_feature("pc") # мышь по умолчанию даже на ПК с сенсорным экраном
 	hud.atlas = view.atlas
 	hud.view = view
-	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
+	if not OS.has_feature("web") and not OS.has_feature("pc"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
 	first.append_array(view.floors)
 	first.append_array(view.abysses)
 	WeightWarm.over(self, first)
 	hud.pause.connect(_pause)
 	hud.menu.go.connect(_go)
+	hud.menu.preferences_changed.connect(_preferences_changed)
+	_preferences_changed("startup")
 	hud.menu.ladder = ladder
 	hud.menu.faces = view.picture("faces")
-	if FileAccess.file_exists("res://assets/weight/wordmark.webp"):
-		hud.menu.wordmark = view.picture("wordmark")
-	hud.menu.seal = view.seal
-	hud.menu.cover = view.picture("cover")
-	for n in 5: hud.menu.arenas.append(view.picture("arena_card_%d" % n))
 	hud.menu.cups = view.picture("cups")
 	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=")
 		opt[kv[0]] = kv[1] if kv.size() == 2 else "1"
+	if opt.has("qa_match"):
+		opt["auto"]="1"
+		opt["fake"]="{}"
+		# A headless accelerated match measures rules and packaging, not audio.
+		# The independent real-time audio-exit test verifies actual playback.
+		hud.menu.sfx_on=false
+		hud.menu.music_on=false
 	if opt.has("seed"): seed(int(opt.seed))
 	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс")      # проверка обновлений
+	if opt.has("verify_assets"):
+		# Вернули оригинальные рисованные 2D-атласы автора; проверяем их, не V17-обложку.
+		var floor_count := 0
+		var abyss_count := 0
+		for texture: Texture2D in view.floors:
+			if texture != null and texture.get_width() > 0: floor_count += 1
+		for texture: Texture2D in view.abysses:
+			if texture != null and texture.get_width() > 0: abyss_count += 1
+		var ready := floor_count == 5 and abyss_count == 3 and view.atlas != null and view.atlas.get_width() == 2240 and view.atlas.get_height() == 3520 and hud.menu.faces != null and hud.menu.faces.get_width() > 0
+		print("V18 ORIGINAL ASSETS: floors=",floor_count," abyss=",abyss_count," atlas=",view.atlas.get_size() if view.atlas != null else Vector2.ZERO," OK=",ready)
+		if not ready:
+			get_tree().quit(2)
+			return
 	if opt.has("fake"):                                # проверка: готовая запись вместо своей
 		ladder.keep = false
 		ladder.unpack(opt.fake.replace("'", "\""))
-	else: ladder.restore()
+	else:
+		ladder.restore()
+		_load_duel_record()
 	hud.clean = opt.has("clean")
 	view.clean = hud.clean
 	if opt.has("near"):
@@ -115,6 +152,32 @@ func _ready() -> void:
 		if k.begins_with("lab_"): hud.menu.lab[k.trim_prefix("lab_")] = int(opt[k])
 	start(int(opt.get("mode", "-1")))
 	_layout()
+	if opt.has("profile_start"): print("STARTUP_MS ",JSON.stringify({"art":art_ms-start_ms,"audio":audio_ms-art_ms,"rest":Time.get_ticks_msec()-audio_ms,"ready":Time.get_ticks_msec(),"lobby_without_sim":sim==null}))
+
+## Apply only this game's preferences; never alter system volume or display.
+func _preferences_changed(key:String) -> void:
+	var menu:=hud.menu
+	if key in ["startup","camera_close"]:view.close_camera=menu.camera_close
+	if key in ["startup","calm"]:
+		view.motion_scale=0.32 if menu.calm else 1.0
+		view.reduce_flashes=menu.calm and OS.has_feature("pc")
+	if OS.has_feature("pc") and key in ["music_on","music_level"] and mode >= 0 and sim != null and music.size() == 2:
+		# Pause freezes simulation/mix. A setting must still take effect now.
+		if not menu.music_on:
+			for track in music:
+				track.volume_db = -80.0
+				track.stop()
+			tune = -60.0
+		else:
+			if not music[0].playing or not music[1].playing:
+				for track in music: track.stop()
+				for track in music: track.play()
+			tune = -13.0 + linear_to_db(maxf(0.001,float(menu.music_level)/100.0))
+			_music_gain(true,tune+13.0)
+	if not OS.has_feature("pc") or DisplayServer.get_name()=="headless":return
+	if key in ["startup","fps_limit"]:Engine.max_fps=menu.fps_limit
+	if key=="fullscreen" or key=="startup" and menu.fullscreen:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if menu.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 
 func _wav(n: String) -> AudioStreamWAV:
 	var path := "res://assets/weight/%s.wav" % n
@@ -122,7 +185,7 @@ func _wav(n: String) -> AudioStreamWAV:
 
 func _layout() -> void:
 	var w := get_window()
-	hud.turn.visible = w.size.y > w.size.x and DisplayServer.is_touchscreen_available()      # на компьютере высокое окно не помеха
+	hud.turn.visible = w.size.y > w.size.x and not hud.desk and DisplayServer.is_touchscreen_available()      # на компьютере высокое окно не помеха
 	if hud.turn.visible: hud.reset()
 	await get_tree().process_frame
 	var s := get_viewport_rect().size
@@ -134,11 +197,20 @@ func _layout() -> void:
 
 func _go(what: String) -> void:
 	match what:
+		"replay": _open_replay()
 		"fight": start(1)
 		"play_free": start(2)
 		"play_edge": start(2, true)
-		"drill": start(0)
-		"drill_edge": start(0, true)
+		"duel": _new_duel()
+		"drill":
+			precision_drill = false
+			start(0)
+		"precision_drill":
+			precision_drill = true
+			start(0)
+		"drill_edge":
+			precision_drill = false
+			start(0, true)
 		"home": start(-1)
 		"lab":
 			if own == null:                                  # вход: дальше всё происходит с подменной лестницей
@@ -156,6 +228,9 @@ func _go(what: String) -> void:
 			start(-1)
 		"play_lab": start(3)
 		"resume": _resume()
+		"exit_confirm": _quit_cleanly()
+		"retry_practice":
+			if mode==0 and paused:start(0,knock)
 		"quit":
 			paused = false
 			hud.menu.close()
@@ -169,6 +244,9 @@ func _go(what: String) -> void:
 const UPDATE := preload("res://weight/update.gd")
 var asked := 0                   # когда последний раз спрашивали о новой версии
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and OS.has_feature("pc") and is_node_ready():
+		_quit_cleanly()
+		return
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and not OS.has_feature("web") and is_node_ready(): _pause()
 	if what == NOTIFICATION_APPLICATION_RESUMED and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
 		asked = Time.get_ticks_msec()
@@ -177,6 +255,10 @@ func _notification(what: int) -> void:
 func _pause() -> void:
 	if paused or not hud.active: return
 	paused = true
+	dash_buffer = 0
+	# hud.reset() sends CANCEL on the next tick; preserving this in the command
+	# stream keeps the deterministic match tape exact, even across pause/resume.
+	last_recovery = 0
 	hud.reset()
 	hud.menu.mode = mode
 	hud.menu.open("pause")
@@ -187,18 +269,128 @@ func _resume() -> void:
 	hud.reset()
 	wait = 20
 
+func _load_duel_record() -> void:
+	var c := ConfigFile.new()
+	if c.load("user://counterweight_duels.cfg") != OK: return
+	for i in 3:
+		var section := "level_%d" % i
+		var r: Dictionary = hud.menu.duel_record[i]
+		for k: String in ["played","wins","streak","best"]:
+			r[k] = maxi(0,WeightLadder._number(c.get_value(section,k,0),0))
+
+func _record_duel() -> void:
+	if opt.has("auto"): return
+	var r: Dictionary = hud.menu.duel_record[duel_power]
+	r.played += 1
+	if duel_score.x > duel_score.y:
+		r.wins += 1
+		r.streak += 1
+		r.best = maxi(r.best,r.streak)
+	else: r.streak = 0
+	if opt.has("fake"): return
+	var c := ConfigFile.new()
+	for i in 3:
+		for k in hud.menu.duel_record[i]: c.set_value("level_%d" % i,k,hud.menu.duel_record[i][k])
+	if OS.has_feature("pc"):
+		if not WeightLadder._write_then_replace("user://counterweight_duels.cfg",c.encode_to_text()):
+			push_warning("COUNTERWEIGHT: не удалось записать результат дуэли.")
+	else: c.save("user://counterweight_duels.cfg")
+
+## Дуэль — чистый бой без улучшений; один и тот же противник, до двух побед.
+func _new_duel() -> void:
+	duel_score = Vector2i.ZERO
+	duel_round = 1
+	duel_stats = {"throws":0,"hits":0,"catches":0,"precise":0,"dodges":0,"kills":0,"tries":0}
+	duel_last = ""
+	duel_power = clampi(hud.menu.power,0,2)
+	duel_rival = [2, 5, 7][duel_power]
+	start(4)
+
+func _duel_end() -> void:
+	# Счёт раунда определяется симуляцией, не анимацией смерти.
+	var p := sim.players[ME]
+	duel_stats.throws += p.throws
+	duel_stats.hits += p.hits
+	duel_stats.catches += p.perfects
+	duel_stats.precise += p.precisions
+	duel_stats.dodges += p.dodges
+	duel_stats.kills += p.kills
+	duel_stats.tries += p.tries
+	if sim.winner == 0: duel_score.x += 1
+	elif sim.winner == 1: duel_score.y += 1
+	duel_last = "ВЫИГРАН РАУНД" if sim.winner == 0 else ("РАУНД ЗА СОПЕРНИКОМ" if sim.winner == 1 else "РАУНД ВНИЧЬЮ")
+	if maxi(duel_score.x, duel_score.y) < 2 and duel_round < 3:
+		duel_round += 1
+		start(4)
+		return
+	var menu := hud.menu
+	hud.active = false
+	hud.tip = ""
+	hud.hint = ""
+	_watch(0)
+	menu.mode = 4
+	menu.edge = false
+	menu.won = {}
+	_record_duel()
+	var outcome := "Победа в дуэли" if duel_score.x > duel_score.y else ("Поражение" if duel_score.x < duel_score.y else "Ничья")
+	menu.head = outcome + " · %d:%d" % [duel_score.x, duel_score.y]
+	menu.match_stats=duel_stats.duplicate(true)
+	menu.match_stats["rounds"]=duel_round
+	menu.match_stats["round_wins"]=duel_score.x
+	menu.match_stats["round_losses"]=duel_score.y
+	menu.lines = ["Раундов: %d · попаданий %d / бросков %d" % [duel_round, duel_stats.hits, duel_stats.throws],
+		"Перехваты: %d · точные: %d · уклонения: %d" % [duel_stats.catches,duel_stats.precise,duel_stats.dodges],
+		"Совет: наказывай восстановление после тяжёлого броска." if duel_stats.precise == 0 else "Совет: после точного перехвата немедленно контратакуй."]
+	_sound("win" if duel_score.x > duel_score.y else "lose", -6, 1.0, true)
+	var rec: Dictionary = menu.duel_record[duel_power]
+	menu.lines.append("Личный результат: %d побед / %d матчей · лучшая серия %d" % [rec.wins,rec.played,rec.best])
+	menu.open("result")
+	if opt.has("qa_match"):
+		print("QA_MATCH ",JSON.stringify({"mode":"duel","score":[duel_score.x,duel_score.y],"rounds":duel_round,"stats":menu.match_stats,"save":ladder.keep}))
+		_quit_cleanly()
+	duel_round = 0
+
 func start(m: int, edge := false) -> void:
+	recording = null
+	last_replay = null
+	hud.menu.replay_ready = false
+	hud.menu.match_stats = {}
+	if m == 4 and duel_round == 0:
+		_new_duel()
+		return
 	mode = m
-	knock = edge or opt.has("ring") or m == 3 and hud.menu.lab.ring == 1
+	if m != 0: precision_drill = false
+	knock = m != 4 and (edge or opt.has("ring") or m == 3 and hud.menu.lab.ring == 1)
 	paused = false
 	var menu := hud.menu
 	var live := m >= 0 or hud.clean
 	view.visible = live
+	view.tactical = hud.desk
 	view.set_process(live)
 	hud.pad.visible = live
 	view.motion_scale = 0.32 if menu.calm else 1.0
+	view.reduce_flashes=menu.calm and OS.has_feature("pc")
+	view.tutorial_space = m == 0
+	if live and m>=0 and hud.desk: view.close_camera=menu.camera_close
 	if not live:
 		for track in music: track.stop()
+		hud.active=false
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+		hud.hint="";hud.tip=""
+		hud.sim=null
+		hud.reset()
+		bots.clear()
+		view.end_match()
+		sim=null
+		wait=0
+		after=0
+		_watch(0)
+		if opt.get("screen") == "result":
+			menu.mode=1
+			menu.head="Победа!"
+			menu.won=ladder.result(1,[2,1],-1)
+		menu.open(opt.get("screen","home"))
+		return
 	var eight: bool = not knock and (m == 1 or m == 2 or m == 3 and menu.lab.ring == 0 or opt.has("eight"))
 	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999], "chest": 0, "duel": false} if m == 0 else {}
 	if eight: rules["big"] = 1
@@ -214,7 +406,14 @@ func start(m: int, edge := false) -> void:
 	elif m == 3:
 		rules["arena"] = menu.lab.arena
 		if menu.lab.god: rules["god"] = ME
+	if m == 4:
+		rules["duel_mode"] = true
+		rules["arena"] = 0
 	if m == 0 and knock: rules = {"seed": rules.seed, "arena": 0, "crumble": [9000, 9001], "end": [9002, 9003], "melt": [9000, 10], "supply": [999999, 999999], "chest": 0, "duel": false, "limit": 9999, "items": false, "map": 0}
+	if not knock and OS.has_feature("pc") and not opt.has("classic"):
+		rules["desktop"] = true
+		if m == 0: rules["god"] = ME # nonlethal practice: mistakes can be retried.
+		elif eight and m in [1,2]: rules["spawn_shift"] = Weight.spawn_shift(int(rules.seed))
 	sim = Ring.new(rules) if knock else Weight.new(rules)
 	if m == 3: _outfit(sim.players[ME], menu.lab.forge)
 	if m > 0 and int(rules.arena) == 4: frozen += 1
@@ -223,6 +422,7 @@ func start(m: int, edge := false) -> void:
 	if m >= 2 or m < 0:
 		rivals = range(WeightLadder.RIVALS.size())
 		rivals.shuffle()
+	if m == 4: rivals = [duel_rival]
 	bots.clear()
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
 	rivals = rivals.slice(0, sim.PLAYERS - 1)
@@ -232,7 +432,7 @@ func start(m: int, edge := false) -> void:
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
 	for i in sim.PLAYERS:
-		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2]}[m]
+		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2], 4: [0.42, 0.75, 0.99][duel_power]}[m]
 		if i > 0 and rivals[i - 1] < 0: level *= 0.7      # подмастерье слабее, правила те же
 		var b: WeightBot = RingBot.new(i, randi(), float(opt.get("skill", level))) if knock else WeightBot.new(i, randi(), float(opt.get("skill", level)))
 		if i > 0 and rivals[i - 1] >= 0:
@@ -242,10 +442,18 @@ func start(m: int, edge := false) -> void:
 		bots.append(b)
 	for t in int(opt.get("skip", "0")):
 		sim.step(bots.map(func(b): return b.think(sim)))
+	view.tactical = hud.desk
+	view.clean = hud.clean or m < 0
 	view.start(sim)
+	if m in [1, 2] and not knock and bool(sim.rules.get("desktop",false)) and not hud.clean and sim.tick == 0 and int(opt.get("lesson","0")) == 0:
+		recording = WeightReplay.new(sim,hud.names,{"helms":view.helms,"balls":view.balls,"metals":view.metals})
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
+	hud.duel_round = duel_round if m == 4 else 0
+	hud.duel_score = duel_score if m == 4 else Vector2i.ZERO
 	leap_hold = 0
+	dash_buffer = 0
+	last_recovery = 0
 	hud.reset()
 	hud.sting = 0.0
 	hud.hurt.fill(0.0)
@@ -267,7 +475,7 @@ func start(m: int, edge := false) -> void:
 	heat_mix = 0.0
 	for v in music:
 		if m >= 0 and menu.music_on and not v.playing: v.play()
-	lesson = int(opt.get("lesson", "0"))
+	lesson = LAST if precision_drill else int(opt.get("lesson", "0"))
 	view.coach = false
 	_watch(m if m > 0 and hud.active else 0)
 	if not knock and lesson >= HUNT: sim.sweep()
@@ -281,11 +489,18 @@ func start(m: int, edge := false) -> void:
 	else:
 		menu.close()
 		wait = 0 if opt.has("auto") else 40
-		if wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
+		if wait and precision_drill:
+			hud.shout("ТРЕНАЖЁР ПЕРЕХВАТА",1.1)
+		elif wait and m == 4:
+			_sound("round",-9,1.0,true)
+			wait = 100
+			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else "БЕЗ УСИЛЕНИЙ · ДО ДВУХ ПОБЕД"
+			hud.shout("РАУНД %d" % duel_round, 1.65)
+		elif wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
 ## Измеритель кадров живёт на странице: игра только говорит ему, когда бой начался и кончился и что сейчас произошло.
 func _watch(on: int) -> void:
-	if hud.page != null and hud.page.cwFight != null: hud.page.cwFight(on, "%s, арена %d" % ["Выбей с арены" if knock else "главный бой", int(sim.rules.arena)])
+	if hud.page != null and hud.page.cwFight != null: hud.page.cwFight(on, "%s, арена %d" % ["Выбей с арены" if knock else "главный бой", int(sim.rules.arena)] if sim!=null else "меню")
 
 ## Мастерская: сразу собранный боец. Перековка на весь бой, чтобы успеть её рассмотреть.
 func _outfit(p: Weight.Player, build: int) -> void:
@@ -328,7 +543,7 @@ func _magnet(p: Weight.Player, a: int) -> int:
 	return posmod(a + roundi(best * 0.65 * (1.0 - pow(best / SPAN, 2))), Weight.N)
 
 func _human() -> Array:
-	var s := hud.stick
+	var s := hud.joy_move() if hud.gamepad_mode else hud.stick
 	var k := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - int(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - int(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
@@ -342,16 +557,30 @@ func _human() -> Array:
 	var p := sim.players[ME]
 	if a >= 0 and p.core >= 0 and hud.menu.assist and not hud.desk: a = _magnet(p, a)
 	if hud.desk and not h[0] and p.core < 0 and (h[3] or p.grab > 0):      # отбор мышью: лицом к курсору
-		var to := hud.mouse - hud.spot
+		var to := hud.desktop_aim()
 		a = Weight.angle(int(to.x), int(to.y))
 	if knock and h.size() > 5 and h[5] and p.fall > 0:             # повис: рывок идёт к плите, если стик не показывает на неё сам
 		var way := (sim as Ring).shore(p)
 		if s.normalized().dot(way) < 0.5: s = way
 	leap_hold = 18 if h[4] else maxi(0, leap_hold - 1)      # нажал чуть раньше, чем вылетел за край: засчитать
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(h.size() > 5 and h[5])]
+	var dash_now: bool = h.size() > 5 and h[5]
+	if hud.desk and sim.rules.get("desktop", false):
+		# Только последние 5 тиков перезарядки, не откладывать рывок после оглушения/провала.
+		var clear := p.alive and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0 and p.recover == 0
+		dash_buffer = maxi(0, dash_buffer - 1) if clear else 0
+		if dash_now and clear and p.dash_cd > 1 and p.dash_cd <= 5: dash_buffer = 6
+		if dash_buffer > 0 and clear and p.dash_cd <= 1:
+			dash_now = true
+			dash_buffer = 0
+		# WASD имеет приоритет. Без движения рывок направлен к курсору, а не по старому взгляду.
+		if dash_now and s == Vector2.ZERO and (hud.gamepad_mode or hud.mouse.distance_to(hud.spot) > 12.0):
+			s = hud.desktop_aim().normalized()
+	else: dash_buffer = 0
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(dash_now)]
 
 func _process(_dt: float) -> void:
 	_beat()
+	if sim==null or view.cur.is_empty():return
 	hud.spot = view.world.to_global(view.pos(ME))
 	hud.view_mid = view.box.get_center().y
 	if opt.has("shot"):                              # снимок: --shot=файл --at=секунда, нужен --fixed-fps
@@ -390,6 +619,7 @@ func _physics_process(_dt: float) -> void:
 	if sim.over:
 		view.prev = view.cur
 		if sim.coast():                                # исход решён, но последний сбитый ещё летит
+			if recording != null: recording.coast()
 			view.sync()
 			_react()
 		return
@@ -397,6 +627,7 @@ func _physics_process(_dt: float) -> void:
 	for i in sim.PLAYERS:
 		inp.append(_human() if i == ME and hud.active else bots[i].think(sim))
 	sim.step(inp)
+	if recording != null: recording.capture(inp,sim.events,sim)
 	if mode == 0 and sim is Ring:                      # в разминке жизни не кончаются
 		for p in sim.players: p.hp = sim.rules.hp
 	elif mode == 0:                                      # в разминке здоровье возвращается
@@ -411,12 +642,20 @@ func _physics_process(_dt: float) -> void:
 
 ## Итог показывается сразу, как выбыл: место уже известно, остальные доигрывают за экраном.
 func _finish(place: int) -> void:
+	if mode == 4 and not hud.clean:
+		_duel_end()
+		return
 	if mode < 0 or hud.clean:
 		start(mode, knock)
 		return
 	var p := sim.players[ME]
 	if place < 1: place = 2                             # время вышло поровну
+	if recording != null:
+		recording.finish(place)
+		last_replay = recording if recording.valid() else null
+		recording = null
 	var menu := hud.menu
+	menu.replay_ready = last_replay != null and last_replay.valid()
 	hud.active = false
 	_watch(0)
 	hud.hint = ""
@@ -424,16 +663,70 @@ func _finish(place: int) -> void:
 	menu.mode = mode
 	menu.edge = knock
 	menu.won = {}
+	menu.match_stats = {"kills":p.kills,"hits":p.hits,"throws":p.throws,"dodges":p.dodges,"catches":p.perfects,"tries":p.tries,"precise":p.precisions,"crates":p.crates,"saves":p.saves,"fell":p.fell}
 	menu.lines = [
-		"Выбито %d, попаданий %d из %d бросков" % [p.kills, p.hits, p.throws],
-		"Увернулся %d, спасся из провала %d, вылетел %d" % [p.dodges, p.saves, p.fell]] if sim is Ring else [
-		"Выбито %d, попаданий %d из %d бросков" % [p.kills, p.hits, p.throws],
-		"Увернулся %d, ящиков %d, отборов %d из %d попыток" % [p.dodges, p.crates, p.perfects, p.tries]]
+		"Выбито: %d · Попадания: %d · Броски: %d" % [p.kills, p.hits, p.throws],
+		"Уклонения: %d · Спасения: %d · Падения: %d" % [p.dodges, p.saves, p.fell]] if sim is Ring else [
+		"Выбито: %d · Попадания: %d · Броски: %d" % [p.kills, p.hits, p.throws],
+		"Уклонения: %d · Ящики: %d · Перехваты: %d / %d" % [p.dodges, p.crates, p.perfects, p.tries]]
+	if hud.desk:
+		var tip := "Совет: после попадания смени позицию, пока ядро возвращается."
+		if p.tries >= 3 and p.perfects == 0:
+			tip = "Совет: перехватывай в последний момент, лицом к летящему ядру."
+		elif p.throws >= 4 and p.hits == 0:
+			tip = "Совет: целься чуть впереди движущегося соперника."
+		elif p.dodges == 0 and place > 1:
+			tip = "Совет: сохрани рывок для сильного чужого ядра."
+		if sim.rules.get("desktop", false):
+			menu.lines.append("Точных перехватов: %d" % p.precisions)
+			if last_replay!=null and last_replay.valid():tip=last_replay.coaching(menu.match_stats,place)
+		menu.lines.append(tip)
 	if mode == 3 and hud.meter != "": menu.lines.append(hud.meter)
 	menu.head = "Победа!" if place == 1 else "%d-е место" % place
 	if mode == 1: menu.won = ladder.result(place, beaten, killer, p.hits > 0)
 	_sound("win" if place == 1 else "lose", -8, 1.0, true)
 	menu.open("result")
+	if opt.has("qa_match"):
+		print("QA_MATCH ",JSON.stringify({"mode":mode,"place":place,"ticks":sim.tick,"players":sim.PLAYERS,"stats":menu.match_stats,"replay":menu.replay_ready,"checkpoints":last_replay.checkpoints.size() if last_replay!=null else 0,"save":ladder.keep}))
+		_quit_cleanly()
+
+## A review has its own simulation and visual tree. Ranking and live physics
+## remain exactly where they were before the player opened it.
+func _open_replay() -> void:
+	if last_replay == null or not last_replay.valid() or replay_viewer != null or hud.menu.screen != "result": return
+	set_physics_process(false)
+	set_process(false)
+	view.hide()
+	view.set_process(false)
+	hud.hide()
+	hud.set_process(false)
+	hud.set_process_input(false)
+	hud.menu.set_process_unhandled_key_input(false)
+	hud.menu.set_process_unhandled_input(false)
+	for track in music: track.stream_paused = true
+	replay_viewer = WeightReplayViewer.new()
+	replay_viewer.tape = last_replay
+	replay_viewer.source_view = view
+	replay_viewer.sfx_enabled = hud.menu.sfx_on
+	replay_viewer.sfx_level = hud.menu.sfx_level
+	replay_viewer.reduce_flashes = hud.menu.calm
+	replay_viewer.gamepad_help = hud.gamepad_mode
+	replay_viewer.closed.connect(_close_replay)
+	add_child(replay_viewer)
+
+func _close_replay() -> void:
+	replay_viewer = null
+	for track in music: track.stream_paused = false
+	view.show()
+	view.set_process(true)
+	hud.show()
+	hud.set_process(true)
+	hud.set_process_input(true)
+	hud.menu.set_process_unhandled_key_input(true)
+	hud.menu.set_process_unhandled_input(true)
+	hud.menu.queue_redraw()
+	set_process(true)
+	set_physics_process(true)
 
 ## Перековка: первое усиление, дошедшее до 3. На три применения.
 const FORGE := [
@@ -456,6 +749,42 @@ const LESSONS := [
 	"8 из 9. Загорелась кнопка — жми её. «Бросок» горит, когда ядро можно сбить, «Рывок» — когда оно слишком сильное",
 	"9 из 9. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
 	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
+
+# PC prompts teach actual commands and deliberate risks, never mobile auto-aim.
+const PC_LESSONS := [
+	["Бросок","ЛКМ: зажми, наведи курсор, отпусти."],
+	["Разбей ящики","Попади в три деревянных ящика. Внутри усиления."],
+	["Сила 2","Держи ЛКМ до второй ступени и разбей кованый ящик."],
+	["К ядру","Брось ядро дальше двух клеток и нажми E."],
+	["Прицел","Бросай чуть впереди движущегося соперника."],
+	["Сила 3","Держи до третьей ступени. Промах удерживает цепью."],
+	["Рывок","Пробел + направление: уйди поперёк летящего ядра."],
+	["Отбив","Брось своё ядро навстречу чужому. Сила не ниже."],
+	["Перехват","Курсор на ядро. ПКМ в момент двойного белого кольца."],
+	["Разминка завершена","Esc → В меню. Испытай себя в рейтинговом бою."]
+]
+const PC_RING_LESSONS := [
+	["Бросок","ЛКМ: зажми, наведи курсор, отпусти."],
+	["Попадание","Брось ядро в противника. Стрелки показывают отбрасывание."],
+	["Сильный удар","Заряди силу 2 и попади издалека."],
+	["Рывок","Пробел: летящие ядра пройдут насквозь."],
+	["Отбив","Брось ядро навстречу летящему в тебя."],
+	["Возвращение","Брось ядро на плиту, рванись за край; нажми E."],
+	["Выбей за край","Повреждённая броня не удерживает сильный удар."],
+	["Перехват","Курсор на ядро, ПКМ прямо перед соприкосновением."],
+	["Разминка завершена","Esc → В меню. Выйди на открытую арену."]
+]
+func _pc_lesson(p:Weight.Player,edge:bool=false) -> void:
+	if not hud.desk:return
+	var total:=8 if edge else 9
+	var rows:=PC_RING_LESSONS if edge else PC_LESSONS
+	var row:Array=rows[mini(lesson,total)]
+	var progress:=""
+	if lesson<total:
+		var counts:=[p.throws,p.hits,int(strong),int(p.dash>0),p.rallies,p.saves,p.kills,p.perfects] if edge else [p.throws,p.crates,p.irons,p.pulls,p.hits,int(p.top>=3),p.dodges,p.rallies,p.perfects]
+		var goals:=[1,1,1,1,1,1,1,1] if edge else [1,3,1,1,1,1,1,1,1]
+		progress="%d / %d"%[mini(int(counts[lesson]),int(goals[lesson])),int(goals[lesson])]
+	hud.set_lesson(mini(lesson,total),total,row[0],row[1],progress)
 
 ## Разминка для «Выбей с арены»: сначала удар, потом защита, потом край.
 const DRILL := [
@@ -487,6 +816,7 @@ func _drill(p: Weight.Player) -> void:
 	var near := _near() if lesson in [4, DRILL_LAST] else -1
 	for i in range(1, 4): bots[i].tutor = i == near
 	hud.hint = DRILL[lesson]
+	_pc_lesson(p,true)
 
 ## Подсказки нового боя: первые бои и только по делу.
 func _coach_ring(p: Weight.Player) -> void:
@@ -536,6 +866,30 @@ func _teach() -> void:
 	hud.hint = ""
 	if not hud.active: return
 	var p := sim.players[ME]
+	if precision_drill and mode == 0:
+		# Пять точных перехватов с подсказкой, без изменения рейтинговых достижений.
+		var count := p.precisions
+		if not sim.rules.get("desktop",false): count = p.perfects
+		hud.tip = "%d / 5" % mini(5,count)
+		view.coach = count < 5
+		var near := _near() if count < 5 else -1
+		for i in range(1, sim.PLAYERS): bots[i].tutor = i == near
+		hud.hint = "5 / 5 · Готово! Нажми Esc и переходи к бою." if count >= 5 else "Перехват %d/5. Наведи курсор на летящее ядро, нажми ПКМ прямо перед контактом." % count
+		if count>=5 and seen==0:
+			seen=1
+			hud.shout("Пять точных!" if sim.rules.get("desktop",false) else "Тренажёр пройден",1.4)
+			_sound("perfect",-6)
+		if hud.desk: hud.set_lesson(mini(5,count),5,"Точный перехват" if count<5 else "Тренажёр пройден","Курсор на ядро. Двойное белое кольцо — ПКМ." if count<5 else "5 точных из %d попыток. Esc → заново или в меню."%maxi(5,p.tries),"%d / 5"%mini(5,count))
+		return
+	if mode == 4:
+		# Не закрываем сцену подсказками во время поединка.
+		hud.tip = ""
+		if sim.phase < sim.PRESS.size() - 1:
+			var left: int = int(sim.rules.press[sim.phase]) * Weight.TPS - sim.tick
+			if left > 0 and left <= 360: hud.tip = "Обвал: %d" % ((left+59)/60)
+		if hud.menu.tips and sim.tick < 180 and duel_round == 1:
+			hud.hint = "Выбирай момент: перехват перед попаданием · тяжёлый бросок опаснее, но медленнее восстановление"
+		return
 	if sim is Ring:
 		if mode > 0: _coach_ring(p)
 		else: _drill(p)
@@ -554,8 +908,8 @@ func _teach() -> void:
 		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
 		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 8 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
 		if sim.PLAYERS > 4 and mode != 3 and not ladder.eight:      # первый бой на восьмерых
-			if sim.tick == 40: _nudge("eight1", "Теперь вас восемь, и стен нет. Камера едет за тобой, последний на ногах побеждает")
-			elif sim.tick == 420: _nudge("eight2", "Загорелась кнопка? Жми её: «Бросок» собьёт летящее ядро, «Рывок» уведёт от сильного")
+			if sim.tick == 40: _nudge("eight1", "Вас восемь. Побеждает последний на ногах. V — вся арена или крупный план." if hud.desk else "Теперь вас восемь, и стен нет. Камера едет за тобой, последний на ногах побеждает")
+			elif sim.tick == 420: _nudge("eight2", "ЛКМ: отбей ядро силой не ниже. Пробел: уйди от тяжёлого удара." if hud.desk else "Загорелась кнопка? Жми её: «Бросок» собьёт летящее ядро, «Рывок» уведёт от сильного")
 			elif sim.tick == 900:
 				_nudge("eight3", "Стрелка у края экрана: красная — оттуда летит ядро, цветная — где ближайший враг")
 				ladder.eight = mode == 1
@@ -570,7 +924,7 @@ func _teach() -> void:
 			hud.hint = nudge
 			return
 		if mode == 3 or mode == 1 and ladder.fights > 2: return
-		if fresh: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
+		if fresh: hud.hint = "ЛКМ: зажми, наведи курсор и отпусти." if hud.desk else "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
 		elif sim.rules.gate > 0 and sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:40. Пока ломай ящики и собирай усиления"
 		elif not steamed and not sim.grates.is_empty() and sim.tick < 1500: hud.hint = "Решётка покраснела? Сойди с неё: сейчас ударит паром"
 		elif sim.tick > sim.rules.chest and sim.chest_hp > 0 and sim.tick < sim.rules.chest + 480: hud.hint = "Сундук держит силу 4. Внутри три усиления, хватает их любой"
@@ -592,9 +946,12 @@ func _teach() -> void:
 		hud.shout("Есть!", 0.8)
 		if lesson == HUNT: sim.sweep()                    # ядру нужен простор, а к сопернику не надо прокапываться
 	view.coach = lesson == LAST
+	if sim.rules.get("desktop",false) and lesson == LAST:
+		hud.hint = "ПКМ: направь курсор на летящее ядро и жми прямо перед контактом. Точный момент усиливает ответ."
 	var near := _near() if lesson >= DODGE and lesson <= LAST else -1
 	for i in range(1, 4): bots[i].tutor = i == near
-	hud.hint = LESSONS[lesson]
+	if not (sim.rules.get("desktop",false) and lesson == LAST): hud.hint = LESSONS[lesson]
+	_pc_lesson(p)
 
 ## Новый приём объясняется в тот миг, когда он случился, и только первые два раза.
 func _nudge(key: String, text: String) -> void:
@@ -629,18 +986,48 @@ func _mix() -> void:
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
 	var on := hud.menu.music_on and mode >= 0 and (hud.active or opt.has("auto") or not sim.over)
 	duck = maxf(0, duck - 0.022)
-	tune = move_toward(tune, -13.0 if on else -60.0, 0.8)
+	var level_db:=linear_to_db(maxf(0.001,float(hud.menu.music_level)/100.0)) if OS.has_feature("pc") else 0.0
+	tune = move_toward(tune, -13.0 + level_db if on else -60.0, 0.8)
+	_music_gain(on,level_db)
+
+func _music_gain(on:bool,level_db:float) -> void:
 	music[0].volume_db = tune - 16.0 * minf(1.0, duck * 1.4)
-	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
+	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 + level_db - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
+
+## Let the audio mixer release playback before closing the OS process.
+## This never awards an unfinished match or mutates the player's save.
+func _quit_cleanly() -> void:
+	if quitting:return
+	quitting=true
+	paused=true
+	set_physics_process(false)
+	set_process(false)
+	hud.set_process_input(false)
+	hud.menu.set_process_unhandled_input(false)
+	hud.menu.set_process_unhandled_key_input(false)
+	for track in music: track.stop()
+	for player in voices: player.stop()
+	if replay_viewer!=null:
+		replay_viewer.set_process(false)
+		if replay_viewer.sound!=null:replay_viewer.sound.stop()
+	await get_tree().create_timer(0.12,true,false,true).timeout
+	get_tree().quit()
+
+func _exit_tree() -> void:
+	# Release active playback before the game scene is disposed.
+	for track in music:
+		if is_instance_valid(track): track.stop()
+	for player in voices:
+		if is_instance_valid(player): player.stop()
 
 func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
-	if not hud.menu.sfx_on: return
+	if quitting or not hud.menu.sfx_on: return
 	if (mode < 0 or hud.menu.visible) and not always:
 		return                                         # за меню бой идёт без звука
 	var v := voices[voice]
 	voice = (voice + 1) % voices.size()
 	v.stream = sounds[n]
-	v.volume_db = vol
+	v.volume_db = vol + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if OS.has_feature("pc") else 0.0)
 	v.pitch_scale = pitch
 	v.play()
 
@@ -681,6 +1068,9 @@ func _react() -> void:
 	var lv := sim.level(sim.cores[p.core].heat) if p.core >= 0 else 0
 	var now := sim.urge(p) if mode >= 0 and not (sim is Ring) and hud.active else 0      # какая кнопка загорелась
 	if sim is Ring and hud.active: now = _urge_ring(p)
+	if mode == 4 and duel_power >= 2: now = 0 # мастерство: нет подсвеченной подсказки ответа
+	if sim.rules.get("desktop",false) and hud.active and last_recovery > 0 and p.recover == 0: _sound("ready",-15,1.0)
+	last_recovery = p.recover
 	if now != hud.urge and now > 0:
 		_sound("grab", -5, 1.7 if now == 1 else 1.25)
 		_buzz(14)
@@ -696,7 +1086,9 @@ func _react() -> void:
 		var v := 0.0 if mine else -16.0                 # чужое звучит заметно тише
 		match e.e:
 			"spin": if mine: _sound("grab", -9, 0.95)
-			"throw": _sound("throw", v - 4, 0.8 + 0.16 * e.power)
+			"throw":
+				_sound("throw", v - 4, 0.8 + 0.16 * e.power)
+				if e.get("counter",false) and e.p == ME: hud.combat_notice("КОНТРУДАР", "Мгновенный ответ после перехвата", Color("e3bc83"))
 			"back": _sound("yank", v - 6)
 			"bounce":
 				if e.post >= 0 and e.c == ME: moored = true
@@ -810,10 +1202,15 @@ func _react() -> void:
 					nudge = FORGE[e.kind][1]
 					nudge_t = 130
 			"perfect":
-				_sound("perfect", v)
-				if e.p == ME: hud.shout("Отбор!", 1.0)
+				_sound("precise" if e.get("precise",false) else "perfect", v)
+				if e.p == ME:
+					if e.get("precise",false):
+						hud.combat_notice("ТОЧНЫЙ ПЕРЕХВАТ", "Ядро готово к мощному ответу", Color("9be7ef"))
+					else: hud.pop("Обычный перехват" if precision_drill and sim.rules.get("desktop",false) else "Перехват!")
 				elif e.q == ME: hud.pop("Твоё ядро отобрали")
 				if e.p == ME or e.q == ME: _buzz(40)
+			"cancel":
+				if e.p == ME and e.get("reason","") == "dash": hud.pop("Разгон сброшен")
 			"miss":
 				if e.p == ME:                                # чему учиться: рано, поздно или боком
 					_sound("miss", -8)

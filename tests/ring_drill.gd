@@ -9,6 +9,7 @@ func _initialize() -> void:
 		root.add_child(g)
 		await process_frame
 		g.ladder.keep = false
+		g.hud.menu.sfx_on=false;g.hud.menu.music_on=false
 		g.set_physics_process(false)
 		g.start(0, true)
 		g.wait = 0

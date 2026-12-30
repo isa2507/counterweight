@@ -164,16 +164,40 @@ func pack() -> String:
 	for k in KEYS: d[k] = get(k)
 	return JSON.stringify(d)
 
+# JSON round-trips integers as real numbers. Reject containers/missing fields,
+# not valid older numeric saves. Bound pathological numbers before int conversion.
+static func _number(v:Variant,fallback:int) -> int:
+	if v is int: return clampi(v,-9007199254740991,9007199254740991)
+	if v is float:
+		if is_nan(v) or is_inf(v): return fallback
+		return int(clampf(v,-9007199254740991.0,9007199254740991.0))
+	if v is String and v.is_valid_int(): return clampi(v.to_int(),-9007199254740991,9007199254740991)
+	return fallback
+
+static func _valid_record(d:Variant) -> bool:
+	return d is Dictionary and d.has("points") and _number(d.points,-1)>=0
+
+static func _parse_record(t:String) -> Variant:
+	if t.is_empty():return null
+	var parser:=JSON.new()
+	return parser.data if parser.parse(t)==OK else null
+
 func unpack(t: String) -> bool:
-	var d = JSON.parse_string(t) if t != "" else null
-	if not d is Dictionary or not d.has("points"): return false
+	var d:Variant = _parse_record(t)
+	if not _valid_record(d): return false
 	for k: String in KEYS:
 		if not d.has(k): continue
 		var now = get(k)
 		if now is Array:
-			if d[k] is Array and d[k].size() == now.size(): set(k, d[k].map(func(v): return int(v)))
-		elif now is bool: set(k, bool(d[k]))
-		else: set(k, int(d[k]))
+			if d[k] is Array and d[k].size() == now.size():
+				var fixed:= []
+				for i in now.size(): fixed.append(_number(d[k][i],int(now[i])))
+				set(k,fixed)
+		elif now is bool:
+			if d[k] is bool: set(k,d[k])
+			elif d[k] is int or d[k] is float: set(k,_number(d[k],int(now))!=0)
+			elif d[k] is String and d[k].to_lower() in ["true","false","0","1"]: set(k,d[k].to_lower() in ["true","1"])
+		else: set(k,_number(d[k],int(now)))
 	points = maxi(0, points)                         # чужая или старая запись не должна уронить игру
 	rank = clampi(rank, 0, RANKS.size() - 1)
 	if not d.has("shop"): shop = rank >= 3           # запись версии 5
@@ -184,6 +208,14 @@ func unpack(t: String) -> bool:
 	arena = clampi(arena, 0, ARENAS.size() - 1)
 	if not has_arena(arena): arena = 0
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
+	for i in taken.size():
+		taken[i]=maxi(0,taken[i])
+		lost[i]=maxi(0,lost[i])
+	fights=maxi(0,fights);wins=clampi(wins,0,fights)
+	streak=clampi(streak,0,wins);best_streak=clampi(maxi(streak,best_streak),0,wins)
+	count=maxi(0,count)
+	# A malformed legacy point total may be below a saved rank; keep earned rank.
+	points=maxi(points,floor_())
 	return true
 
 func save() -> void:
@@ -192,12 +224,42 @@ func save() -> void:
 	if web:
 		JavaScriptBridge.eval("window.keepLadder && window.keepLadder(%s)" % JSON.stringify(pack()), true)
 		return
+	if OS.has_feature("pc"):
+		if not _atomic_save("user://ladder.json",pack()):
+			count-=1
+			push_warning("COUNTERWEIGHT: сохранение не записано; предыдущая запись оставлена.")
+		return
 	var f := FileAccess.open("user://ladder.json", FileAccess.WRITE)
 	if f: f.store_string(pack())
 
+## Write the entire new record first. Preserve one valid prior record, never
+## overwrite a good backup with an incomplete/corrupted primary. No deletion
+## of the previous good save if the replacement fails.
+static func _write_then_replace(path:String,content:String) -> bool:
+	var temp:=path+".tmp"
+	var f:=FileAccess.open(temp,FileAccess.WRITE)
+	if f==null:return false
+	f.store_string(content)
+	f.flush()
+	var good:=f.get_error()==OK
+	f.close()
+	if not good:return false
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path))==OK
+
+static func _atomic_save(path:String,content:String) -> bool:
+	if FileAccess.file_exists(path):
+		var old:=FileAccess.get_file_as_string(path)
+		if _valid_record(_parse_record(old)):
+			if not _write_then_replace(path+".bak",old): return false
+	return _write_then_replace(path,content)
+
 func restore() -> void:
 	if web: unpack(str(JavaScriptBridge.eval("window.ladder || ''", true)))
-	elif FileAccess.file_exists("user://ladder.json"): unpack(FileAccess.get_file_as_string("user://ladder.json"))
+	else: _restore_path("user://ladder.json",OS.has_feature("pc"))
+
+func _restore_path(path:String,backup:bool) -> bool:
+	if FileAccess.file_exists(path) and unpack(FileAccess.get_file_as_string(path)): return true
+	return backup and FileAccess.file_exists(path+".bak") and unpack(FileAccess.get_file_as_string(path+".bak"))
 
 ## Запись с другого устройства могла прийти позже запуска. Проверяется только в меню.
 func newer() -> bool:

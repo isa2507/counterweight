@@ -34,6 +34,10 @@ func fresh(ring := false) -> Weight:
 	var z: Weight = game.sim
 	for i in range(1, z.PLAYERS): game.bots[i].calm = true
 	z.cells.fill(Weight.FREE)
+	# Input assertions are independent of the now-rotating PC FFA spawn.
+	# Center the fighter so a quick click cannot bounce at a random board edge.
+	z.players[0].x = z.W*Weight.U/2
+	z.players[0].y = z.H*Weight.U/2
 	game.hud.spot = Vector2(600, 360)
 	run(3)
 	return z
@@ -43,6 +47,7 @@ func _run() -> void:
 	game = load("res://weight/main.tscn").instantiate()
 	root.add_child(game)
 	game.ladder.keep = false
+	game.hud.menu.sfx_on=false;game.hud.menu.music_on=false
 	for deg: int in [0, 37, 90, 200, 315]:
 		var z := fresh()
 		point(Vector2(600, 360) + Vector2.from_angle(deg_to_rad(deg)) * 200)
