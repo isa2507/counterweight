@@ -464,7 +464,7 @@ func _draw_fire(p: Weight.Player) -> void:
 		var from := -PI / 2 + n * TAU / 3 + 0.06
 		var part := clampf((sim.cores[p.core].heat - a) / (b - a), 0, 1) if hold else 0.0
 		if part > 0: WeightView.arc(pad, c, 84, from, from + (TAU / 3 - 0.12) * part, WeightView.hot(lv), 13, 16)
-	var k := c + pull * 46.0
+	var k := c + pull * (0.0 if desk else 46.0)
 	var face := Color("d8542f") if ready else Color("4b444a")
 	if away: face = Color("8a5a48")
 	var stuck := away and core.stuck > 0            # в досках: рвать рано
@@ -475,7 +475,7 @@ func _draw_fire(p: Weight.Player) -> void:
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
 	_disc(k, 58, face)
-	if hold and pull != Vector2.ZERO:      # куда полетит
+	if hold and pull != Vector2.ZERO and not desk:      # куда полетит
 		var d := pull.normalized()
 		var n := d.orthogonal()
 		var t := c + d * 122.0
