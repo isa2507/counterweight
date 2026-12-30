@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "12"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "13"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
