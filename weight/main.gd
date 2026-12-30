@@ -91,6 +91,7 @@ func _ready() -> void:
 	hud.desk = OS.has_feature("pc") # мышь по умолчанию даже на ПК с сенсорным экраном
 	hud.atlas = view.atlas
 	hud.view = view
+	if OS.has_feature("pc") and FileAccess.file_exists("res://assets/weight/rich/heads.webp"): hud.easel = WeightDesk.new(hud)
 	if not OS.has_feature("web") and not OS.has_feature("pc"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
 	first.append_array(view.floors)
@@ -173,7 +174,7 @@ func _layout() -> void:
 	await get_tree().process_frame
 	var s := get_viewport_rect().size
 	var top := 0.0
-	if not hud.clean and s.x - s.y * 15.6 / 9.6 < 340: top = 56.0
+	if not hud.clean and hud.easel == null and s.x - s.y * 15.6 / 9.6 < 340: top = 56.0
 	view.box = Rect2(0, top, s.x, s.y - top)
 	hud.side = (s.x - view.box.size.y * 15.6 / 9.6) / 2
 	hud.nook = 30.0 if opt.has("notch") or OS.has_feature("mobile") and not OS.has_feature("web") and DisplayServer.get_display_safe_area().position.x > 0 else 0.0
@@ -350,7 +351,6 @@ func start(m: int, edge := false) -> void:
 	hud.pad.visible = live
 	view.motion_scale = 0.32 if menu.calm else 1.0
 	view.reduce_flashes=menu.calm and OS.has_feature("pc")
-	view.tutorial_space = m == 0
 	if live and m>=0 and hud.desk: view.close_camera=menu.camera_close
 	if not live:
 		for track in music: track.stop()
@@ -407,6 +407,8 @@ func start(m: int, edge := false) -> void:
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
 	rivals = rivals.slice(0, sim.PLAYERS - 1)
 	view.helms = [ladder.helm] + rivals.map(func(i: int) -> int: return i + 1)
+	var spare := range(WeightView.HELMS.size()).filter(func(i: int) -> bool: return not view.helms.has(i) or i == 0 and ladder.helm != 0)      # подмастерья донашивают шлемы тех, кого в этом бою нет: восемь разных голов
+	for i in range(1, view.helms.size()): if rivals[i - 1] < 0 and not spare.is_empty(): view.helms[i] = spare.pop_front()
 	view.balls = [ladder.core] + rivals.map(func(i: int) -> int: return maxi(0, i) % 5)
 	view.metals = [ladder.metal] + rivals.map(func(i: int) -> int: return 0 if i >= 0 else WeightView.RUST)
 	hud.names = ["Ты"]
@@ -429,6 +431,7 @@ func start(m: int, edge := false) -> void:
 		recording = WeightReplay.new(sim,hud.names,{"helms":view.helms,"balls":view.balls,"metals":view.metals})
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
+	hud.novice = m == 0 or hud.menu.tips and ladder.fights < 4
 	hud.duel_round = duel_round if m == 4 else 0
 	hud.duel_score = duel_score if m == 4 else Vector2i.ZERO
 	leap_hold = 0
@@ -1052,7 +1055,7 @@ func _react() -> void:
 			"spin": if mine: _sound("grab", -9, 0.95)
 			"throw":
 				_sound("throw", v - 4, 0.8 + 0.16 * e.power)
-				if e.get("counter",false) and e.p == ME: hud.combat_notice("КОНТРУДАР", "Мгновенный ответ после перехвата", Color("e3bc83"))
+				if e.get("counter",false) and e.p == ME: hud.pop("Контрудар!", Color("ffd9a0"))
 			"back": _sound("yank", v - 6)
 			"bounce":
 				if e.post >= 0 and e.c == ME: moored = true
@@ -1111,6 +1114,7 @@ func _react() -> void:
 			"dash":
 				_sound("yank", v - 7, 1.35 if not e.ram else 0.9)
 				if e.p == ME: _buzz(10)
+			"damp": _sound("hiss", v - 8, 1.5)
 			"dodge":
 				if e.p == ME:
 					_sound("grab", -5, 1.5)
@@ -1169,7 +1173,7 @@ func _react() -> void:
 				_sound("precise" if e.get("precise",false) else "perfect", v)
 				if e.p == ME:
 					if e.get("precise",false):
-						hud.combat_notice("ТОЧНЫЙ ПЕРЕХВАТ", "Ядро готово к мощному ответу", Color("9be7ef"))
+						hud.pop("Точный перехват!", Color("9be7ef"))
 					else: hud.pop("Обычный перехват" if precision_drill and sim.pc else "Перехват!")
 				elif e.q == ME: hud.pop("Твоё ядро отобрали")
 				if e.p == ME or e.q == ME: _buzz(40)
@@ -1188,6 +1192,7 @@ func _react() -> void:
 					_hit_ring(e)
 					continue
 				hud.struck(e.p, e.dmg)
+				if e.kill and hud.easel != null: hud.easel.fell(e.by, e.p, e.how)
 				if mine:
 					_buzz(35 * mini(e.dmg, 3))
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
@@ -1200,6 +1205,7 @@ func _react() -> void:
 				if felled.has(e.p) and sim.players[ME].alive: hud.shout(felled[e.p], 1.3)
 				felled.erase(e.p)
 			"out" when sim is Ring:
+				if hud.easel != null: hud.easel.fell(e.by, e.p, "fall" if e.by < 0 else "")
 				if e.by == ME and e.p != ME: beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false

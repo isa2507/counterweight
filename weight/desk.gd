@@ -1,0 +1,351 @@
+class_name WeightDesk
+extends RefCounted
+## Экран боя на компьютере: арена во весь экран, без полос и рамок. Сверху лица бойцов и время, снизу четыре действия.
+## Здоровье видно на броне самого бойца, сила броска на курсоре: одна дуга, две, три. Картинки готовит art/weight/desk.py.
+
+const INK := Color("1a1719")
+const BONE := Color("efe6d8")
+const DIM := Color("c3b6a8")
+const EMBER := Color("ff8a5c")
+const COLD := Color("9be7ef")
+const CELL := 192.0                    # клетка листа лиц
+const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
+const SAYS := ["Бросок", "Рывок", "Перехват", "К ядру"]
+const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
+const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [46, 14, true], [72, 18, true], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
+var h: WeightHud
+var heads: Texture2D
+var sight: Image                       # четыре прицела в ряд, по 128 px
+var sights: Texture2D
+var cross: Array[ImageTexture] = []
+var cross_px := 0
+var tone := -2                         # какой курсор сейчас: -1 обычная стрелка, 0..3 сила
+var feed := []                         # кто кого выбил
+var plate: GradientTexture2D           # мягкая тень под строкой
+var shade: GradientTexture2D           # и под верхним рядом
+var high := Control.new()              # лица и часы
+var low := Control.new()               # кнопки. Оба бледнеют, когда под ними идёт бой
+
+func _init(hud: WeightHud) -> void:
+	h = hud
+	heads = WeightView.picture("rich/heads")
+	sight = Image.new()
+	sight.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/weight/rich/cursor.webp"))
+	sights = WeightView.picture("rich/cursor")
+	plate = _fade([0.0, 0.22, 0.78, 1.0], [0.0, 0.72, 0.72, 0.0], Vector2(1, 0))
+	shade = _fade([0.0, 1.0], [0.62, 0.0], Vector2(0, 1))
+	for c: Control in [high, low]:
+		c.set_anchors_preset(Control.PRESET_FULL_RECT)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.visible = false
+		h.add_child(c)
+		h.move_child(c, h.pad.get_index() + 1)
+	high.draw.connect(_draw_high)
+	low.draw.connect(_draw_low)
+
+func _fade(at: Array, how: Array, to: Vector2) -> GradientTexture2D:
+	var t := GradientTexture2D.new()
+	t.width = 128 if to.x > 0 else 4
+	t.height = 4 if to.x > 0 else 64
+	t.fill_to = to
+	t.gradient = Gradient.new()
+	t.gradient.offsets = PackedFloat32Array(at)
+	t.gradient.colors = PackedColorArray(how.map(func(a: float) -> Color: return Color(0.055, 0.045, 0.05, a)))
+	return t
+
+func clear() -> void: feed.clear()
+
+func fell(by: int, who: int, how: String) -> void:
+	feed.append({"by": by, "who": who, "how": how, "t": 0.0})
+	if feed.size() > 4: feed.pop_front()
+
+func tick(dt: float) -> void:
+	var on := h.desk and h.pad.visible and h.sim != null and not h.clean
+	high.visible = on
+	low.visible = on and h.active and h.sim.players[0].alive and not h.menu.visible
+	if on:
+		var s := h.pad.size
+		var wide := 330.0 if h.sim.PLAYERS > 4 or h.duel_round > 0 else 200.0
+		high.modulate.a = move_toward(high.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - wide, 0, wide * 2, 66)) else 1.0, dt * 6.0)
+		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 165, s.y - 96, 330, 96)) else 1.0, dt * 6.0)
+		high.queue_redraw()
+		low.queue_redraw()
+	for q: Dictionary in feed: q.t += dt
+	feed = feed.filter(func(q: Dictionary) -> bool: return q.t < 4.5)
+
+## Под кнопками живой боец или опасное ядро.
+func _busy(r: Rect2) -> bool:
+	if h.menu.visible or h.view.cur.is_empty(): return false
+	var room := r.grow(h.view.zoom * 0.35)
+	for p in h.sim.players: if p.alive and room.has_point(h.view.on_screen(h.view.pos(p.id))): return true
+	for c in h.sim.cores: if c.live() and room.has_point(h.view.on_screen(h.view.ball(c.id))): return true
+	return false
+
+## Курсор рисует сама система: он идёт за рукой без опоздания на кадр. Размер растёт вместе с окном.
+func point(level: int) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var win := h.get_window()
+	var px := 50.0 * win.size.y / maxf(1.0, h.pad.size.y)
+	if OS.has_feature("macos"): px /= maxf(1.0, DisplayServer.screen_get_scale(win.current_screen))      # там картинку курсора меряют в точках, а не в пикселях
+	var n := clampi(roundi(px / 8.0) * 8, 32, 128)
+	if n != cross_px:
+		cross_px = n
+		tone = -2
+		cross.clear()
+		for k in 4:
+			var img := sight.get_region(Rect2i(k * 128, 0, 128, 128))
+			if n != 128: img.resize(n, n, Image.INTERPOLATE_LANCZOS)
+			cross.append(ImageTexture.create_from_image(img))
+	if level == tone: return
+	tone = level
+	if level < 0: Input.set_custom_mouse_cursor(null)
+	else: Input.set_custom_mouse_cursor(cross[level], Input.CURSOR_ARROW, Vector2(n, n) / 2.0)
+
+# ---------- рисование ----------
+var on_: CanvasItem                    # куда сейчас рисуем
+func _draw_high() -> void:
+	if h.sim == null: return
+	on_ = high
+	var s := high.size
+	high.draw_texture_rect(shade, Rect2(0, 0, s.x, 104), false)
+	if h.duel_round > 0 and h.sim.PLAYERS == 2: _versus(s)
+	else: _strip(s)
+	on_ = h.pad
+
+func _draw_low() -> void:
+	if h.sim == null: return
+	on_ = low
+	_actions(h.sim.players[0], low.size)
+	on_ = h.pad
+
+func draw(s: Vector2) -> void:
+	on_ = h.pad
+	if h.meter != "": _text(h.font, Vector2(s.x / 2, s.y - 118), h.meter, 14, DIM, 0, 6)
+	if h.menu.visible: return
+	_feed(s)
+	var p := h.sim.players[0]
+	if h.active:
+		var q := h.pause_pos()
+		var near := h.mouse.distance_to(q) < 26.0 and not h.gamepad_mode
+		for x: float in [-6.0, 6.0]:
+			on_.draw_rect(Rect2(q + Vector2(x - 4, -11), Vector2(8, 22)), Color(INK, 0.7))
+			on_.draw_rect(Rect2(q + Vector2(x - 2.5, -9.5), Vector2(5, 19)), Color(BONE, 1.0 if near else 0.62))
+	if h.active and p.alive and h.gamepad_mode: _aim(p)
+	_words(p, s)
+
+func _text(f: Font, at: Vector2, t: String, size: int, col: Color, align := 0, line := 0) -> void: h.write(on_, f, at, t, size, col, align, line)
+func _disc(at: Vector2, r: float, col: Color) -> void: WeightView.disc(on_, h.atlas, at, r, col)
+
+func _clock(at: Vector2, sec: int) -> void: _text(h.bold, at, "%d:%02d" % [sec / 60, sec % 60], 26, BONE, 0, 8)
+
+func _strip(s: Vector2) -> void:
+	var n := h.sim.PLAYERS
+	var r := 19.0 if n > 4 else 25.0
+	var half := (n + 1) / 2
+	_clock(Vector2(s.x / 2, 24), h.sim.tick / Weight.TPS)
+	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 50), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
+	for i in n:
+		var k := half - 1 - i if i < half else i - half
+		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r)
+
+## Дуэль: два больших лица по сторонам от часов, под часами выигранные раунды.
+func _versus(s: Vector2) -> void:
+	var mid := s.x / 2
+	_clock(Vector2(mid, 26), maxi(0, int(h.sim.rules.limit) - h.sim.tick / Weight.TPS))
+	if h.tip != "": _text(h.bold, Vector2(mid, 76), h.tip, 14, EMBER, 0, 6)
+	for i in 2:
+		var way := -1.0 if i == 0 else 1.0
+		var at := Vector2(mid + way * 92.0, 42)
+		face(i, at, 32.0, false)
+		var x := at.x + way * 46.0
+		_text(h.bold, Vector2(x, 25), h.names[i], 22, BONE, 2 if i == 0 else 1, 8)
+		var n := int(h.sim.rules.hp)
+		for k in n:
+			var q := Rect2(x + way * (k * 40.0) - (36.0 if i == 0 else 0.0), 44, 36, 9)
+			_pip(q, i, k)
+		for k in 2:                                      # раунды: две лунки у часов
+			var won := k < (h.duel_score.x if i == 0 else h.duel_score.y)
+			var hole := Vector2(mid + way * (12.0 + k * 17.0), 52)
+			_disc(hole, 7.0, Color(INK, 0.9))
+			_disc(hole, 5.0, h.team[i] if won else Color("4a4043"))
+
+func _pip(q: Rect2, i: int, k: int) -> void:
+	var p := h.sim.players[i]
+	on_.draw_rect(q.grow(1.5), Color(INK, 0.85))
+	on_.draw_rect(q, h.team[i] if k < p.hp else Color("4a4043"))
+	if h.hurt[i] > 0 and k >= p.hp and k < p.hp + h.lost[i]: on_.draw_rect(q.grow(6.0 * (1.0 - h.hurt[i])), Color(1.0, 0.93, 0.84, h.hurt[i]))
+
+func _head(helm: int, metal: int, at: Vector2, r: float, tint := Color.WHITE) -> void:
+	var m := WeightView.METAL[metal]
+	var top := maxf(m.r, maxf(m.g, m.b))
+	on_.draw_texture_rect_region(heads, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Rect2(helm * CELL, 0, CELL, CELL), Color(m.r / top, m.g / top, m.b / top) * tint)
+
+func face(i: int, at: Vector2, r: float, pips := true) -> void:
+	var p := h.sim.players[i]
+	var on := p.alive or h.ring != null and p.hp > 0
+	var hit: float = h.hurt[i]
+	if hit > 0: at.x += sin(hit * 34.0) * 6.0 * hit * hit
+	_disc(at, r + 4.0, Color(INK, 0.85))
+	_head(h.view.helms[i], h.view.metals[i], at, r, Color.WHITE.lerp(Color(1.7, 1.35, 1.2), hit) if on else Color(0.34, 0.33, 0.37))
+	WeightView.hoop(on_, h.atlas, at, r + 1.0, h.team[i] if on else Color("544b4e"), true)
+	if i == 0 and on: WeightView.hoop(on_, h.atlas, at, r + 4.0, Color.WHITE)
+	if not on:                                           # выбит: перечёркнут
+		var d := r * 0.62
+		for w: Array in [[7.0, INK], [3.5, Color("e2502c")]]:
+			on_.draw_line(at - Vector2(d, d), at + Vector2(d, d), w[1], w[0], true)
+			on_.draw_line(at + Vector2(d, -d), at + Vector2(-d, d), w[1], w[0], true)
+		return
+	if h.ring != null:
+		var part := clampf(1.0 - p.crack / 100.0, 0.0, 1.0)
+		WeightView.arc(on_, at, r + 6.0, -PI / 2, -PI / 2 + TAU * part, WeightView.plating(part), 3.0, 24)
+	if p.kills > 0:
+		var q := at + Vector2(r * 0.80, -r * 0.62)
+		_disc(q, 9.0, INK)
+		_text(h.bold, q, str(p.kills), 12, EMBER)
+	if not pips: return
+	var n := int(h.sim.rules.hp)
+	for k in n: _pip(Rect2(at.x + (k - (n - 1) / 2.0) * 12.0 - 4.5, at.y + r + 7.0, 9, 4), i, k)
+
+## Кто кого выбил: лицо, чем, лицо. Держится четыре секунды.
+func _feed(s: Vector2) -> void:
+	var y := 78.0
+	for q: Dictionary in feed:
+		var a := minf(1.0, (4.5 - q.t) * 2.5)
+		var slide := 46.0 * pow(maxf(0.0, 1.0 - q.t / 0.16), 2)
+		var who: String = h.names[q.who]
+		var by: String = h.names[q.by] if q.by >= 0 and q.by != q.who else ""
+		var w1 := h.bold.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var w2 := h.bold.get_string_size(by, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var x := s.x - 22.0 + slide
+		_text(h.bold, Vector2(x, y), who, 14, Color(h.team[q.who].lightened(0.25), a), 2, 6)
+		_head(h.view.helms[q.who], h.view.metals[q.who], Vector2(x - w1 - 18, y), 12.0, Color(0.62, 0.60, 0.64, a))
+		x -= w1 + 50
+		_spr(HOW.get(q.how, WeightView.CORES[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
+		if by != "":
+			x -= 20
+			_text(h.bold, Vector2(x, y), by, 14, Color(h.team[q.by].lightened(0.25), a), 2, 6)
+			_head(h.view.helms[q.by], h.view.metals[q.by], Vector2(x - w2 - 18, y), 12.0, Color(1, 1, 1, a))
+		y += 29.0
+
+func _spr(k: int, at: Vector2, size: float, rot := 0.0, col := Color.WHITE) -> void:
+	var q := size * 1.95
+	on_.draw_set_transform(at, rot)
+	on_.draw_texture_rect_region(h.atlas, Rect2(-q / 2, -q / 2, q, q), Rect2((k % 7) * 320, (k / 7) * 320, 320, 320), col)
+	on_.draw_set_transform(Vector2.ZERO)
+
+const R := 27.0
+## Гнездо действия: дуга показывает, сколько до готовности, точки сверху - усиления, которые его питают.
+func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: int, p: Weight.Player) -> void:
+	if alert:                                             # кнопка горит: жми прямо сейчас
+		var k := fposmod(Time.get_ticks_msec() / 260.0, 1.0)
+		_disc(at, R + 24, Color(EMBER, 0.32))
+		WeightView.hoop(on_, h.atlas, at, R + 8 + 24 * k, Color(1.0, 0.93, 0.80, 1.0 - k), true)
+	_disc(at, R + 4.0, Color(INK, 0.78))
+	WeightView.hoop(on_, h.atlas, at, R + 1.0, Color(BONE, 0.80) if ready else Color(DIM, 0.25))
+	if not ready and part > 0.0 and part < 1.0: WeightView.arc(on_, at, R + 1.0, -PI / 2, -PI / 2 + TAU * part, BONE, 4.0, 30)
+	var say: String = KEYS[int(h.gamepad_mode)][n]
+	_text(h.bold, at + Vector2(0, R + 15), say, 13, BONE if ready or alert else Color(DIM, 0.6), 0, 6)
+	if kind < 0: return
+	var forged := p.forge == kind
+	var up: int = p.charge if forged else (p.up[kind] if kind < 3 else int(p.shield))
+	for k in up:
+		var q := at + Vector2.from_angle(-PI / 2 + (k - (up - 1) / 2.0) * 0.36) * (R + 9.0)
+		_disc(q, 5.0, INK)
+		_disc(q, 3.4, BONE if forged else WeightView.TINT[kind])
+
+func _actions(p: Weight.Player, s: Vector2) -> void:
+	var sim := h.sim
+	var core := sim.cores[0]
+	var hold := p.core >= 0
+	var y := s.y - 52.0
+	var step := 78.0
+	var x := s.x / 2 - step * 1.5
+	var dim := Color(0.42, 0.40, 0.44)
+	# бросок: в гнезде твоё ядро. Улетело - гнездо пустое и ждёт
+	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
+	var rest := p.recover if sim.pc else 0
+	var can := rest == 0 and (hold or core.state == Weight.HOME or away and core.stuck == 0) and p.tied == 0
+	var at := Vector2(x, y)
+	var part := 1.0 - p.tied / float(sim.rules.whiff) if p.tied > 0 else 0.0
+	_socket(at, 0, can, part, h.urge == 1, Weight.HEAT, p)
+	var ball: int = WeightView.CORES[h.view.balls[0]]
+	if hold:
+		var heat: float = sim.cores[p.core].heat
+		var lv := sim.level(sim.cores[p.core].heat)
+		_spr(ball, at, 47)
+		_spr(WeightView.CRACKS, at, 47, h.view.clock * 2.0, WeightView.hot(lv))
+		for n in 3:
+			var a: float = sim.rules.steps[n]
+			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
+			var from := -PI / 2 + n * TAU / 3 + 0.08
+			var got := clampf((heat - a) / (b - a), 0, 1)
+			if got > 0.04: WeightView.arc(on_, at, R + 1.0, from, from + (TAU / 3 - 0.16) * got, WeightView.hot(lv), 6.0, 12)
+	else:
+		_spr(ball, at, 47, 0.0, Color(1, 1, 1, 0.22) if away else (Color.WHITE if can else dim))
+		if away: _spr(WeightView.CHEVRON, at, 34, PI, BONE if can else dim)
+	# рывок
+	at.x += step
+	can = sim.can_dash(p)
+	var falling := h.ring != null and p.fall > 0
+	_socket(at, 1, can, 1.0 - p.dash_cd / float(sim.rules.dash_cd), h.urge == 2 or falling and can and not sim.can_pull(p), Weight.SPEED, p)
+	_spr(WeightView.TOOL_RAM if p.forge == Weight.SPEED else WeightView.SPEED, at, 46, 0.0, Color.WHITE if can else dim)
+	# перехват; пока крутишь своё, та же кнопка гасит замах
+	at.x += step
+	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
+	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), false, Weight.SHIELD, p)
+	var cold := Color(0.80, 1.05, 1.12) if can else dim
+	_spr(WeightView.FIST, at + Vector2(-11, 5), 78, -0.62, cold)
+	_spr(WeightView.FIST, at + Vector2(11, 5), 78, PI + 0.62, cold)
+	# к ядру
+	at.x += step
+	can = sim.can_pull(p) or p.hook or p.pull > 0
+	_socket(at, 3, can, 1.0 - p.pull_cd / float(sim.rules.pull_cd), falling and can, Weight.CHAIN, p)
+	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)
+	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), SAYS[n], 13, BONE, 0, 6)
+
+## Прицел для геймпада: у него нет курсора.
+func _aim(p: Weight.Player) -> void:
+	var lv := h.sim.level(h.sim.cores[p.core].heat) if p.core >= 0 else 0
+	var at := h.spot + h.joy_dir * maxf(72.0, h.view.zoom * 1.9)
+	on_.draw_texture_rect_region(sights, Rect2(at - Vector2(25, 25), Vector2(50, 50)), Rect2(lv * 128, 0, 128, 128))
+
+func _line(f: Font, y: float, s: Vector2, t: String, size: int, col: Color) -> float:      # строка на мягкой тени; возвращает её высоту
+	var most := minf(820.0, s.x - 120.0)
+	var box := f.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, most, size)
+	var w := minf(box.x, most) * 1.35 + 90.0
+	on_.draw_texture_rect(plate, Rect2(s.x / 2 - w / 2, y - 7, w, box.y + 14), false)
+	on_.draw_multiline_string(f, Vector2(s.x / 2 - most / 2, y + f.get_ascent(size)), t, HORIZONTAL_ALIGNMENT_CENTER, most, size, -1, col)
+	return box.y
+
+func _words(p: Weight.Player, s: Vector2) -> void:
+	if h.lesson_total > 0 and h.active:                    # разминка: что делать сейчас, над кнопками
+		var done := h.lesson_done >= h.lesson_total
+		var y := s.y - 206.0
+		var w := h.lesson_total * 16.0
+		for i in h.lesson_total:
+			var q := Vector2(s.x / 2 - w / 2 + 8 + i * 16.0, y - 16)
+			_disc(q, 5.5, Color(INK, 0.85))
+			_disc(q, 3.6, EMBER if i < h.lesson_done else (BONE if i == h.lesson_done else Color("5a4f52")))
+		var title := h.lesson_title + ("" if done or h.lesson_progress == "" else "   " + h.lesson_progress)
+		y += _line(h.bold, y, s, title, 22, BONE) + 6
+		_line(h.font, y, s, h._keys(h.lesson_detail), 16, DIM)
+	elif h.hint != "":
+		var t := h._keys(h.hint)
+		var tall := h.font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, minf(820.0, s.x - 120.0), 18).y
+		_line(h.font, s.y - (128.0 if h.novice else 104.0) - tall, s, t, 18, BONE)
+	if h.word_t > 0:
+		var half := h.bold.get_string_size(h.word, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x / 2 + 14
+		var at := h.spot - Vector2(0, 70 + 26 * (0.8 - h.word_t))
+		_text(h.bold, Vector2(clampf(at.x, half, s.x - half), maxf(at.y, 96)), h.word, 27, Color(h.word_col, minf(1, h.word_t * 4)), 0, 8)
+	if h.urge > 0 and h.active and p.alive:               # летит ядро: какую клавишу жать, прямо у бойца
+		var at := h.spot + Vector2(0, 76)
+		if at.y > s.y - 120: at.y = h.spot.y - 104
+		_text(h.bold, at, KEYS[int(h.gamepad_mode)][h.urge - 1], 24, BONE, 0, 8)
+	if h.big_t > 0:
+		var round_ := h.duel_round > 0 and h.big.begins_with("РАУНД ")
+		var k := 1.0 + 0.45 * pow(maxf(0.0, 1.0 - (h.big_len - h.big_t) / 0.15), 2)
+		on_.draw_set_transform(Vector2(s.x / 2, s.y * (0.40 if round_ else 0.25)), 0, Vector2(k, k))
+		_text(h.bold, Vector2.ZERO, h.big, 72 if round_ else 46, Color(BONE, minf(1, h.big_t * 4)), 0, 18 if round_ else 14)
+		on_.draw_set_transform(Vector2.ZERO)
+		if round_: _line(h.font, s.y * 0.40 + 52, s, h.round_intro, 16, Color(DIM, minf(1, h.big_t * 4)))
+	if h.camera_notice_t > 0: _text(h.bold, Vector2(s.x / 2, s.y - 128), "Крупный план" if h.view.close_camera else "Вся арена", 22, Color(BONE, minf(1.0, h.camera_notice_t * 4.0)), 0, 8)
