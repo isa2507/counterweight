@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "12"
+const VERSION := "12"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -59,6 +59,7 @@ var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
+var newer := 0                   # вышла версия новее, встанет при следующем запуске
 var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
 const BUILD := ["пустой", "Таран", "Взрыв", "Рикошет", "все усиления"]
 var bell: Callable                    # звук: имя
@@ -351,7 +352,8 @@ func _home() -> void:
 	_text(hud.bold, face.get_center()-Vector2(0,2),"В БОЙ",42,Color("fff1d6"))
 	for n in [31,45]: _chevron(face.get_center()+Vector2(bar/2-n,0),13,BONE)
 	_gear(side+Vector2(right-34,70))
-	_text(hud.font,side+Vector2(0,70),"Версия "+VERSION,17,DIM,1)
+	_text(hud.font,side+Vector2(0,70 if newer == 0 else 60),"Версия "+VERSION,17,DIM,1)
+	if newer > 0: _text(hud.font,side+Vector2(0,83),"Есть %d: перезапусти игру" % newer,17,HOT,1,right-70)
 	areas.append([Rect2(side+Vector2(0,40),Vector2(115,60)),"version"])
 	var row := Rect2(side+Vector2(0,122),Vector2(right,170))
 	areas.append([row,"rivals"])

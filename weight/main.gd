@@ -75,6 +75,7 @@ func _ready() -> void:
 		music.append(v)
 	hud.atlas = view.atlas
 	hud.view = view
+	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
 	first.append_array(view.floors)
 	first.append_array(view.abysses)
@@ -94,6 +95,7 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=")
 		opt[kv[0]] = kv[1] if kv.size() == 2 else "1"
 	if opt.has("seed"): seed(int(opt.seed))
+	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс")      # проверка обновлений
 	if opt.has("fake"):                                # проверка: готовая запись вместо своей
 		ladder.keep = false
 		ladder.unpack(opt.fake.replace("'", "\""))
@@ -164,8 +166,13 @@ func _go(what: String) -> void:
 			else: start(-1)
 
 ## Приложение на телефоне: звонок, шторка или другой экран - бой ждёт на паузе. В браузере то же делает страница.
+const UPDATE := preload("res://weight/update.gd")
+var asked := 0                   # когда последний раз спрашивали о новой версии
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready(): _pause()
+	if what == NOTIFICATION_APPLICATION_RESUMED and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
+		asked = Time.get_ticks_msec()
+		UPDATE.ask(self, int(WeightMenu.VERSION), func(n: int) -> void: hud.menu.newer = n)
 
 func _pause() -> void:
 	if paused or not hud.active: return
