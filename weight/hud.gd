@@ -15,6 +15,9 @@ var menu := WeightMenu.new()
 var dusk := TextureRect.new()    # дуэль: края поля темнеют
 var names := ["Ты", "", "", "", "", "", "", ""]
 var view: WeightView              # где что на экране
+var desk := false                # играют мышью и клавиатурой
+var mouse := Vector2.ZERO
+const MOUSE := 7001              # «палец» левой кнопки мыши
 var urge := 0                    # какая кнопка горит: 1 бросок, 2 рывок
 var sim: Weight
 var team: Array[Color] = WeightView.TEAM
@@ -129,7 +132,17 @@ func hands() -> Array:
 	if void_:
 		void_ = false
 		return [0, Vector2.ZERO, true, 0, 0, 0]
-	var h := fire_id != NOBODY or tap or Input.is_physical_key_pressed(KEY_SPACE)
+	var h := fire_id != NOBODY or tap
+	if desk and (h or far):                          # мышь: ядро летит туда, где курсор, без сглаживания
+		pull = (mouse - spot).normalized() if mouse.distance_to(spot) > 12.0 else Vector2.RIGHT
+		var way := [int(h), pull, false, int(grab), int(leap), int(dash)]
+		far = h
+		tap = false
+		grab = false
+		leap = false
+		dash = false
+		if not h: pull = Vector2.ZERO
+		return way
 	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab), int(leap), int(dash)]
 	tap = false
 	grab = false
@@ -202,8 +215,42 @@ func _lost(right: bool) -> void:
 		leap_id = NOBODY
 		dash_id = NOBODY
 
+## Мышь и клавиатура: левая - бросок, правая - отбор, пробел - рывок, E - к ядру, Esc - пауза.
+func _desk(e: InputEvent) -> void:
+	if e is InputEventMouse: mouse = e.position
+	if e is InputEventMouseButton:
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed and e.position.distance_to(pause_pos()) < 30:
+				pause.emit()
+				return
+			fire_id = MOUSE if e.pressed else NOBODY
+			if e.pressed: tap = true
+		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+			if fire_id == MOUSE:                             # передумал бросать
+				fire_id = NOBODY
+				far = false
+				void_ = true
+			else: grab = true
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.physical_keycode:
+			KEY_SPACE, KEY_SHIFT: dash = true
+			KEY_E: leap = true
+			KEY_Q: grab = true
+
 func _input(e: InputEvent) -> void:
+	if e.device != InputEvent.DEVICE_ID_EMULATION:
+		if e is InputEventMouse or e is InputEventKey: desk = true
+		elif e is InputEventScreenTouch and desk:
+			desk = false
+			fire_id = NOBODY
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_ESCAPE and not turn.visible:
+		if menu.visible and menu.screen == "pause": menu.go.emit("resume")
+		elif active and not menu.visible: pause.emit()
+		return
 	if not active or turn.visible or menu.visible:      # на паузе касания только для меню
+		return
+	if desk:
+		_desk(e)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -294,6 +341,8 @@ func _process(dt: float) -> void:
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
 	if sim == null: return
+	var want := Input.MOUSE_MODE_HIDDEN if desk and active and sim.players[0].alive and not menu.visible and not turn.visible else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != want: Input.mouse_mode = want
 	dusk.modulate.a = move_toward(dusk.modulate.a, 0.85 if sim.duel > 0 and not clean else 0.0, dt * 0.8)
 	dusk.visible = dusk.modulate.a > 0.01
 	pad.queue_redraw()
@@ -335,12 +384,13 @@ func _draw_pad() -> void:
 	if meter != "": _text(bold, Vector2(s.x / 2, s.y - 14), meter, 19, BONE, 0, 8)
 	if tip != "" and not menu.visible: _text(bold, Vector2(left, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER if sim.PLAYERS <= 4 else BONE, 0, 8)
 	if hint != "" and not menu.visible:
+		var hint := _keys(hint)
 		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
 		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
 		var w := minf(box.x, most) + 44
 		var h := box.y + 18
 		var low := spot.y > view_mid and sim.PLAYERS <= 4      # подсказка на другой половине поля; под большой ареной снизу всегда есть место
-		var y := s.y - 21 - h if not low else (65.0 if side <= 170 else 21.0)
+		var y := s.y - (150 if desk and active else 21) - h if not low else (65.0 if side <= 170 else 21.0)
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, w, h), Color(INK, 0.88))
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, 5, h), EMBER)
 		pad.draw_multiline_string(font, Vector2(s.x / 2 - most / 2, y + 9 + font.get_ascent(26)), hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26, -1, BONE)
@@ -351,6 +401,9 @@ func _draw_pad() -> void:
 	if not active or not sim.players[0].alive:
 		return
 	var p := sim.players[0]
+	if desk:
+		_draw_desk(p, s)
+		return
 	var b := stick_from if stick_id != NOBODY else home()
 	_disc(b, 88, Color(INK, 0.42))
 	WeightView.hoop(pad, atlas, b, 88, Color(DIM, 0.55))
@@ -361,6 +414,38 @@ func _draw_pad() -> void:
 	_draw_grab(p)
 	_draw_dash(p)
 	_draw_leap(p)
+
+## Управление мышью: внизу четыре маленькие кнопки с подписью клавиш, у курсора - сила удара.
+func _draw_desk(p: Weight.Player, s: Vector2) -> void:
+	var row := [[_draw_fire, fire_pos(), "ЛКМ", 0.44], [_draw_dash, dash_pos(), "Пробел", 0.62], [_draw_grab, grab_pos(), "ПКМ", 0.74], [_draw_leap, leap_pos(), "E", 0.66]]
+	for n in row.size():
+		var at := Vector2(s.x / 2 + (n - 1.5) * 104, s.y - 72)
+		pad.draw_set_transform(at - row[n][1] * row[n][3], 0, Vector2.ONE * row[n][3])
+		row[n][0].call(p)
+		pad.draw_set_transform(Vector2.ZERO)
+		_text(bold, at + Vector2(0, 53), row[n][2], 16, DIM, 0, 6)
+	var hold := p.core >= 0
+	var col := WeightView.hot(sim.level(sim.cores[p.core].heat)) if hold else BONE
+	WeightView.hoop(pad, atlas, mouse, 17, Color(INK, 0.8), true)
+	WeightView.hoop(pad, atlas, mouse, 15, col, true)
+	_disc(mouse, 3.5, col)
+	if hold:                                         # три деления раскрутки прямо у прицела
+		for n in 3:
+			var a: float = sim.rules.steps[n]
+			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
+			var from := -PI / 2 + n * TAU / 3 + 0.12
+			WeightView.arc(pad, mouse, 27, from, from + TAU / 3 - 0.24, Color(INK, 0.75), 8, 10)
+			var part := clampf((sim.cores[p.core].heat - a) / (b - a), 0, 1)
+			if part > 0: WeightView.arc(pad, mouse, 27, from, from + (TAU / 3 - 0.24) * part, col, 6, 10)
+	elif urge > 0: _text(bold, mouse + Vector2(0, -36), "ЛКМ" if urge == 1 else "Пробел", 22, BONE, 0, 8)
+
+## На компьютере подсказки говорят про мышь и клавиши.
+const SAY := [["Зажми БРОСОК, тяни палец в сторону и отпусти", "Зажми левую кнопку мыши, наведи и отпусти"], ["Зажми БРОСОК, тяни палец туда, куда бить, и отпусти", "Зажми левую кнопку мыши, наведи на врага и отпусти"],
+	["Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди", "Целься чуть впереди бегущего"], ["коротко нажми БРОСОК", "щёлкни левой кнопкой"], ["веди стик вбок", "беги вбок"], ["веди стик", "беги"],
+	["нажми «К ядру»", "нажми E"], ["жми «К ЯДРУ»", "жми E"], ["РЫВОК:", "РЫВОК, пробел:"], ["ОТБОР:", "ОТБОР, правая кнопка:"], ["Нажми паузу", "Нажми Esc"]]
+func _keys(t: String) -> String:
+	if desk: for q: Array in SAY: t = t.replace(q[0], q[1])
+	return t
 
 ## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
 func _draw_fire(p: Weight.Player) -> void:
@@ -396,7 +481,7 @@ func _draw_fire(p: Weight.Player) -> void:
 		var t := c + d * 122.0
 		pad.draw_primitive(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), PackedColorArray([BONE]), PackedVector2Array())
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id == NOBODY else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
-	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 24, BONE, 0, 8)
+	if not desk and hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 24, BONE, 0, 8)
 	if core.warm > 0 and core.state == Weight.HOME:   # ядро раскалено: раскрутка начнётся сразу с этой силы
 		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(maxi(core.warm_total, 1))), WeightView.hot(core.warm_lv), 13, 40)
 	if away and not stuck and core.state == Weight.LIE and not p.hook and p.pull == 0:

@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "13"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "14"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -435,7 +435,7 @@ func _draw() -> void:
 			_text(hud.bold, Vector2(s.x / 2, o.y + 200), "Пауза", 62, BONE)
 			var r := Rect2(s.x / 2 - 230, o.y + 290, 460, 88)
 			_btn(r, "Продолжить", "resume", true, 32)
-			_btn(Rect2(r.position + Vector2(0, 106), Vector2(460, 74)), "Сдаться: 4-е место" if mode == 1 else ("В мастерскую" if mode == 3 else "В меню"), "quit", false, 26)
+			_btn(Rect2(r.position + Vector2(0, 106), Vector2(460, 74)), "Сдаться: %d-е место" % maxi(2, hud.sim.players.filter(func(q): return q.alive).size()) if mode == 1 else ("В мастерскую" if mode == 3 else "В меню"), "quit", false, 26)
 
 ## Мастерская: всё открыто, очки и рекорды игрока не меняются.
 func _lab(o: Vector2, w: float) -> void:

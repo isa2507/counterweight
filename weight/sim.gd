@@ -865,6 +865,7 @@ func _player(p: Player, inp: Array) -> void:
 		_glide(p, sx * v / 100, sy * v / 100, l > 20)
 	if l > 20:
 		p.face = angle(sx, sy)
+	if p.grab > 0 and p.core < 0 and inp[3] >= 0 and not held: p.face = inp[3]      # мышь: отбираешь то, на что смотрит курсор
 	p.vx = p.x - ox
 	p.vy = p.y - oy
 
