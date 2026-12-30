@@ -44,6 +44,8 @@ var learned := {}                 # новые приёмы: сколько ра
 var nudge := ""                  # подсказка по событию, держится недолго
 var nudge_t := 0
 var answered := false            # разминка: бросил раскалённым ядром после сшибки
+var leap_hold := 0
+var strong := false              # разминка: попал силой 2
 var steamed := false             # подсказку про решётки уже видел
 
 func _ready() -> void:
@@ -68,9 +70,14 @@ func _ready() -> void:
 		v.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		v.stream.loop_end = v.stream.data.size() / 2
 		v.volume_db = -60
+		if AudioServer.has_method("register_stream_as_sample"): AudioServer.register_stream_as_sample(v.stream)
 		add_child(v)
 		music.append(v)
 	hud.atlas = view.atlas
+	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
+	first.append_array(view.floors)
+	first.append_array(view.abysses)
+	WeightWarm.over(self, first)
 	hud.pause.connect(_pause)
 	hud.menu.go.connect(_go)
 	hud.menu.ladder = ladder
@@ -189,7 +196,9 @@ func start(m: int) -> void:
 	elif m == 3:
 		rules["arena"] = menu.lab.arena
 		if menu.lab.god: rules["god"] = ME
-	sim = Weight.new(rules)
+	var classic: bool = opt.has("classic") or m == 3 and menu.lab.classic == 1      # старые правила живут в мастерской
+	if m == 0 and not classic: rules = {"seed": rules.seed, "arena": 0, "crumble": [9000, 9001], "end": [9002, 9003], "melt": [9000, 10], "supply": [999999, 999999], "chest": 0, "duel": false, "limit": 9999, "items": false, "map": 0}
+	sim = Weight.new(rules) if classic else Ring.new(rules)
 	if m == 3: _outfit(sim.players[ME], menu.lab.forge)
 	if m > 0 and int(rules.arena) == 4: frozen += 1
 	felled.clear()
@@ -204,7 +213,7 @@ func start(m: int) -> void:
 	hud.names = ["Ты"] + rivals.slice(0, 3).map(func(i): return WeightLadder.RIVALS[i].name)
 	for i in 4:
 		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2]}[m]
-		var b := WeightBot.new(i, randi(), float(opt.get("skill", level)))
+		var b: WeightBot = WeightBot.new(i, randi(), float(opt.get("skill", level))) if classic else RingBot.new(i, randi(), float(opt.get("skill", level)))
 		if i > 0:
 			for k: String in WeightLadder.RIVALS[rivals[i - 1]].style: b.set(k, WeightLadder.RIVALS[rivals[i - 1]].style[k])
 			b._mood()
@@ -215,6 +224,7 @@ func start(m: int) -> void:
 	view.start(sim)
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
+	leap_hold = 0
 	hud.reset()
 	hud.sting = 0.0
 	hud.hurt = [0.0, 0.0, 0.0, 0.0]
@@ -227,6 +237,7 @@ func start(m: int) -> void:
 	beaten = []
 	killer = -1
 	answered = false
+	strong = false
 	told = 0
 	beats.clear()
 	slow = 0
@@ -237,7 +248,8 @@ func start(m: int) -> void:
 		if m >= 0 and menu.music_on and not v.playing: v.play()
 	lesson = int(opt.get("lesson", "0"))
 	view.coach = false
-	if lesson >= HUNT: sim.sweep()
+	_watch(m if m > 0 and hud.active else 0)
+	if classic and lesson >= HUNT: sim.sweep()
 	if m < 0:
 		if opt.get("screen") == "result":                   # проверка: как выглядит итог
 			menu.mode = 1
@@ -250,8 +262,18 @@ func start(m: int) -> void:
 		wait = 0 if opt.has("auto") else 40
 		if wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
+## Измеритель кадров живёт на странице: игра только говорит ему, когда бой начался и кончился и что сейчас произошло.
+func _watch(on: int) -> void:
+	if hud.page != null and hud.page.cwFight != null: hud.page.cwFight(on, "%s, арена %d" % ["новые" if sim is Ring else "старые", int(sim.rules.arena)])
+
 ## Мастерская: сразу собранный боец.
 func _outfit(p: Weight.Player, build: int) -> void:
+	if sim is Ring:                                    # новый бой: сразу с оружием или со всеми усилениями
+		if build == 4: p.up = [3, 3, 3]
+		elif build > 0:
+			p.forge = build - 1
+			p.charge = 99
+		return
 	if build == 4: p.up = [2, 2, 2]
 	elif build > 0:
 		p.up[build - 1] = 3
@@ -305,7 +327,8 @@ func _human() -> Array:
 	var p := sim.players[ME]
 	if a >= 0 and p.core >= 0 and hud.menu.assist: a = _magnet(p, a)
 	if space and a == -1 and p.core >= 0 and sim.cores[p.core].wound >= sim.rules.tap: a = p.face      # с клавиатуры ядро летит туда, куда смотришь
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or Input.is_physical_key_pressed(KEY_Q))]
+	leap_hold = 18 if h[4] else maxi(0, leap_hold - 1)      # нажал чуть раньше, чем вылетел за край: засчитать
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or p.fall > 0 and leap_hold > 0 or Input.is_physical_key_pressed(KEY_Q)), int(h[5] or Input.is_physical_key_pressed(KEY_SHIFT))]
 
 func _process(_dt: float) -> void:
 	_beat()
@@ -354,7 +377,9 @@ func _physics_process(_dt: float) -> void:
 	for i in 4:
 		inp.append(_human() if i == ME and hud.active else bots[i].think(sim))
 	sim.step(inp)
-	if mode == 0:                                      # в разминке здоровье возвращается
+	if mode == 0 and sim is Ring:                      # в разминке жизни не кончаются
+		for p in sim.players: p.hp = sim.rules.hp
+	elif mode == 0:                                      # в разминке здоровье возвращается
 		for p in sim.players:
 			if p.hp < sim.rules.hp and p.safe == 1: p.hp = sim.rules.hp
 			if p.id != ME and not p.alive and sim.tick - p.struck > 150: sim.rise(p.id)      # и выбитый соперник возвращается
@@ -373,11 +398,14 @@ func _finish(place: int) -> void:
 	if place < 1: place = 2                             # время вышло поровну
 	var menu := hud.menu
 	hud.active = false
+	_watch(0)
 	hud.hint = ""
 	hud.tip = ""
 	menu.mode = mode
 	menu.won = {}
 	menu.lines = [
+		"Выбито %d, попаданий %d из %d бросков" % [p.kills, p.hits, p.throws],
+		"Увернулся %d, спасся из провала %d, вылетел %d" % [p.dodges, p.saves, p.fell]] if sim is Ring else [
 		"Выбито %d, попаданий %d, из них рывком %d" % [p.kills, p.hits, p.backs],
 		"Ящиков %d, отборов %d из %d попыток" % [p.crates, p.perfects, p.tries]]
 	if mode == 3 and hud.meter != "": menu.lines.append(hud.meter)
@@ -408,6 +436,51 @@ const LESSONS := [
 	"9 из 9. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
 	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
 
+## Разминка новых правил: сначала удар, потом защита, потом край.
+const DRILL := [
+	"1 из 8. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
+	"2 из 8. Попади в соперника. Держи прицел: стрелки покажут, куда он улетит",
+	"3 из 8. Раскрути дольше, до цифры 2, и попади: такой удар несёт втрое дальше. Вплотную удар слабый, ядру нужен разгон",
+	"4 из 8. РЫВОК: веди стик и нажми. Пока летишь, ядра проходят сквозь тебя",
+	"5 из 8. Летит ядро? Коротко нажми БРОСОК: твоё собьёт его, и удара не будет",
+	"6 из 8. Рванись за край. Если твоё ядро лежит на арене, жми «К ЯДРУ»: цепь вытащит. Сначала брось ядро, потом рванись",
+	"7 из 8. Выбей соперника с арены: чем краснее его кольцо, тем дальше он летит",
+	"8 из 8. ОТБОР: стой лицом к летящему ядру и нажми, когда кольцо сожмётся. Это трудно!",
+	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
+const DRILL_LAST := 7
+
+func _drill(p: Weight.Player) -> void:
+	if sim.events.any(func(e): return e.e == "hit" and e.by == ME and e.p != ME and e.dmg >= 2): strong = true
+	var done: bool = [p.throws >= 1, p.hits >= 1, strong, seen > 0 and p.dash > 0, p.rallies >= 1, p.saves >= 1, p.kills >= 1, p.perfects >= 1, false][lesson]
+	seen = 1
+	if done:
+		lesson += 1
+		seen = 0
+		if lesson > DRILL_LAST and not ladder.drill:
+			ladder.drill = true
+			ladder.save()
+		_sound("perfect", -6)
+		hud.shout("Есть!", 0.8)
+	view.coach = lesson == DRILL_LAST
+	var near := _near() if lesson in [4, DRILL_LAST] else -1
+	for i in range(1, 4): bots[i].tutor = i == near
+	hud.hint = DRILL[lesson]
+
+## Подсказки нового боя: первые бои и только по делу.
+func _coach_ring(p: Weight.Player) -> void:
+	var r := sim as Ring
+	var due: int = sim.rules.chest - sim.tick
+	hud.tip = "Сундук: %d" % (due / 60 + 1) if due > 0 and due < 600 and r.queue.size() > r.core_n else ""
+	if p.fall > 0:
+		hud.hint = ""
+		return
+	nudge_t = maxi(0, nudge_t - 1)
+	if not hud.menu.tips: return
+	if nudge_t > 0: hud.hint = nudge
+	elif mode == 3 or mode == 1 and ladder.fights > 2: return
+	elif p.throws == 0 and sim.tick < 900: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
+	elif sim.tick < 420: hud.hint = "Держись подальше от края: за ним теряешь жизнь"
+
 ## Кованая цель для третьего урока. Слабый удар мог снять последние оковы.
 func _practice_iron(p: Weight.Player) -> void:
 	if not sim.drops.is_empty(): return
@@ -437,6 +510,10 @@ func _teach() -> void:
 	hud.hint = ""
 	if not hud.active: return
 	var p := sim.players[ME]
+	if sim is Ring:
+		if mode > 0: _coach_ring(p)
+		else: _drill(p)
+		return
 	if mode > 0:                                       # в бою подсказки только в первые разы, по одной
 		if p.throws > 0: fresh = false
 		var gate := int(sim.rules.gate) - sim.tick
@@ -529,6 +606,24 @@ func _deathblow(i: int) -> String:
 		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Рывком в спину!", "burst": "Взрывом!", "ram": "Протаранил!"}.get(e.how, "Выбит!")
 	return "Выбит!"
 
+func _hit_ring(e: Dictionary) -> void:
+	var mine: bool = e.p == ME or e.by == ME
+	var v := 0.0 if mine else -16.0
+	_sound("hit" if e.soft or e.dmg == 1 else ("smash" if e.dmg == 2 else "ruin"), v - (5.0 if e.soft else 0.0), randf_range(0.94, 1.05))
+	if e.p == ME: hud.sting = minf(1.0, (0.2 if e.soft else 0.4) + 0.2 * e.dmg)
+	if mine:
+		_buzz(30 * e.dmg)
+		duck = 0.25 * e.dmg
+	if e.p == ME:
+		if e.shattered:
+			hud.shout("Броня разбита!", 1.0)
+			_nudge("shattered", "Кольцо мигает: броня разбита, любой удар унесёт далеко. Держись середины или возьми починку")
+	elif e.by == ME:
+		if e.soft:
+			hud.pop("Вплотную слабо")
+			_nudge("soft", "Вплотную ядро не успевает разогнаться. Отойди на два шага и бей")
+		else: hud.pop("Разбил броню!" if e.shattered else {"back": "Рывком в спину!", "blast": "Котлом!", "burst": "Взрывом!", "ram": "Протаранил!"}.get(e.how, "Рикошет!" if e.bank > 0 else ["Попал!", "Крепко!", "Со всей силы!"][e.dmg - 1]))
+
 func _buzz(ms: int) -> void:
 	if hud.active: Input.vibrate_handheld(ms)
 
@@ -540,6 +635,7 @@ func _react() -> void:
 		_buzz(8 * lv)
 	was = lv
 	var puff := 99.0                                   # до ближайшей ударившей решётки: звук один на всех
+	if hud.page != null and hud.menu.master and not sim.events.is_empty(): hud.page.cwMark = str(sim.events[-1].e)      # что было перед заминкой
 	for e: Dictionary in sim.events:
 		var mine: bool = e.get("p", -1) == ME or e.get("by", -1) == ME
 		var v := 0.0 if mine else -16.0                 # чужое звучит заметно тише
@@ -584,7 +680,8 @@ func _react() -> void:
 				if in_it:
 					_buzz(20 * e.power)
 					duck = 0.5
-					if e.hot == ME:
+					if sim is Ring: hud.pop("Отбил!" if sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born else "Сшибка")
+					elif e.hot == ME:
 						hud.pop("В упор! Сила 2")
 						_nudge("hot", "Отбил в упор: ядро раскалено, бросай сразу, удар с силой 2")
 					elif e.hot >= 0:
@@ -602,6 +699,43 @@ func _react() -> void:
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
 			"grab": if mine: _sound("grab", -6, 1.5)
+			"dash":
+				_sound("yank", v - 7, 1.35 if not e.ram else 0.9)
+				if e.p == ME: _buzz(10)
+			"dodge":
+				if e.p == ME:
+					_sound("grab", -5, 1.5)
+					hud.pop("Увернулся!")
+			"doom": if hud.active: _sound("press", -15, 1.3)
+			"sink": _sound("slam", -13, 0.7)
+			"melt":
+				_sound("heavy", -6, 0.6)
+				if mode > 0 and hud.active: hud.shout("Броня плавится!", 1.4)
+			"edge":
+				if e.p == ME:
+					_sound("hook", -4, 0.7)
+					_buzz(30)
+			"save":
+				_sound("perfect", v - 5, 1.15)
+				if e.p == ME:
+					hud.shout("Спасся!", 0.9)
+					_buzz(25)
+				elif sim.players[e.p].shover == ME: hud.pop("Выкарабкался")
+			"sunk":
+				_sound("out", -1 if mine else -9)
+				_sound("hiss", -4 if mine else -12)
+				hud.struck(e.p, 1)
+				if e.p == ME:
+					duck = 0.7
+					_buzz(90)
+					if e.left > 0: hud.shout("Осталась 1 жизнь" if e.left == 1 else "Осталось жизней: %d" % e.left, 1.3)
+				elif e.by == ME:
+					streak = streak + 1 if streak_t > 0 else 1
+					streak_t = 60 * 12
+					hud.shout(["Выбил!", "Двойной!", "Тройной!"][mini(streak, 3) - 1], 1.1)
+					_buzz(60)
+			"rise": if e.p == ME: _sound("hook", -5, 1.2)
+			"spent": if e.p == ME: hud.pop("Оружие кончилось")
 			"sidestep":
 				if e.p == ME:
 					_sound("grab", -6, 1.45)
@@ -638,6 +772,9 @@ func _react() -> void:
 				if e.p == ME: hud.pop("Щит спас")
 			"hit":
 				_sound("ruin" if e.kill else ("smash" if e.dmg >= 2 else "hit"), v, randf_range(0.94, 1.05))
+				if sim is Ring:
+					_hit_ring(e)
+					continue
 				hud.struck(e.p, e.dmg)
 				if mine:
 					_buzz(35 * mini(e.dmg, 3))
@@ -650,6 +787,14 @@ func _react() -> void:
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)
 				if felled.has(e.p) and sim.players[ME].alive: hud.shout(felled[e.p], 1.3)
 				felled.erase(e.p)
+			"out" when sim is Ring:
+				if e.by == ME and e.p != ME: beaten.append(rivals[e.p - 1])
+				if e.p == ME and hud.active:
+					hud.active = false
+					killer = rivals[e.by - 1] if e.by > 0 else -1
+					hud.shout("Ты выбит", 1.4)
+					after = 80
+				elif mode > 0 and hud.active and e.by != ME: hud.pop("%s выбит" % hud.names[e.p])
 			"out":
 				if e.by == ME and e.p != ME:
 					streak = streak + 1 if streak_t > 0 else 1
@@ -662,7 +807,12 @@ func _react() -> void:
 					hud.shout("Ты выбит", 1.4)
 					after = 80
 			"pick":
-				if mine:
+				if mine and e.kind >= Ring.TOOL:
+					_sound("perfect", -5, 0.8)
+					hud.shout(["Таран!", "Взрыв!", "Рикошет!"][e.kind - Ring.TOOL], 1.0)
+					_buzz(40)
+					_nudge("tool%d" % e.kind, ["Таран на 3 рывка: рывок сбивает врагов и ломает ящики", "Взрыв на 3 броска: ядро взрывается там, где остановилось, а попал — удар сильнее", "Рикошет на 3 броска: ядро отскакивает от краёв арены и с каждым отскоком бьёт сильнее"][e.kind - Ring.TOOL])
+				elif mine:
 					_sound("pick", -5, [1.12, 0.94, 0.84, 1.26, 1.0][e.kind])
 					var up: int = p.up[e.kind] if e.kind < 3 else 0
 					hud.pop(["Ход +%d%%" % (int(sim.rules.run_up[up]) - 100), "Раскрутка +%d%%" % (int(sim.rules.heat_up[up]) - 100), "Цепь: дальше и быстрее", "Щит", "Починка"][e.kind])

@@ -47,6 +47,19 @@ for f in glob.glob('assets/fight/hero.glb' if fight else '-' if weight else 'ass
     g['buffers'][0]['uri'] = 'data:application/octet-stream;base64,' + base64.b64encode(d[28 + n:28 + n + m]).decode()
     json.dump(g, open(f'{out}/{f[:-4]}.json', 'w'), separators=(',', ':'))
 os.chdir(out)
+if weight:
+    # Звук движка: на каждый звучащий звук он сотни раз в секунду пишет в главный поток, на каком месте тот играет,
+    # и строит по 11 узлов. Позицию игра не спрашивает, громкость у левого и правого уха одна: оставляем источник и громкость.
+    j = open('index.js').read()
+    def swap(a, b):
+        global j
+        assert j.count(a) == 1, 'движок изменился, проверь правку звука: ' + a[:60]
+        j = j.replace(a, b)
+    swap('if(audioPositionWorkletPromise){audioPositionWorkletPromise.then(attachWorklet)', 'if(false){audioPositionWorkletPromise.then(attachWorklet)')
+    swap('let audioPositionWorkletPromise=ctx.audioWorklet?ctx.audioWorklet.addModule(positionWorkletPath):null;', 'let audioPositionWorkletPromise=null;')
+    b, e = j.index('function createVolumeMixer(bus){'), j.index('function createStream(streamId,sourceBuffer')
+    j = j[:b] + 'function createVolumeMixer(bus){const g=ctx.createGain();g.connect(getBus(bus).getInputNode());return{getInputNode:()=>g,getOutputNode:()=>g,setVolume(v){g.gain.value=Math.max(v[0]||0,v[1]||0)},clear(){g.disconnect()}}}' + j[e:]
+    open('index.js', 'w').write(j)
 h = open('index.html').read()
 bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(glob.glob('assets/weight/*'))]
 h = h.replace('/*WASM*/0/**/', str(os.path.getsize('index.wasm'))).replace('/*FILES*/[]/**/', json.dumps(bins)).replace('/*TITLE*/', os.environ['TITLE']).replace('/*ABOUT*/', os.environ['ABOUT'])

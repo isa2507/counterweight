@@ -117,7 +117,17 @@ func _heat_map(r: Ring) -> void:
 		if r.doom[i] < lerpf(70, 145, skill): hot[i] = true
 
 ## Сколько рядом провала: 0 - середина плиты, 1 - самый край.
+var rims := PackedFloat32Array()      # края меняются редко: считаем, когда плита покраснела или упала
+var rims_of := -1
 func _verge(r: Ring, x: int, y: int) -> float:
+	var now := r.tiled * 1000 + r.doom.size()
+	if now != rims_of:
+		rims_of = now
+		rims.resize(r.tiles.size())
+		for i in r.tiles.size(): rims[i] = _rim(r, i % W, i / W)
+	return rims[y * W + x] if x >= 0 and y >= 0 and x < W and y < Weight.H else 1.8
+
+func _rim(r: Ring, x: int, y: int) -> float:
 	var n := 0
 	for dy in [-1, 0, 1]:
 		for dx in [-1, 0, 1]:
@@ -140,26 +150,37 @@ func _place(r: Ring, p: Weight.Player, here: int) -> int:
 	var best := -1e9
 	var out := here
 	var fear := (1.2 + 5.0 * p.crack / 100.0) * (0.35 + 0.75 * skill)
+	var gifts := {}
+	if picks:
+		for it: Dictionary in r.items:
+			if r.wants(p, it.kind): gifts[Weight.cell(it.x, it.y)] = gifts.get(Weight.cell(it.x, it.y), 0.0) + (9.0 if it.kind >= Ring.TOOL else (4.0 + 0.05 * p.crack if it.kind == Weight.PLATE else 5.0)) * greed
+	var spots: Array[Vector2] = []
+	var coef: Array[float] = []                      # безоружен: насколько держаться дальше; вооружён: насколько тянет
+	var wish: Array[float] = []                      # удобное расстояние
+	for q in r.players:
+		if q.id == me or not q.alive: continue
+		var bare := r.cores[q.id].by != q.id or not r.cores[q.id].state in [Weight.HOME, Weight.HOLD]
+		spots.append(Vector2(q.x, q.y) / U)
+		coef.append((clampf(1.0 + (rush - 1.0) * 0.3, 0.2, 2.2) + 0.02 * q.crack + (1.2 if bare else 0.0)) * 2.4 if armed else (0.6 if bare else 1.6))
+		wish.append(3.4 + 0.5 * gap - (0.6 if bare else 0.0))
+	var keep := 2.2 * (0.4 + skill)
+	var wary := foe != null and skill > 0.3
+	var foe_at := Vector2(foe.x, foe.y) / U if foe != null else Vector2.ZERO
+	var toss := r.throw_of(p, 2) / float(U)
+	_verge(r, 0, 0)
 	for i in dist.size():
 		if dist[i] < 0: continue
 		var x := i % W
 		var y := i / W
 		var at := Vector2(x + 0.5, y + 0.5)
-		var v := -0.75 * dist[i] + rng.randf() * 1.0 - fear * _verge(r, x, y) - 0.12 * absf(x - 7) - 0.2 * absf(y - 4)
-		for it: Dictionary in r.items:
-			if picks and Weight.cell(it.x, it.y) == i and r.wants(p, it.kind): v += (9.0 if it.kind >= Ring.TOOL else (4.0 + 0.05 * p.crack if it.kind == Weight.PLATE else 5.0)) * greed
-		for q in r.players:
-			if q.id == me or not q.alive: continue
-			var d := at.distance_to(Vector2(q.x, q.y) / U)
-			var bare := r.cores[q.id].by != q.id or not r.cores[q.id].state in [Weight.HOME, Weight.HOLD]
-			if not armed: v -= maxf(0.0, 3.6 - d) * (0.6 if bare else 1.6)
-			else:
-				var need := 3.4 + 0.5 * gap - (0.6 if bare else 0.0)
-				v -= maxf(0.0, 2.6 - d) * 2.2 * (0.4 + skill)
-				v += (rush + 0.02 * q.crack + (1.2 if bare else 0.0)) * 2.4 * clampf(1.0 - absf(d - need) / 7.0, 0, 1)
-		if foe != null and skill > 0.3:                 # за спиной должна быть плита: туда понесёт удар
-			var back := (at - Vector2(foe.x, foe.y) / U).normalized() * (r.throw_of(p, 2) / float(U))
-			var end := at + back
+		var v := -0.75 * dist[i] + rng.randf() * 1.0 - fear * rims[i] - 0.12 * absf(x - 7) - 0.2 * absf(y - 4)
+		if gifts.has(i): v += gifts[i]
+		for k in spots.size():
+			var d := at.distance_to(spots[k])
+			if not armed: v -= maxf(0.0, 3.6 - d) * coef[k]
+			else: v += coef[k] * clampf(1.0 - absf(d - wish[k]) / 7.0, 0, 1) - maxf(0.0, 2.6 - d) * keep
+		if wary:                                        # за спиной должна быть плита: туда понесёт удар
+			var end := at + (at - foe_at).normalized() * toss
 			if not r.deck(int(floorf(end.x)), int(floorf(end.y))): v -= 0.8 * fear
 		if v > best:
 			best = v

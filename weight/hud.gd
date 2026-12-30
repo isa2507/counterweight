@@ -39,6 +39,10 @@ var grab_id := NOBODY
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
 var leap_t := 0.0                # кнопка появляется не рывком
+var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
+var dash := false                # нажал «Рывок»
+var dash_id := NOBODY
+var ring: Ring                   # бой на открытой плите; иначе null
 var tip := ""                    # маленькая строка под часами
 const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [19, 8, true], [24, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
 const ABC := "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:;!?-+×%«»()"
@@ -114,18 +118,22 @@ func reset() -> void:
 	leap = false
 	leap_id = NOBODY
 	leap_t = 0.0
+	dash = false
+	dash_id = NOBODY
 	big_t = 0.0
+	ring = sim as Ring
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру»]
 func hands() -> Array:
 	if void_:
 		void_ = false
-		return [0, Vector2.ZERO, true, 0, 0]
+		return [0, Vector2.ZERO, true, 0, 0, 0]
 	var h := fire_id != NOBODY or tap or Input.is_physical_key_pressed(KEY_SPACE)
-	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab), int(leap)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab), int(leap), int(dash)]
 	tap = false
 	grab = false
 	leap = false
+	dash = false
 	if fire_id == NOBODY and not h:
 		pull = Vector2.ZERO
 		far = false
@@ -151,10 +159,13 @@ func fire_pos() -> Vector2:
 	var s := pad.size
 	return Vector2(s.x - maxf(118, side * 0.55), s.y - 150)
 
+func dash_pos() -> Vector2: return fire_pos() + Vector2(0, -196)
+
 func grab_pos() -> Vector2:
-	return fire_pos() + Vector2(0, -196)
+	return fire_pos() + (Vector2(0, -196) if ring == null else Vector2(-116, -160))
 
 func leap_pos() -> Vector2:                      # на узком экране сверху плашки, поэтому кнопка сбоку
+	if ring != null: return fire_pos() + Vector2(-148, -26)
 	return fire_pos() + (Vector2(0, -314) if side > 170 else Vector2(-176, -40))
 
 func pause_pos() -> Vector2:
@@ -167,9 +178,9 @@ func home() -> Vector2:
 ## Телефон не всегда сообщает, что палец убрали (шторка, звонок). Сверяемся, сколько пальцев на стекле на самом деле.
 func _lost(right: bool) -> void:
 	if not OS.has_feature("web"): return
-	var held := [stick_id, fire_id, grab_id, leap_id].filter(func(i): return i != NOBODY).size()
+	var held := [stick_id, fire_id, grab_id, leap_id, dash_id].filter(func(i): return i != NOBODY).size()
 	if held == 0: return
-	var real := int(JavaScriptBridge.eval("window.fingers || 99", true))
+	var real := int(page.fingers) if page != null and page.fingers != null else 99
 	if real > held: return
 	if real == 1 or not right:
 		stick_id = NOBODY
@@ -179,6 +190,7 @@ func _lost(right: bool) -> void:
 		fire_id = NOBODY
 		grab_id = NOBODY
 		leap_id = NOBODY
+		dash_id = NOBODY
 
 func _input(e: InputEvent) -> void:
 	if not active or turn.visible or menu.visible:      # на паузе касания только для меню
@@ -194,10 +206,16 @@ func _input(e: InputEvent) -> void:
 					stick_id = e.index
 					stick_from = e.position
 					stick_at = e.position
-			elif e.position.distance_to(grab_pos()) < 84:
+			elif ring != null and e.position.distance_to(dash_pos()) < 82:
+				dash = true
+				dash_id = e.index
+			elif ring != null and sim.players[0].fall > 0:      # повис над провалом: спасает касание в любом месте справа
+				leap = true
+				leap_id = e.index
+			elif e.position.distance_to(grab_pos()) < (84 if ring == null else 58):
 				grab = true
 				grab_id = e.index
-			elif leap_t > 0.3 and e.position.distance_to(leap_pos()) < 62:
+			elif (leap_t > 0.3 or ring != null) and e.position.distance_to(leap_pos()) < 64:
 				leap = true
 				leap_id = e.index
 			elif fire_id == NOBODY:
@@ -215,6 +233,8 @@ func _input(e: InputEvent) -> void:
 			grab_id = NOBODY
 		elif e.index == leap_id:
 			leap_id = NOBODY
+		elif e.index == dash_id:
+			dash_id = NOBODY
 	elif e is InputEventScreenDrag and e.index == fire_id:
 		var v: Vector2 = e.position - fire_from
 		if v.length() > REACH:                          # основа тянется за пальцем: развернуть прицел легко
@@ -322,7 +342,8 @@ func _draw_pad() -> void:
 	WeightView.hoop(pad, atlas, k, 41, Color(BONE, 0.85), true)
 	_draw_fire(p)
 	_draw_grab(p)
-	if leap_t > 0.02: _draw_leap(p)
+	if ring != null: _draw_dash(p)
+	if leap_t > 0.02 or ring != null: _draw_leap(p)
 
 ## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
 func _draw_fire(p: Weight.Player) -> void:
@@ -372,15 +393,37 @@ func _draw_fire(p: Weight.Player) -> void:
 	elif not hold and core.state == Weight.HOME:     # в тебя летит ядро: кольцо сжимается, тап собьёт
 		var when := sim.parry(p)
 		var i := sim.incoming(p, 60) if when == 1 or when == 2 else -1
-		if i >= 0:
+		if i >= 0 and ring != null: word_ = "Сбей!"
+		elif i >= 0:
 			var u := sim.cores[i]
 			var t := Vector2(p.x - u.x, p.y - u.y).length() / maxf(1.0, Vector2(u.vx, u.vy).length())
 			WeightView.hoop(pad, atlas, c, 62 + 1.3 * minf(t, 60.0), Color(BONE, 0.55 if when == 1 else 1.0), true)
 			word_ = "Сбей!" if when == 1 else "Сейчас!"
 	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
+## Рывок: главная защита. Кольцо показывает, когда будет готов.
+func _draw_dash(p: Weight.Player) -> void:
+	var c := dash_pos()
+	var cd := p.dash_cd / float(sim.rules.dash_cd)
+	var can := ring.can_dash(p)
+	var ram := p.forge == Weight.SPEED
+	_disc(c, 66, Color(INK, 0.55))
+	_disc(c, 55 if dash_id == NOBODY else 50, (WeightView.TINT[Ring.TOOL] if ram else BONE) if can else Color("4b444a"))
+	if cd > 0: WeightView.arc(pad, c, 61, -PI / 2, -PI / 2 + TAU * (1.0 - cd), BONE, 9, 32)
+	else: WeightView.hoop(pad, atlas, c, 61, Color(BONE, 0.8), true)
+	_text(bold, c, "Таран" if ram else "Рывок", 23, Color("1c1210") if can else DIM)
+
 ## Отбор: после промаха остывает по кругу.
 func _draw_grab(p: Weight.Player) -> void:
+	if ring != null:
+		var at := grab_pos()
+		var rest := p.grab_cd / float(sim.rules.grab_cd)
+		var ok := rest <= 0 and p.core < 0 and p.open == 0 and p.fall == 0
+		_disc(at, 47, Color(INK, 0.5))
+		_disc(at, 38 if grab_id == NOBODY else 34, Color("7fd6ea") if ok else Color("3c4a50"))
+		if rest > 0: WeightView.arc(pad, at, 43, -PI / 2, -PI / 2 + TAU * (1.0 - rest), Color("7fd6ea"), 6, 24)
+		_text(bold, at, "Отбор", 18, Color("10272d") if ok else DIM)
+		return
 	var c := grab_pos()
 	var cd := p.grab_cd / float(sim.rules.grab_cd)
 	var can := cd <= 0 and p.core < 0 and p.open == 0
@@ -392,14 +435,74 @@ func _draw_grab(p: Weight.Player) -> void:
 
 ## «К ядру»: есть только тогда, когда лететь есть куда.
 func _draw_leap(p: Weight.Player) -> void:
+	if ring != null:
+		var at := leap_pos()
+		var can := ring.can_pull(p) or p.hook or p.pull > 0
+		if p.fall > 0 and can:                         # вылетел: самая большая кнопка на экране
+			var beat := 1.0 + 0.10 * sin(Time.get_ticks_msec() / 45.0)
+			_disc(at, 104 * beat, Color(EMBER, 0.35))
+			_disc(at, 78 * beat, EMBER)
+			WeightView.arc(pad, at, 92, -PI / 2, -PI / 2 + TAU * p.fall / float(sim.rules.fall), BONE, 12, 32)
+			_text(bold, at, "К ЯДРУ!", 30, Color("1c1210"))
+			return
+		var rest := p.pull_cd / float(sim.rules.pull_cd)
+		_disc(at, 54, Color(INK, 0.5))
+		_disc(at, 44 if leap_id == NOBODY else 40, BONE if can else Color("4b444a"))
+		if rest > 0: WeightView.arc(pad, at, 50, -PI / 2, -PI / 2 + TAU * (1.0 - rest), BONE, 6, 24)
+		_text(bold, at, "К ядру", 19, Color("1c1210") if can else DIM)
+		return
 	var c := leap_pos()
 	var k := leap_t * (1.0 + 0.05 * sin(Time.get_ticks_msec() / 90.0))
 	_disc(c, 52 * k, Color(INK, 0.6 * leap_t))
 	_disc(c, (40 if leap_id != NOBODY else 44) * k, Color(BONE if not p.hook else EMBER, leap_t))
 	if leap_t > 0.6: _text(bold, c, "К ядру" if not p.hook else "Сейчас", 19, Color("1c1210"))
 
+## Плашка нового боя: имя, жизни, сколько осталось брони, усиления, оружие.
+func _tag(i: int, s: Vector2) -> void:
+	var p := sim.players[i]
+	var tall := side > 170
+	var w := minf(190, side - 16) if tall else 236.0
+	var h := 92.0 if tall else 50.0
+	var x := (8.0 if i < 2 else s.x - w - 8) if tall else (8 + i * (w + 8) if i < 2 else s.x - (4 - i) * (w + 8))
+	var y := 12.0 + (i % 2) * 104 if tall else 4.0
+	if hurt[i] > 0: x += sin(hurt[i] * 34.0) * 7.0 * hurt[i] * hurt[i]
+	var on := 1.0 if p.hp > 0 else 0.4
+	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
+	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))
+	_text(bold, Vector2(x + 16, y + 17), names[i], 19, Color(BONE, on), 1)
+	var row := Vector2(x + w - 18, y + 17)            # жизни: ядра в ряд
+	for k in int(sim.rules.hp):
+		var at := row - Vector2(20 * (int(sim.rules.hp) - 1 - k), 0)
+		_disc(at, 8, Color(team[i], on) if k < p.hp else Color("4a4043"))
+		if k >= p.hp and hurt[i] > 0 and k < p.hp + lost[i]: _disc(at, 8 + 14 * (1.0 - hurt[i]), Color(1.0, 0.93, 0.84, hurt[i]))
+	var part := 1.0 - p.crack / 100.0 if p.alive else 0.0
+	var bar := Rect2(x + 16, y + 32, w - 26, 11)
+	pad.draw_rect(bar, Color("4a4043"))
+	if part > 0: pad.draw_rect(Rect2(bar.position, Vector2(bar.size.x * part, 11)), Color(WeightView.plating(part), on))
+	elif p.alive and fmod(Time.get_ticks_msec() / 1000.0, 0.3) < 0.18: pad.draw_rect(bar, Color("ff4a26"))
+	if p.hp > 0 and not p.alive: _text(bold, bar.get_center(), "вернётся через %d" % (p.back / 60 + 1), 15, BONE)
+	if not tall: return
+	if p.kills > 0: _text(bold, Vector2(x + w - 10, y + 68), "×%d" % p.kills, 19, Color(EMBER, on), 2)
+	var n := 0
+	if p.forge >= 0:
+		_icon(Vector2(x + 26, y + 68), WeightView.ICON[Ring.TOOL + p.forge], 32, on)
+		for k in p.charge: pad.draw_rect(Rect2(x + 46 + k * 7, y + 61, 5, 14), Color(WeightView.TINT[Ring.TOOL + p.forge], on))
+		n = 1
+	if p.shield:
+		_icon(Vector2(x + 26 + n * 50, y + 68), WeightView.SHIELD, 28, on)
+		n += 1
+	for u in 3:
+		if p.up[u] == 0 or n > 2: continue
+		var at := Vector2(x + 26 + n * 46, y + 68)
+		_icon(at, WeightView.ICON[u], 24, on)
+		for k in p.up[u]: pad.draw_rect(Rect2(at + Vector2(14, 5 - k * 6), Vector2(6, 4)), Color(WeightView.TINT[u], on))
+		n += 1
+
 ## Плашка: имя, пластины, усиления, выбитые.
 func _plate(i: int, s: Vector2) -> void:
+	if ring != null:
+		_tag(i, s)
+		return
 	var p := sim.players[i]
 	var w := 168.0
 	var h := 50.0

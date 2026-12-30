@@ -58,7 +58,7 @@ var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0}      # что выставлено в мастерской
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "classic": 0}      # что выставлено в мастерской
 const BUILD := ["пустой", "Таран", "Взрыв", "Рикошет", "все усиления по 2"]
 var bell: Callable                    # звук: имя
 
@@ -126,7 +126,7 @@ func _tap(what: String) -> void:
 		if knocks >= 5: master = true
 	elif what.begins_with("lab_") and what != "lab_out":                     # мастерская: выбор по кругу
 		var k := what.trim_prefix("lab_")
-		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2}[k]
+		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2, "classic": 2}[k]
 		if k == "league": ladder.jump(lab.league)
 	elif what.begins_with("opt_"):
 		var key := what.trim_prefix("opt_")
@@ -435,11 +435,11 @@ func _lab(o: Vector2, w: float) -> void:
 	var x := left + 32
 	var rows := [
 		["Арена", WeightLadder.ARENAS[lab.arena], "lab_arena"], ["Боец на старте", BUILD[lab.forge], "lab_forge"],
-		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"]]
+		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"], ["Правила боя", "старые, как в 9.2" if lab.classic else "новые: выбей с арены", "lab_classic"]]
 	for i in rows.size():
-		var y := 112.0 + i * 112
-		_text(hud.font, o + Vector2(x, y + 48), rows[i][0], 25, DIM, 1)
-		_btn(Rect2(o + Vector2(x + 250, y + 6), Vector2(w - x - 250, 84)), rows[i][1], rows[i][2], false, 28)
+		var y := 112.0 + i * 90
+		_text(hud.font, o + Vector2(x, y + 40), rows[i][0], 25, DIM, 1)
+		_btn(Rect2(o + Vector2(x + 250, y + 4), Vector2(w - x - 250, 74)), rows[i][1], rows[i][2], false, 27)
 	var bw := (left - 12) / 2
 	_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Выйти", "lab_out", false, 24)
 	_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Меню лиги", "home", false, 24)

@@ -96,7 +96,7 @@ const frost = () => { seed = 29; const F = mk(15 * P, 9 * P); g = F.getContext('
 const F5 = frost();
 
 // ---------- атлас: клетки 320 px, 200 px на клетку поля ----------
-const C = 320, A = mk(C * 7, C * 10), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
+const C = 320, A = mk(C * 7, C * 11), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
 const steel = (x, y, r) => rad(x - r * .35, y - r * .4, r * 1.6, [0, '#a39ca6'], [.35, '#77707a'], [.8, '#3f3a42'], [1, '#2a262c']);
 // бойцы смотрят вправо
 at(0, () => { g.filter = 'blur(10px)'; ell(.02, .02, .42, .46, '#080608c0'); g.filter = 'none' });
@@ -328,6 +328,28 @@ face(6, () => { g.save(); g.translate(0, -.02); for (let i = 0; i < 12; i++) { g
 face(7, () => { dome(.31, -.36, .42); path(() => { g.moveTo(-.4, -.5); g.lineTo(.3, -.5); g.quadraticCurveTo(.44, -.48, .68, -.4); g.quadraticCurveTo(.46, -.26, .3, -.24); g.lineTo(.24, -.12); g.lineTo(-.28, -.12); g.lineTo(-.32, -.24); g.lineTo(-.4, -.27) }, lin(0, -.5, 0, -.1, '#c4bcc6', '#7e7681', '#37323a')); line([[-.39, -.49], [.29, -.49]], shine + 'aa', .02); g.fillStyle = K; g.fillRect(-.31, -.45, .09, .06); line([[-.3, -.245], [.3, -.245]], K + '99', .018);
 	slot([[-.28, .0], [.28, .0], [.26, .11], [-.26, .11]], [[-.23, .035], [-.05, .035], [-.05, .075], [-.22, .075]]); g.save(); g.beginPath(); g.rect(.02, 0, .24, .11); g.clip(); glow([[.23, .035], [.05, .035], [.05, .075], [.22, .075]]); g.restore(); path(() => { g.moveTo(-.2, .22); g.lineTo(.2, .22); g.lineTo(.16, .44); g.lineTo(-.16, .44) }, lin(-.2, .2, .2, .44, '#8f8792', '#443e47'), .022); for (let i = -1; i < 2; i++) line([[i * .09, .27], [i * .08, .39]], K, .026) });
 face(8, () => { dome(.38); lit_(.38); eyes(); for (const [c, w] of [[K, .13], ['#c9baa5', .075]]) { line([[0, -.36], [0, .4]], c, w); line([[-.17, -.2], [.17, -.2]], c, w); arc(0, .14, .3, .35, PI - .35, c, w); arc(0, -.45, .07, 0, TAU, c, w * .62) } for (const s of [-1, 1]) path(() => { g.moveTo(s * .34, .12); g.lineTo(s * .37, .31); g.lineTo(s * .2, .26) }, '#c9baa5', .022); line([[-.02, -.34], [-.02, .4]], '#fff6e4aa', .014); for (const s of [-1, 1]) rivet(s * .3, -.1, .024) });
+// ---------- «Выбей с арены»: оружие и край плиты ----------
+// оружие - шестигранная латунная гайка: с усилением (круглый значок) не спутать
+const hexa = r => [0, 1, 2, 3, 4, 5].map(k => [cos(k * TAU / 6 + PI / 6) * r, sin(k * TAU / 6 + PI / 6) * r]);
+const tool = (c, d, f) => () => {
+	g.save(); g.translate(.035, .055); poly(hexa(.47), '#0a0809aa'); g.restore();
+	poly(hexa(.465), '#120e10'); poly(hexa(.44), lin(-.3, -.4, .3, .4, '#f0d08a', '#a87b34', '#5a3d16')); poly(hexa(.345), '#171215'); poly(hexa(.325), lin(0, -.3, 0, .3, d, '#1b1518'));
+	line([[-.36, -.17], [0, -.375], [.19, -.27]], '#fff3cf99', .018); f(c) };
+at(70, tool('#d7fff3', '#1f5a50', c => { // Таран: клин и следы разгона
+	poly([[-.03, -.17], [.22, 0], [-.03, .17], [.03, 0]], c); poly([[.0, -.13], [.19, 0], [.03, 0]], '#8fe0d0'); for (const [y, x] of [[-.1, -.12], [0, -.08], [.1, -.12]]) line([[x - .1, y], [x, y]], c, .042) }));
+at(71, tool('#ffe7c2', '#8a3314', c => { // Взрыв: рваная звезда вокруг ядра
+	const p = []; for (let k = 0; k < 16; k++) { const a = k * TAU / 16, r = k % 2 ? .115 : (k % 4 ? .2 : .25); p.push([cos(a) * r, sin(a) * r]) } poly(p, '#ff9a4d'); disc(0, 0, .095, '#2a1a16'); disc(0, 0, .075, c) }));
+at(72, tool('#ffeec0', '#6a4c14', c => { // Рикошет: ломаная от двух стен
+	line([[-.2, -.18], [-.2, .18]], '#a87b34', .05); line([[.2, -.18], [.2, .18]], '#a87b34', .05); line([[-.05, -.19], [.14, -.07], [-.14, .06], [.03, .15]], c, .05); poly([[.12, .2], [-.03, .21], [.045, .08]], c) }));
+at(73, () => { // всплеск за краем: корона из капель
+	for (let k = 0; k < 22; k++) { const a = k * TAU / 22 + rr(-.1, .1), r = rr(.40, .60), w = rr(.03, .07); g.save(); g.rotate(a); ell(r, 0, w * 2.1, w, '#fff'); g.restore() }
+	arc(0, 0, .36, 0, TAU, '#ffffffcc', .07); arc(0, 0, .22, 0, TAU, '#ffffff66', .05) });
+at(74, () => { // тень рывка: силуэт бойца
+	g.globalAlpha = .9; disc(0, 0, .26, '#fff'); ell(-.02, -.33, .2, .15, '#fff'); ell(-.02, .33, .2, .15, '#fff') });
+at(75, () => { // трещины на плите, которая сейчас упадёт
+	for (let k = 0; k < 6; k++) { let a = k * TAU / 6 + rr(-.3, .3), x = rr(-.05, .05), y = rr(-.05, .05); const p = [[x, y]]; while (max(abs(x), abs(y)) < .46) { x += cos(a) * .12; y += sin(a) * .12; a += rr(-.6, .6); p.push([max(-.49, min(.49, x)), max(-.49, min(.49, y))]) } line(p, '#fff', .035); if (k % 2) line([p[1], [p[1][0] + cos(a + 1.4) * .16, p[1][1] + sin(a + 1.4) * .16]], '#fff', .022) } });
+at(76, () => { // куда улетит: жирный угол
+	line([[-.16, -.3], [.14, 0], [-.16, .3]], '#fff', .13) });
 return [F.toDataURL('image/webp', .86), A.toDataURL('image/webp', .92), F.toDataURL('image/png'), A.toDataURL('image/png'), F2.toDataURL('image/webp', .86), F2.toDataURL('image/png'), F3.toDataURL('image/webp', .84), B.toDataURL('image/webp', .92), F3.toDataURL('image/png'), B.toDataURL('image/png'), F4.toDataURL('image/webp', .86), F4.toDataURL('image/png'), F5.toDataURL('image/webp', .86), F5.toDataURL('image/png')];
 };
 (async () => {
