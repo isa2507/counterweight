@@ -78,6 +78,8 @@ func _ready() -> void:
 	if FileAccess.file_exists("res://assets/weight/wordmark.webp"):
 		hud.menu.wordmark = view.picture("wordmark")
 	hud.menu.seal = view.seal
+	hud.menu.cover = view.picture("cover")
+	for n in 5: hud.menu.arenas.append(view.picture("arena_card_%d" % n))
 	hud.menu.cups = view.picture("cups")
 	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
 	for a in OS.get_cmdline_user_args():
@@ -167,6 +169,13 @@ func start(m: int) -> void:
 	mode = m
 	paused = false
 	var menu := hud.menu
+	var live := m >= 0 or hud.clean
+	view.visible = live
+	view.set_process(live)
+	hud.pad.visible = live
+	view.motion_scale = 0.32 if menu.calm else 1.0
+	if not live:
+		for track in music: track.stop()
 	var rules := {"press": [900, 901, 902, 903], "limit": 900, "fill": 45, "walls": false, "iron": 30, "supply": [99999, 99999], "chest": 0, "duel": false} if m == 0 else {}
 	rules["seed"] = int(opt.seed) if opt.has("seed") else randi() % 1000000
 	if opt.has("map"): rules["map"] = int(opt.map)
@@ -225,7 +234,7 @@ func start(m: int) -> void:
 	nudge_t = 0
 	heat_mix = 0.0
 	for v in music:
-		if m >= 0 and not v.playing: v.play()
+		if m >= 0 and menu.music_on and not v.playing: v.play()
 	lesson = int(opt.get("lesson", "0"))
 	view.coach = false
 	if lesson >= HUNT: sim.sweep()
@@ -294,7 +303,7 @@ func _human() -> Array:
 	elif pull != Vector2.ZERO: a = Weight.angle(int(pull.x * 1000), int(pull.y * 1000))
 	if h[0] and a == Weight.CANCEL: a = -1
 	var p := sim.players[ME]
-	if a >= 0 and p.core >= 0: a = _magnet(p, a)
+	if a >= 0 and p.core >= 0 and hud.menu.assist: a = _magnet(p, a)
 	if space and a == -1 and p.core >= 0 and sim.cores[p.core].wound >= sim.rules.tap: a = p.face      # с клавиатуры ядро летит туда, куда смотришь
 	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3] or Input.is_physical_key_pressed(KEY_E)), int(h[4] or Input.is_physical_key_pressed(KEY_Q))]
 
@@ -318,8 +327,14 @@ func _physics_process(_dt: float) -> void:
 	if paused:
 		view.prev = view.cur
 		return
-	if mode < 0 and hud.menu.screen == "home" and sim.tick % 60 == 0 and ladder.newer(): hud.menu.queue_redraw()
-	if mode < 0 and not hud.menu.master and sim.tick % 60 == 0 and OS.has_feature("web"): hud.menu.master = bool(JavaScriptBridge.eval("!!window.creator", true))
+	if mode < 0 and hud.menu.visible:
+		# Лобби непрозрачно. Вместо фоновой партии проверяем позднюю синхронизацию раз в секунду.
+		if Engine.get_physics_frames() % 60 == 0:
+			if hud.menu.screen == "home" and ladder.newer(): hud.menu.queue_redraw()
+			if not hud.menu.master and OS.has_feature("web") and JavaScriptBridge.eval("!!window.creator", true):
+				hud.menu.master = true
+				hud.menu.queue_redraw()
+		return
 	if wait > 0:
 		wait -= 1
 		view.prev = view.cur
@@ -393,6 +408,31 @@ const LESSONS := [
 	"9 из 9. ОТБОР: смотри на соперника, иди навстречу ядру и нажми, когда кольцо сожмётся. Это трудно!",
 	"Готово! Теперь ты знаешь всё. Нажми паузу и выходи в бой"]
 
+## Кованая цель для третьего урока. Слабый удар мог снять последние оковы.
+func _practice_iron(p: Weight.Player) -> void:
+	if not sim.drops.is_empty(): return
+	const U := Weight.U
+	var spot := -1
+	for d in Weight.DIRS:
+		for k in range(1, 4):
+			var x := p.x / U + d.x * k
+			var y := p.y / U + d.y * k
+			var what := sim.at(x, y)
+			if what == Weight.IRON:
+				var target := Weight.mid(y * Weight.W + x)
+				if sim.cast(p.x, p.y, target.x - p.x, target.y - p.y).z == y * Weight.W + x: return
+				break
+			if what != Weight.FREE: break
+			if k < 2 or spot >= 0: continue
+			var i := y * Weight.W + x
+			var m := Weight.mid(i)
+			if sim.grates.has(i) or sim.items.any(func(it): return Weight.cell(it.x, it.y) == i): continue
+			if sim.players.any(func(q): return q.alive and sim.near(q, m.x, m.y, U)): continue
+			if sim.cast(p.x, p.y, m.x - p.x, m.y - p.y).x <= Weight.T1: continue
+			spot = i
+	if spot >= 0:
+		sim.drops.append({"c": spot, "kind": Weight.IRON, "loot": -1, "t": Weight.TPS / 2})
+
 func _teach() -> void:
 	hud.hint = ""
 	if not hud.active: return
@@ -400,8 +440,11 @@ func _teach() -> void:
 	if mode > 0:                                       # в бою подсказки только в первые разы, по одной
 		if p.throws > 0: fresh = false
 		var gate := int(sim.rules.gate) - sim.tick
-		hud.tip = "Стены: %d" % (gate / 60 + 1) if gate > 0 else ""
+		hud.tip = "Стены %d" % ((gate + 59) / 60) if gate > 0 and not sim.duel else ""
 		if sim.rules.chest > 0 and sim.duel == 0 and sim.tick > sim.rules.chest - 900 and sim.tick < sim.rules.chest: hud.tip = "Сундук: %d" % ((sim.rules.chest - sim.tick) / 60 + 1)
+		if not hud.menu.tips or sim.duel > 0 or sim.incoming(p, 40) >= 0:
+			nudge_t = 0
+			return
 		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
 		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 8 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
 		nudge_t = maxi(0, nudge_t - 1)
@@ -415,6 +458,9 @@ func _teach() -> void:
 		elif sim.tick > sim.rules.chest and sim.chest_hp > 0 and sim.tick < sim.rules.chest + 480: hud.hint = "Сундук держит силу 4. Внутри три усиления, хватает их любой"
 		if sim.tick > 1500: steamed = true
 		return
+	if lesson == 2 and p.irons == 0:
+		seen += 1
+		if seen % (6 * Weight.TPS) == 0: _practice_iron(p)
 	if lesson == 7 and sim.events.any(func(e): return e.e == "throw" and e.p == ME and e.power >= 2) and p.rallies > 0 and sim.cores[ME].wound < 40: answered = true
 	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.top >= 3, p.rallies >= 1, answered, p.perfects >= 1, false][lesson]
 	if done:
@@ -430,9 +476,9 @@ func _teach() -> void:
 	for i in range(1, 4): bots[i].tutor = i == near
 	hud.hint = LESSONS[lesson]
 
-## Новый приём объясняется в тот миг, когда он случился, и только первые три раза.
+## Новый приём объясняется в тот миг, когда он случился, и только один раз.
 func _nudge(key: String, text: String) -> void:
-	if mode <= 0 or not hud.active or learned.get(key, 0) >= 3: return
+	if mode <= 0 or not hud.active or not hud.menu.tips or learned.get(key, 0) >= 1: return
 	learned[key] = learned.get(key, 0) + 1
 	nudge = text
 	nudge_t = 100
@@ -461,13 +507,14 @@ func _mix() -> void:
 		var me := sim.players[ME]
 		if sim.players.any(func(q): return q.id != ME and q.alive and me.alive and sim.near(me, q.x, q.y, 50000)): want += 0.35
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
-	var on := mode >= 0 and hud.active or mode >= 0 and opt.has("auto") or mode >= 0 and not sim.over
+	var on := hud.menu.music_on and mode >= 0 and (hud.active or opt.has("auto") or not sim.over)
 	duck = maxf(0, duck - 0.022)
 	tune = move_toward(tune, -13.0 if on else -60.0, 0.8)
 	music[0].volume_db = tune - 16.0 * minf(1.0, duck * 1.4)
 	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
 
 func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
+	if not hud.menu.sfx_on: return
 	if (mode < 0 or hud.menu.visible) and not always:
 		return                                         # за меню бой идёт без звука
 	var v := voices[voice]
@@ -495,7 +542,7 @@ func _react() -> void:
 	var puff := 99.0                                   # до ближайшей ударившей решётки: звук один на всех
 	for e: Dictionary in sim.events:
 		var mine: bool = e.get("p", -1) == ME or e.get("by", -1) == ME
-		var v := 0.0 if mine else -11.0                 # чужое звучит заметно тише
+		var v := 0.0 if mine else -16.0                 # чужое звучит заметно тише
 		match e.e:
 			"spin": if mine: _sound("grab", -9, 0.95)
 			"throw": _sound("throw", v - 4, 0.8 + 0.16 * e.power)
@@ -512,10 +559,10 @@ func _react() -> void:
 			"gate":
 				_sound("snap", -4, 0.8)
 				_sound("clank", -5, 0.7)
-				if mode > 0 and hud.active: hud.shout("Замки сняты", 1.3)
+				if mode > 0 and hud.active: hud.pop("Замки сняты")
 			"chest_soon":
 				_sound("press", -6, 1.2)
-				if mode > 0 and hud.active: hud.shout("Сундук в середину!", 1.5)
+				if mode > 0 and hud.active: hud.pop("Сундук в центре")
 			"chest": _sound("blast", -5, 0.75)
 			"crack": _sound("clank", v - 1, 0.7)
 			"open":
@@ -532,13 +579,13 @@ func _react() -> void:
 			"blast": _sound("blast", -4, randf_range(0.9, 1.08))
 			"clash":                                   # каждая ступень перестрелки звучит выше
 				var in_it: bool = e.p == ME or e.q == ME
-				_sound("clash", 1.0 if in_it else -9.0, 0.82 + 0.17 * e.power)
-				_sound("clank", -1.0 if in_it else -12.0, 0.7 + 0.2 * e.power)
+				_sound("clash", 1.0 if in_it else -16.0, 0.82 + 0.17 * e.power)
+				if in_it: _sound("clank", -1.0, 0.7 + 0.2 * e.power)
 				if in_it:
 					_buzz(20 * e.power)
 					duck = 0.5
 					hud.pop("Отбил!")
-					_nudge("even", "Отбил! Ядро возвращается раскалённым: бросай сразу, оно ударит на ступень сильнее")
+					_nudge("even", "После сшибки твой бросок на ступень сильнее")
 			"boom":
 				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)
 				_sound("smash", -3.0, 0.8)
@@ -548,23 +595,28 @@ func _react() -> void:
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
 			"grab": if mine: _sound("grab", -6, 1.5)
+			"sidestep":
+				if e.p == ME:
+					_sound("grab", -6, 1.45)
+					hud.pop("Уход! Сила 2")
+					_buzz(12)
 			"whiff":                                   # расплата: ядро застряло, цепь держит
 				_sound("snap", v - 2, 0.65)
 				if e.p == ME:
 					_sound("clank", -6, 0.55)
 					hud.pop("Промах!")
-					_nudge("whiff", "Полный бросок мимо: ядро застряло, цепь держит тебя. «К ядру» вырвет, или жди и уворачивайся")
+					_nudge("whiff", "Промах. Сбрось цепь командой «К ядру»")
 				elif sim.near(p, sim.players[e.p].x, sim.players[e.p].y, 60000) and hud.active:
-					_nudge("prize", "Соперник промахнулся: пока цепь держит его, твой удар сильнее на 1. Бей!")
+					_nudge("prize", "Пока враг на цепи, твой удар сильнее на 1")
 			"burst": _sound("blast", v - 3, 1.25)
 			"forge":
 				_sound("perfect", v - 2, 0.7)
 				_sound("clash", v - 5, 0.6)
 				if e.p == ME:
 					_buzz(60)
-					hud.shout(FORGE[e.kind][0], 1.6)
+					hud.pop(FORGE[e.kind][0])
 					nudge = FORGE[e.kind][1]
-					nudge_t = 260
+					nudge_t = 130
 			"perfect":
 				_sound("perfect", v)
 				if e.p == ME: hud.shout("Отбор!", 1.0)
@@ -609,7 +661,7 @@ func _react() -> void:
 					hud.pop(["Ход +%d%%" % (int(sim.rules.run_up[up]) - 100), "Раскрутка +%d%%" % (int(sim.rules.heat_up[up]) - 100), "Цепь: дальше и быстрее", "Щит", "Починка"][e.kind])
 			"warn":
 				_sound("press", -4)
-				if mode > 0 and hud.active: hud.shout("Борта сходятся", 1.4)
+				if mode > 0 and hud.active: hud.pop("Борта сходятся")
 			"press":
 				_sound("heavy", -9, 0.7)
 				if sim.final() and mode > 0 and hud.active: hud.shout("Последний рубеж", 1.8)

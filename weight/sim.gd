@@ -58,7 +58,9 @@ const RULES := {
 	"clash": 9000,             # с такого расстояния ядра сталкиваются: оба летят назад раскалёнными, следующий бросок на ступень сильнее
 	"snap": 1100,              # с такой скоростью цепь возвращает ядро после сшибки
 	"hot": 80,                 # столько тиков ядро после сшибки остаётся раскалённым у ног
-	"whiff": 66,               # расплата: бросок силой 3 ни во что не попал - ядро застряло, цепь держит бойца столько тиков. 0 - без расплаты
+	"counter": 60,             # удачный шаг с линии броска даёт секунду на ответ силой 2. 0 — выключить
+	"duel_step": 12,           # в дуэли до следующего сужения не дольше 12 с. 0 — штатное расписание
+	"whiff": 78,               # расплата: бросок силой 3 ни во что не попал - ядро застряло, цепь держит бойца столько тиков. 0 - без расплаты
 	"tied": 45,                # % скорости, пока цепь держит
 	"pay": 1,                  # и удар по нему сильнее на столько
 	"grab": 5,                 # отбор: ядро должно коснуться в эти тики после нажатия (0,08 с)
@@ -203,6 +205,10 @@ class Core:
 	var stuck := 0            # застряло: рвануть нельзя, лететь к нему можно
 	var warm := 0             # ещё горячее после полёта хозяина или сшибки: раскрутка начнётся сразу с силы warm_lv
 	var warm_lv := 2
+	var warm_total := 0
+	var watched := 0          # боец был на линии в последние 0,4 с до пролёта
+	var dodged := false
+	var danger_tick := [-100, -100, -100, -100]
 	var snap := false         # цепь возвращает быстро
 	var trait_ := -1          # перековка, с которой брошено: HEAT взорвётся, CHAIN отскочит лишний раз
 	var full := false         # брошено силой 3: промах дорого стоит
@@ -466,6 +472,7 @@ func _bounces(trait_: int) -> int: return 0 if trait_ == HEAT else int(rules.bou
 ## Куда улетит ядро: {pts, crates}. Тот же расчёт, что и в полёте. Каждый ящик забирает единицу силы.
 func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts := 0, trait_ := -1) -> Dictionary:
 	var pts := PackedVector2Array([Vector2(x, y)])
+	var springs: Array[int] = []
 	var skip := {}
 	var dent := -1
 	var dx := co(a) * length / ONE
@@ -493,6 +500,7 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts :
 		if spring: posts += 1
 		else: bounced += 1
 		if bounced > _bounces(trait_): break
+		if spring: springs.append(pts.size())
 		pts.append(Vector2(x, y))
 		a = (N / 2 - a if h.y == 0 else -a) & (N - 1)
 		if spring:
@@ -501,7 +509,7 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts :
 		elif h.y == 0: dx = -dx
 		else: dy = -dy
 	pts.append(Vector2(x, y))
-	return {"pts": pts, "crates": skip.keys(), "power": power, "dent": dent}
+	return {"pts": pts, "springs": springs, "crates": skip.keys(), "power": power, "dent": dent}
 
 # ---------- ход матча ----------
 func step(inp: Array) -> void:
@@ -519,6 +527,9 @@ func step(inp: Array) -> void:
 	_clash()
 	for c in cores:
 		if c.hits(): _touch(c)
+	if rules.counter > 0:
+		for c in cores:
+			if c.state == FLY and c.power >= 2 and not c.dodged: _sidestep(c, inp)
 	_window()
 	_boil()
 	_steam()
@@ -528,6 +539,40 @@ func step(inp: Array) -> void:
 	_chest()
 	_duel()
 	_end()
+
+## Боец должен уйти с линии своим ходом, пока его ядро свободно.
+## Пока летит снаряд, измеряем продольное и поперечное расстояния в единицах поля.
+func _sidestep(c: Core, inp: Array) -> void:
+	var v := root(c.vx * c.vx + c.vy * c.vy)
+	if v <= 0: return
+	for p in players:
+		var i := p.id
+		var own := cores[i]
+		var mask := 1 << i
+		if i == c.by or not p.alive or p.safe > 0 or p.open > 0 or p.tied > 0 or p.pull > 0 or p.grab > 0 or p.core >= 0 or own.state != HOME or own.warm > 0:
+			c.watched &= ~mask
+			continue
+		var dx := p.x - c.x
+		var dy := p.y - c.y
+		if absi(dx) > 26000 or absi(dy) > 26000: continue
+		var along := (dx * c.vx + dy * c.vy) / v
+		var side := (dy * c.vx - dx * c.vy) / v
+		if along > 0:
+			if along < v * 24 and absi(side) < CR + PR - 1200:
+				c.watched |= mask
+				c.danger_tick[i] = tick
+			continue
+		if (c.watched & mask) == 0: continue
+		c.watched &= ~mask
+		if tick - int(c.danger_tick[i]) > 24 or along < -2 * v or absi(side) < CR + PR or absi(side) > CR + PR + 4400: continue
+		var stick: int = (int(inp[i][1]) * c.vx - int(inp[i][0]) * c.vy) / v
+		if stick * signi(side) < 40 or (p.vy * c.vx - p.vx * c.vy) * signi(side) <= 0: continue
+		c.dodged = true
+		own.warm = rules.counter
+		own.warm_total = own.warm
+		own.warm_lv = 2
+		events.append({"e": "sidestep", "p": i, "q": c.by, "x": p.x, "y": p.y})
+		return
 
 func _press() -> void:
 	if phase >= PRESS.size() - 1:
@@ -790,6 +835,29 @@ func _button(p: Player) -> void:
 		FLY, LIE:
 			if c.by == p.id and c.stuck == 0: _yank(p, c)      # рывок сразу по нажатию
 
+## Прогноз по текущим позициям. Повторяет шаги _return и учитывает конец неуязвимости.
+func yank_targets(c: Core) -> Array[int]:
+	var targets: Array[int] = []
+	var owner := players[c.id]
+	if not owner.alive or owner.core >= 0 or owner.hook or owner.pull > 0 or owner.open > 0 or owner.tied > 0 or owner.down: return targets
+	if c.by != c.id or c.stuck > 0 or c.state not in [FLY, LIE]: return targets
+	var x := c.x
+	var y := c.y
+	var v := per(rules.back) * int(rules.back_up[owner.up[CHAIN]]) / 100
+	if v < 2: return targets
+	for step_idx in range(1, (W + H) * U / (v - 1) + 2):
+		var dx := owner.x - x
+		var dy := owner.y - y
+		var d := root(dx * dx + dy * dy)
+		if d < 6000 + v: break
+		x += dx * v / d
+		y += dy * v / d
+		for q in players:
+			if q.id == c.id or not q.alive or q.id in targets: continue
+			if q.grab >= step_idx and near(q, x, y, CR + PR + int(rules.grab_reach)) and absi(turn(angle(-dx, -dy) - q.face)) <= rules.grab_cone: return targets
+			if q.safe <= step_idx and near(q, x, y, CR + PR): targets.append(q.id)
+	return targets
+
 func _yank(p: Player, c: Core) -> void:
 	c.state = BACK
 	c.power = 1
@@ -804,7 +872,7 @@ func can_pull(p: Player) -> bool:
 	var x := c.x
 	var y := c.y
 	if c.state == FLY:                             # ещё летит: важно, где упадёт
-		var way: PackedVector2Array = path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts).pts
+		var way: PackedVector2Array = path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, c.trait_).pts
 		x = int(way[way.size() - 1].x)
 		y = int(way[way.size() - 1].y)
 	if near(p, x, y, rules.pull_min): return false
@@ -875,6 +943,7 @@ func _reel(p: Player, held: bool) -> void:
 		p.pull = 0
 		if near(p, c.x, c.y, 9000):                    # поймал: ядро ещё горячее
 			c.warm = rules.warm
+			c.warm_total = c.warm
 			c.warm_lv = 2
 			if held: _hold(p, c)
 			else: c.state = HOME
@@ -946,6 +1015,8 @@ func _throw(p: Player, slip: bool) -> void:
 	c.trait_ = mark(p, c.power)
 	c.full = c.power == 3 and c.id == p.id
 	c.scored = false
+	c.watched = 0
+	c.dodged = false
 	_speed(c, rules.fly[c.power - 1])
 	p.core = -1
 	p.aim = -1
@@ -1135,6 +1206,7 @@ func _fly(c: Core) -> void:
 		if c.bounces > _bounces(c.trait_):
 			_rest(c)
 			return
+		c.watched = 0             # после отскока начинается другой луч
 		if h.y == 0:
 			dx = -dx
 			c.ang = (N / 2 - c.ang) & (N - 1)
@@ -1238,6 +1310,7 @@ func _clash() -> void:
 				for c: Core in [a, b]:
 					c.warm_lv = mini(3, c.power + 1)
 					c.warm = rules.hot
+					c.warm_total = c.warm
 					_snap(c)
 
 ## Ящики вокруг сносит, бойцов раскидывает, ядра остывают. Не ранит.
@@ -1521,6 +1594,14 @@ func _duel() -> void:
 	if duel == 0:
 		if players.filter(func(p): return p.alive).size() != 2: return
 		duel = tick
+		if rules.duel_step > 0 and not final():
+			# Отдельная копия расписания для этого матча. Предупреждение остаётся за три секунды.
+			var schedule: Array = rules.press.duplicate()
+			var next := (tick + TPS - 1) / TPS
+			for i in range(phase, schedule.size()):
+				next = mini(int(schedule[i]), next + maxi(WARN / TPS + 2, int(rules.duel_step)))
+				schedule[i] = next
+			rules.press = schedule
 		drops.clear()
 		events.append({"e": "duel"})
 	var k := tick - duel

@@ -371,6 +371,8 @@ func _scar(at: Vector2, s: float, kind := SCAR) -> void:
 	if scars.size() > 9: scars.pop_front()
 
 # ---------- кадр ----------
+var motion_scale := 1.0
+
 func _process(dt: float) -> void:
 	if sim == null:
 		return
@@ -440,9 +442,9 @@ func _process(dt: float) -> void:
 	var f := (lens if lens.size.x > 0 else focus).grow(0.30)
 	var size := f.size
 	zoom = minf(minf(box.size.x / size.x, box.size.y / size.y), 1.45 * minf(box.size.x / 15.6, box.size.y / 9.6) if lens.size.x == 0 else 1e9)
-	world.scale = Vector2(zoom, zoom) * (1.0 + punch)
+	world.scale = Vector2(zoom, zoom) * (1.0 + punch * motion_scale)
 	var off := (Vector2(sin(clock * 71.0), cos(clock * 83.0)) * shake + kick - punch_at * punch) * zoom
-	world.position = box.get_center() - f.get_center() * zoom + off
+	world.position = box.get_center() - f.get_center() * zoom + off * motion_scale
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
 		if n != "blocks" and n != "frost": layers[n].queue_redraw()
 	if drawn != sim.changed:
@@ -553,45 +555,117 @@ func _paint_ground(l: Node2D) -> void:
 		put(l, ICON[it.kind], Vector2(it.x, it.y) / Weight.U, 0, (0.98 + 0.05 * sin(clock * 5.0 + it.x)) * grow, Color(1, 1, 1, a))
 	l.draw_set_transform(Vector2.ZERO)
 
-## Полосы на полу. Правило одно: цветная полоса - здесь ударит, и цвет говорит, насколько сильно.
+## Первый контакт на тиках полёта при текущей расстановке. Учитываем радиус,
+## конец защиты и ускорение о тумбу. Для опасности проверяем игрока отдельно,
+## ведь стоящий перед ним соперник может уйти с линии.
+static func aim_target(s: Weight, owner: Weight.Player, way: Dictionary, power: int, only := -1) -> int:
+	if owner.core < 0: return -1
+	var wait := maxi(0, s.rules.wind - s.cores[owner.core].wound)
+	return _contact(s, owner.id, way, Weight.per(s.rules.fly[power - 1]), wait, only)
+
+static func _contact(s: Weight, by: int, way: Dictionary, speed: int, wait: int, only := -1, boosted := false) -> int:
+	var pts: PackedVector2Array = way.pts
+	var elapsed := 0.0
+	const R := Weight.CR + Weight.PR
+	for k in range(1, pts.size()):
+		var edge := pts[k] - pts[k - 1]
+		var length := edge.length()
+		var dir := edge.normalized()
+		var best := 2147483647
+		var found := -1
+		for q in s.players:
+			if q.id == by or not q.alive or q.pull > 0 or (only >= 0 and q.id != only): continue
+			var delta := Vector2(q.x, q.y) - pts[k - 1]
+			var along := dir.dot(delta)
+			var side := dir.cross(delta)
+			if absf(side) >= R or along < -R or along > length + R: continue
+			var half := sqrt(R * R - side * side)
+			var entry := maxf(0.0, along - half)
+			var first := maxi(floori(elapsed + entry / speed) + 1, q.safe - wait)
+			var at := (first - elapsed) * speed
+			# В последний тик ядро ложится на пол до проверки касания.
+			if at > length or (k == pts.size() - 1 and at >= length) or at >= along + half: continue
+			if first > best: continue
+			if first == best:  # тот же порядок, что в _touch
+				var order: Array = Weight.ORDER[(s.tick + first + wait) % 24]
+				if order.find(q.id) > order.find(found): continue
+			found = q.id
+			best = first
+		if found >= 0:
+			if only < 0:   # Сокращаем только копию пути для отрисовки.
+				pts.resize(k + 1)
+				pts[k] = pts[k - 1] + dir * ((best - elapsed) * speed)
+				way.pts = pts
+			return found
+		elapsed += length / speed
+		if not boosted and not way.springs.is_empty() and k == way.springs[0]:
+			var faster: int = speed * s.rules.kick / 100
+			# Остаток тика после рикошета ядро долетает со старой скоростью.
+			elapsed = ceilf(elapsed) - (ceilf(elapsed) - elapsed) * speed / faster
+			speed = faster
+	return -1
+
+## Не отмечаем ящик за бойцом, который остановит ядро.
+static func _along(pts: PackedVector2Array, i: int) -> bool:
+	const E := 4700 + Weight.CR + 1
+	var center := Vector2(Weight.mid(i))
+	for k in range(1, pts.size()):
+		var a := pts[k - 1] - center
+		var b := pts[k] - center
+		if minf(a.x, b.x) > E or maxf(a.x, b.x) < -E or minf(a.y, b.y) > E or maxf(a.y, b.y) < -E: continue
+		if absf(a.cross(b)) <= E * (absf(a.x - b.x) + absf(a.y - b.y)): return true
+	return false
+
 func _lanes(l: Node2D) -> void:
 	aim_hit = -1
-	for c in sim.cores:                              # летящее ядро: остаток пути виден всем
-		if c.state == Weight.FLY:
-			var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, c.trait_)
-			way.pts[0] = pos(4 + c.id) * Weight.U
-			_blow(l, way.pts, c.trait_, hot(c.power), 0.20)
-			_lane(l, way.pts, hot(c.power), 0.30, false)
+	var player := sim.players[me]
+	var here := Vector2(player.x, player.y)
+	for c in sim.cores:
+		if c.state == Weight.BACK and not clean and c.by != me and player.alive and me not in c.hurt:
+			# Ручной возврат остаётся опасным даже за укрытием.
+			var line := PackedVector2Array([ball(c.id) * Weight.U, pos(c.by) * Weight.U])
+			if Geometry2D.get_closest_point_to_segment(here, line[0], line[1]).distance_to(here) < Weight.U:
+				_lane(l, line, Color("ff3b20"), 0.31, false)
+		if c.state != Weight.FLY: continue
+		var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, c.trait_)
+		if c.trait_ == Weight.HEAT:
+			var speed := Weight.per(sim.rules.fly[sim.level(c.heat) - 1])
+			if c.posts > 0: speed = speed * int(sim.rules.kick) / 100
+			_contact(sim, c.by, way, speed, 0, -1, c.posts > 0)
+		way.pts[0] = ball(c.id) * Weight.U
+		var important := clean or c.by == me
+		if not important:
+			for k in range(1, way.pts.size()):
+				var near := Geometry2D.get_closest_point_to_segment(here, way.pts[k - 1], way.pts[k])
+				if near.distance_to(here) < 1.5 * Weight.U:
+					important = true
+					break
+		_blow(l, way.pts, c.trait_, hot(c.power), 0.20)
+		_lane(l, way.pts, hot(c.power), 0.32 if important else 0.12, false)
 	for p in sim.players:
-		if p.core < 0 or not p.alive or (p.core != p.id and not p.down): continue
-		if p.id == me and p.aim < 0 and p.core == me: continue      # ещё не потянул: бросать некуда
+		if clean or p.core < 0 or not p.alive or (p.core != p.id and not p.down): continue
+		if p.id == me and p.aim < 0 and p.core == me: continue
 		var power := sim.level(sim.cores[p.core].heat)
 		var way := sim.lane(p, p.way(), power)
+		var mine := p.id == me
+		var on := aim_target(sim, p, way, power, -1 if mine else me)
 		way.pts[0] = pos(p.id) * Weight.U
-		var mine := p.id == me and not clean
-		var on := -1                                    # кто стоит первым на пути: ядро остановится на нём
-		var first := 1e18
-		var danger := false
-		for q in sim.players:
-			if q.id == p.id or not q.alive: continue
-			var gone_ := 0.0
-			for k in way.pts.size() - 1:
-				var near := Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), way.pts[k], way.pts[k + 1])
-				if near.distance_to(Vector2(q.x, q.y)) < Weight.CR + Weight.PR:
-					if q.id == me: danger = true
-					var far: float = gone_ + way.pts[k].distance_to(near)
-					if far < first and q.safe * Weight.per(sim.rules.fly[power - 1]) < far:      # к прилёту ядра ещё неуязвим - не цель
-						first = far
-						on = q.id
-					break
-				gone_ += way.pts[k].distance_to(way.pts[k + 1])
 		if mine:
 			aim_hit = on
 			_blow(l, way.pts, sim.mark(p, power), hot(power), 0.24)
-			_lane(l, way.pts, hot(power), 0.58 if on >= 0 else 0.42, true)
-			for i: int in way.crates: marks.append([i, hot(power), true])
-			if way.dent >= 0: marks.append([way.dent, hot(power), false])
-		elif danger and not clean: _lane(l, way.pts, Color("ff3b20"), 0.16 + 0.08 * sin(clock * 14.0), false)    # целятся в меня
+			_lane(l, way.pts, hot(power), 0.54 if on >= 0 else 0.40, true)
+			for i: int in way.crates:
+				if on < 0 or _along(way.pts, i): marks.append([i, hot(power), true])
+			if way.dent >= 0 and on < 0: marks.append([way.dent, hot(power), false])
+		else:
+			if on == me: _lane(l, way.pts, Color("ff3b20"), 0.23, false)
+			# Бросок может пройти мимо, но задеть игрока краем взрыва.
+			if sim.mark(p, power) == Weight.HEAT and player.alive:
+				way.pts[0] = Vector2(p.x, p.y)
+				aim_target(sim, p, way, power)
+				var end: Vector2 = way.pts[-1]
+				if end.distance_to(here) < sim.rules.burst + Weight.PR:
+					_blow(l, way.pts, Weight.HEAT, Color("ff3b20"), 0.20)
 
 ## Перекованный жар: где ядро остановится, там и взорвётся. Круг показан заранее и своим, и чужим.
 func _blow(l: Node2D, pts: PackedVector2Array, trait_: int, col: Color, a: float) -> void:
@@ -605,7 +679,7 @@ func _lane(l: Node2D, pts: PackedVector2Array, col: Color, a: float, full: bool)
 	l.draw_set_transform(Vector2.ZERO)
 	var line := PackedVector2Array()
 	for q in pts: line.append(q / Weight.U)
-	if line.size() < 2 or line[0].distance_to(line[line.size() - 1]) < 0.1: return
+	if line.size() < 2 or (line.size() == 2 and line[0].distance_to(line[1]) < 0.1): return
 	for k in line.size() - 1:
 		var u := line[k]
 		var v := line[k + 1]
@@ -941,14 +1015,20 @@ func _paint_marks(l: Node2D) -> void:
 		var way := Vector2.from_angle(q.way() * TAU / Weight.N)
 		put(l, CHEVRON, pos(q.id) + way * 0.98, way.angle(), 0.34, Color(hot(sim.level(sim.cores[q.core].heat)), 0.9))
 	l.draw_set_transform(Vector2.ZERO)
+	# Две скобы на тех, кого достанет ручной возврат.
 	var c := sim.cores[me]
-	if (c.state == Weight.LIE or c.state == Weight.FLY) and c.by == me and p.core < 0:   # путь рывка: кого заденет по дороге назад
-		var u := pos(4 + me)
-		var v := pos(me)
-		var d := (v - u).normalized()
-		for n in int(u.distance_to(v) / 0.7):
-			var m := u + d * (0.5 + n * 0.7)
-			if m.distance_to(v) > 0.7: put(l, CHEVRON, m, d.angle(), 0.22, Color(BONE, 0.45))
+	if c.state == Weight.LIE or c.state == Weight.FLY:
+		var targets := sim.yank_targets(c)
+		var d := (pos(me) - ball(me)).normalized()
+		for id in targets:
+			var at := pos(id)
+			var angle := d.angle()
+			for side in [-1, 1]:
+				var a: float = angle + side * PI / 2
+				arc(l, at, 0.66, a - 0.50, a + 0.50, Color("171114"), 0.13, 5)
+				arc(l, at, 0.66, a - 0.50, a + 0.50, BONE, 0.07, 5)
+		if not targets.is_empty():
+			put(l, CHEVRON, ball(me) + d * 0.60, d.angle(), 0.33, BONE)
 	l.draw_set_transform(Vector2.ZERO)
 	if sim.tick < 200:
 		var way := Vector2.UP

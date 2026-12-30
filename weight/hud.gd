@@ -252,6 +252,9 @@ func struck(i: int, n: int) -> void:
 
 func _process(dt: float) -> void:
 	if turn.visible: turn.queue_redraw()
+	if not pad.visible:
+		dusk.visible = false
+		return
 	for i in 4: hurt[i] = maxf(0, hurt[i] - dt * 2.6)
 	sting = maxf(0, sting - dt * 1.9)
 	big_t = maxf(0, big_t - dt)
@@ -345,7 +348,7 @@ func _draw_fire(p: Weight.Player) -> void:
 	if stuck: face = Color("4b444a")
 	if hold: face = WeightView.hot(lv)
 	var hot_ := not hold and core.warm > 0 and core.state == Weight.HOME      # раскалено сшибкой
-	if hot_: face = WeightView.hot(core.warm_lv).lerp(BONE, 0.35 + 0.35 * sin(Time.get_ticks_msec() / 45.0))
+	if hot_: face = WeightView.hot(core.warm_lv).lerp(BONE, 0.26 + 0.12 * sin(Time.get_ticks_msec() / 140.0))
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
 	_disc(k, 58, face)
@@ -357,13 +360,15 @@ func _draw_fire(p: Weight.Player) -> void:
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id == NOBODY else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
 	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 24, BONE, 0, 8)
 	if core.warm > 0 and core.state == Weight.HOME:   # ядро раскалено: раскрутка начнётся сразу с этой силы
-		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(sim.rules.warm)), WeightView.hot(core.warm_lv), 13, 40)
-		if not hold: _text(bold, c - Vector2(0, 116), "Раскалено: %d" % core.warm_lv, 24, WeightView.hot(core.warm_lv), 0, 8)
+		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(maxi(core.warm_total, 1))), WeightView.hot(core.warm_lv), 13, 40)
+	if away and not stuck and core.state == Weight.LIE and not p.hook and p.pull == 0:
+		var limit := maxi(1, int(sim.rules.lie) * 100 / int(sim.rules.back_up[p.up[Weight.CHAIN]]))
+		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * clampf(float(core.t) / limit, 0, 1), BONE, 8, 32)
 	if stuck: word_ = "Застряло"
 	if p.tied > 0:                                   # расплата: сколько ещё держит цепь
 		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * p.tied / float(sim.rules.whiff), BONE, 13, 32)
 		_text(bold, c - Vector2(0, 116), "Цепь держит!", 24, BONE, 0, 8)
-	elif hot_: word_ = "Бей!"
+	elif hot_: word_ = "Сила %d" % core.warm_lv
 	elif not hold and core.state == Weight.HOME:     # в тебя летит ядро: кольцо сжимается, тап собьёт
 		var i := sim.incoming(p, 60)
 		if i >= 0:
