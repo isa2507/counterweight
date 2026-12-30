@@ -92,7 +92,7 @@ func _ready() -> void:
 	hud.atlas = view.atlas
 	hud.view = view
 	if WeightView.PC and FileAccess.file_exists("res://assets/weight/rich/heads.webp"): hud.easel = WeightDesk.new(hud)
-	if not OS.has_feature("web") and not OS.has_feature("pc"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
+	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
 	first.append_array(view.floors)
 	first.append_array(view.abysses)
@@ -234,7 +234,7 @@ func _notification(what: int) -> void:
 		_quit_cleanly()
 		return
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and not OS.has_feature("web") and is_node_ready(): _pause()
-	if what == NOTIFICATION_APPLICATION_RESUMED and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
+	if what == (NOTIFICATION_APPLICATION_RESUMED if OS.has_feature("mobile") else NOTIFICATION_APPLICATION_FOCUS_IN) and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
 		asked = Time.get_ticks_msec()
 		UPDATE.ask(self, int(WeightMenu.VERSION), func(n: int) -> void: hud.menu.newer = n)
 

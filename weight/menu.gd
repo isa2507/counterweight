@@ -156,6 +156,7 @@ var joy_axis := Vector2.ZERO
 var joy_latched := false
 var pointer_anchor := Vector2.ZERO
 var finger := 0                       # какой палец нажал: второй палец на экране не мешает
+var glass := false                    # последним было касание: поднятый палец ни над чем не висит
 var tour := 0                         # арена в боях без очков
 var lesson := 0                       # урок разминки
 var part := 0                         # что выбираем в доспехах: шлем, ядро, броня
@@ -209,10 +210,13 @@ func close() -> void:
 	screen = ""
 	visible = false
 
+func _at() -> Vector2: return Vector2.INF if glass and down == "" else get_local_mouse_position()
+
 func _hovered(action: String) -> bool:
 	if keyboard_action!="": return keyboard_action==action
+	var at := _at()
 	for item: Array in areas:
-		if item[1]==action and item[0].has_point(get_local_mouse_position()): return true
+		if item[1]==action and item[0].has_point(at): return true
 	return false
 
 func _hover_amount(action: String) -> float:
@@ -257,7 +261,7 @@ func _process(dt: float) -> void:
 
 func _focus() -> String:
 	if keyboard_action != "": return keyboard_action
-	var at := get_local_mouse_position()
+	var at := _at()
 	for item: Array in areas:
 		if item[0].has_point(at): return item[1]
 	return ""
@@ -363,6 +367,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		JOY_BUTTON_DPAD_DOWN: _nav_key(KEY_DOWN)
 
 func _gui_input(e: InputEvent) -> void:
+	if e.device != InputEvent.DEVICE_ID_EMULATION: glass = e is InputEventScreenTouch      # мышь изображает палец, палец - мышь: верим только настоящему
 	if e is InputEventMouseMotion:
 		# A stationary mouse must not compete with keyboard/controller focus.
 		if e.position.distance_to(pointer_anchor)>4.0 or e.relative.length()>3.0:

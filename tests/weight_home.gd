@@ -71,6 +71,7 @@ func tap(action: String, how := 0) -> bool:
 				f.pressed = pressed
 				e = f
 			menu._gui_input(e)
+		check((menu._at() == Vector2.INF) == (how != 0), "палец поднят, а строка под ним горит")
 		clicks += 1
 		await redraw()
 		return true

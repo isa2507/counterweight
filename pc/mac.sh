@@ -8,7 +8,7 @@ URL="${CW_URL:-https://raw.githubusercontent.com/isa2507/counterweight/pc/Counte
 TO="$HOME/Applications"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-echo "Скачиваю игру (около 65 МБ)..."
+echo "Скачиваю игру (около 70 МБ)..."
 curl -fL --retry 3 --progress-bar "$URL" -o "$TMP/game.zip" || { echo "Не скачалось. Проверь интернет и запусти команду ещё раз."; exit 1; }
 ditto -x -k "$TMP/game.zip" "$TMP/app"
 [ -d "$TMP/app/Counterweight.app" ] || { echo "Архив повреждён, запусти команду ещё раз."; exit 1; }

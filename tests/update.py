@@ -6,6 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 tmp = Path(tempfile.mkdtemp(prefix='upd-', dir=os.environ.get('TMP_DIR')))
 bad = 0
+PRESET = os.environ.get('PRESET', 'Windows')      # на телефоне тот же загрузчик: PRESET=iOS
 
 def make(n, change=None):
     """Файл версии n: копия игры с другим номером и, если надо, с поломкой."""
@@ -18,7 +19,7 @@ def make(n, change=None):
     edit('weight/menu.gd', r'const VERSION := "\d+"', f'const VERSION := "{n}"')
     if change: change(d)
     out = tmp / f'{n}.pck'
-    subprocess.run(['timeout', '60', 'godot', '--headless', '--path', d, '--export-pack', 'iOS', out], stdin=subprocess.DEVNULL, capture_output=True)
+    subprocess.run(['timeout', '60', 'godot', '--headless', '--path', d, '--export-pack', PRESET, out], stdin=subprocess.DEVNULL, capture_output=True)
     assert out.exists(), n
     return out
 

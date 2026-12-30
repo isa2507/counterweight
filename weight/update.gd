@@ -1,18 +1,21 @@
 extends Node
 ## Обновление приложения: спросить номер версии, скачать новую и запустить уже её. Нет сети - играем в ту, что есть.
 ## Классов игры здесь нет намеренно: они не должны загрузиться раньше новой версии.
-const FEED := "https://raw.githubusercontent.com/isa2507/counterweight/main/app/"      # пусто - обновлений нет
+const FEED := "https://raw.githubusercontent.com/isa2507/counterweight/main/app/"      # телефон; пусто - обновлений нет
+const FEED_PC := "https://raw.githubusercontent.com/isa2507/counterweight/pc/"           # компьютер: лежит рядом с архивами (pc/build.sh). В магазине обновляет магазин: там сделать пустым
 const DIR := "user://update"
 const STATE := DIR + "/state.cfg"
 const MOST := 60 * 1024 * 1024
 
 var build := 0
-var feed := FEED
+var feed := shop()
 var net := HTTPRequest.new()
 var info := {}
 var note: Label
 var bar: ColorRect
 var t := 0.0
+
+static func shop() -> String: return FEED_PC if OS.has_feature("pc") else FEED
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():             # проверка на компьютере
@@ -155,7 +158,7 @@ static func fine() -> void:
 
 ## Приложение вернули на экран, не закрывая: нет ли новой версии. Встанет она при следующем запуске.
 static func ask(host: Node, own: int, then: Callable) -> void:
-	if FEED == "" or OS.has_feature("pc"): return
+	if shop() == "": return
 	var q := HTTPRequest.new()
 	q.timeout = 6.0
 	host.add_child(q)
@@ -163,4 +166,4 @@ static func ask(host: Node, own: int, then: Callable) -> void:
 		q.queue_free()
 		var d := read(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else {}
 		if not d.is_empty() and d.build > own: then.call(d.build))
-	if q.request(FEED + "version.json") != OK: q.queue_free()
+	if q.request(shop() + "version.json") != OK: q.queue_free()
