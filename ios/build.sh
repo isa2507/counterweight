@@ -26,5 +26,6 @@ assert n == 2 and 'Apple Distribution";\n\t\t\t\tCODE_SIGN_STYLE' not in s
 f.write_text(s)
 P
 cp ios/README.md "$out/КАК-УСТАНОВИТЬ.md"
+cp ios/install.sh $out/postavit-na-iphone.sh
 (cd build/ios && zip -qr9 Counterweight-iPhone.zip Counterweight-iPhone)
 du -sh $out build/ios/Counterweight-iPhone.zip
