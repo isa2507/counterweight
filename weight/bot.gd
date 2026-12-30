@@ -40,6 +40,7 @@ var brave := {}               # решил ли отбирать это ядро
 var parry := {}               # решил ли сбить его своим
 var duck := {}                # решил ли уйти от него рывком
 var dashes := true            # для замеров: рвётся ли
+var lunge_at := 90            # раньше этого тика рывок бережёт для защиты
 var parries := true           # для замеров: сбивает ли ядра
 var dist := PackedInt32Array()
 var from := PackedInt32Array()
@@ -153,6 +154,9 @@ func think(sim: Weight) -> Array:
 		if d.length() < 21000 and sim.can_dash(p):
 			go = d.normalized()
 			dash = 1
+	if pc and dash == 0 and grab == 0 and foe != null and _lunges(sim, p, foe, c):
+		dash = 1
+		if c == null: go = (_position(sim, foe) - Vector2(p.x, p.y)).normalized()
 	if dash == 1:
 		var way := _dive(sim, p, go) if dashes and sim.can_dash(p) else Vector2.ZERO
 		if way == Vector2.ZERO: dash = 0
@@ -160,6 +164,21 @@ func think(sim: Weight) -> Array:
 	var eyes := aim
 	if pc and p.core < 0 and not press and grab == 0 and p.grab == 0: eyes = _look(sim, p, foe, go)
 	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash]
+
+## Рывок не только от летящего ядра: уйти из-под чужого сильного замаха или влететь в того, кто сейчас открыт.
+func _lunges(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core) -> bool:
+	if skill < 0.4 or sim.tick < lunge_at or p.grab > 0 or p.dash > 0 or p.tied > 0 or not sim.can_dash(p): return false
+	if p.core >= 0 and sim.level(sim.cores[p.core].heat) == 3: return false      # рывок остудит полный замах
+	var out := false
+	if c != null: out = c.state == Weight.HOLD and sim.level(c.heat) >= 2 and sim.near(p, c.x, c.y, 55000) and rng.randf() < 0.08 * skill
+	else:
+		var to := _position(sim, foe)
+		var far := to.distance_to(Vector2(p.x, p.y))
+		var state := _state(sim, foe)
+		var ripe := _remaining(sim, state, SOPEN) > 8 or _remaining(sim, state, STIED) > 14 or _remaining(sim, state, SRECOVER) > 5
+		out = ripe and far > 26000 and far < 80000 and (p.core == me or sim.cores[me].state == Weight.HOME) and rng.randf() < 0.12 * skill * clampf(1.0 + rush * 0.1, 0.6, 1.8) and _sees(sim, Vector2(p.x, p.y), to)
+	if out: lunge_at = sim.tick + rng.randi_range(190, 420)
+	return out
 
 ## Куда смотрит, пока руки свободны: на соперника, как человек с мышью, а вдали от всех - куда идёт. Голова поворачивается не мгновенно.
 func _look(sim: Weight, p: Weight.Player, foe: Weight.Player, go: Vector2) -> int:

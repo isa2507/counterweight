@@ -44,6 +44,7 @@ var beats := []                   # счётчик кадров: длина по
 var slow := 0                     # кадров дольше 25 мс за бой
 var worst := 0.0
 var beat := 0
+var heavy := 0                 # сколько подряд кадры не успевают
 var rivals := [0, 1, 2]          # кто против тебя; -1 - подмастерье без имени в лестнице
 var beaten := []                 # кого выбил ты
 var killer := -1                 # кто выбил тебя
@@ -142,6 +143,7 @@ func _ready() -> void:
 func _preferences_changed(key:String) -> void:
 	var menu:=hud.menu
 	if key in ["startup","camera_close"]:view.close_camera=menu.camera_close
+	if key in ["startup","glow"]: view.rich = menu.glow
 	if key in ["startup","calm"]:
 		view.motion_scale=0.32 if menu.calm else 1.0
 		view.reduce_flashes=menu.calm and OS.has_feature("pc")
@@ -496,6 +498,7 @@ func _beat() -> void:
 	var now := Time.get_ticks_usec()
 	var ms := (now - beat) / 1000.0
 	beat = now
+	_ease(ms)
 	if ms > 500.0 or hud.menu.lab.meter == 0 or mode < 1 or hud.menu.visible or wait > 0:
 		if hud.menu.lab.meter == 0: hud.meter = ""
 		return
@@ -507,6 +510,20 @@ func _beat() -> void:
 		var sum := 0.0
 		for v: float in beats: sum += v
 		hud.meter = "Кадров в секунду %d, самый долгий %d мс, заминок %d" % [roundi(1000.0 * beats.size() / sum), int(worst), slow]
+
+## Компьютеру тяжело: живой свет гаснет сам, ровный бой важнее красоты. Отдельные заминки не в счёт, нужно секунд пять подряд.
+func _ease(ms: float) -> void:
+	if not view.lively() or mode < 0 or paused or not hud.active or hud.menu.visible or ms > 500.0 or Engine.max_fps > 0 and Engine.max_fps < 55:
+		heavy = 0
+		return
+	heavy = maxi(0, heavy + (2 if ms > 24.0 else -1))
+	if heavy < 360: return
+	heavy = 0
+	view.rich = false
+	hud.menu.glow = false
+	hud.menu._settings_data(true)
+	nudge = "Живой свет выключен: так бой идёт ровнее. Вернуть его можно в настройках"
+	nudge_t = 260
 
 ## Прицел чуть липнет к врагу: к нему самому или туда, где он будет, когда ядро долетит. Виден на полосе заранее.
 func _magnet(p: Weight.Player, a: int) -> int:
@@ -723,14 +740,14 @@ const LESSONS := [
 const PC_LESSONS := [
 	["Бросок","ЛКМ: зажми, наведи курсор, отпусти."],
 	["Разбей ящики","Попади в три деревянных ящика. Внутри усиления."],
-	["Сила 2","Держи ЛКМ до второй ступени и разбей кованый ящик."],
+	["Сила 2","Держи ЛКМ до второй дуги на прицеле и разбей кованый ящик. Передумал бросать: ПКМ."],
 	["К ядру","Брось ядро дальше двух клеток и нажми E."],
-	["Прицел","Бросай чуть впереди движущегося соперника."],
-	["Сила 3","Держи до третьей ступени. Промах удерживает цепью."],
+	["Прицел","Попади в соперника. Целься чуть впереди бегущего."],
+	["Сила 3","Держи до трёх дуг: такой удар выбивает сразу. Промахнёшься, и цепь тебя удержит."],
 	["Рывок","Пробел + направление: уйди поперёк летящего ядра."],
 	["Отбив","Брось своё ядро навстречу чужому. Сила не ниже."],
-	["Перехват","Курсор на ядро. ПКМ в момент двойного белого кольца."],
-	["Разминка завершена","Esc → В меню. Испытай себя в рейтинговом бою."]
+	["Перехват","Наведи курсор на летящее ядро и нажми ПКМ, когда кольцо станет двойным и белым."],
+	["Теперь ты знаешь всё","Нажми Esc и выходи в бой."]
 ]
 const PC_RING_LESSONS := [
 	["Бросок","ЛКМ: зажми, наведи курсор, отпусти."],
@@ -741,7 +758,7 @@ const PC_RING_LESSONS := [
 	["Возвращение","Брось ядро на плиту, рванись за край; нажми E."],
 	["Выбей за край","Повреждённая броня не удерживает сильный удар."],
 	["Перехват","Курсор на ядро, ПКМ прямо перед соприкосновением."],
-	["Разминка завершена","Esc → В меню. Выйди на открытую арену."]
+	["Теперь ты знаешь всё","Нажми Esc и выходи на арену."]
 ]
 func _pc_lesson(p:Weight.Player,edge:bool=false) -> void:
 	if not hud.desk:return
@@ -857,7 +874,7 @@ func _teach() -> void:
 			var left: int = int(sim.rules.press[sim.phase]) * Weight.TPS - sim.tick
 			if left > 0 and left <= 360: hud.tip = "Обвал: %d" % ((left+59)/60)
 		if hud.menu.tips and sim.tick < 180 and duel_round == 1:
-			hud.hint = "Выбирай момент: перехват перед попаданием · тяжёлый бросок опаснее, но медленнее восстановление"
+			hud.hint = "Тяжёлый бросок опаснее, но после него дольше приходишь в себя"
 		return
 	if sim is Ring:
 		if mode > 0: _coach_ring(p)

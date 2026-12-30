@@ -31,7 +31,7 @@ var match_stats: Dictionary = {} # exact counts supplied by the simulation, neve
 const OPTIONS := ["sfx_on","music_on","assist","calm","tips"]
 const VOLUME_LEVELS := [25,50,75,100]
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
-const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen"]
+const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","glow"]
 var sfx_on := true
 var music_on := true
 var assist := true
@@ -42,6 +42,7 @@ var music_level := 100
 var fps_limit := 120
 var camera_close := true # preserve the existing close-camera default
 var fullscreen := false
+var glow := true                      # живой свет в бою
 var settings_tab := "audio"
 var settings_return := "home"
 var league_return := "home"
@@ -72,6 +73,7 @@ func _apply_prefs_config(data: ConfigFile) -> void:
 	fps_limit=_valid_pref_int(data.get_value("menu","fps_limit",120),120,FPS_LEVELS)
 	camera_close=_valid_pref_bool(data.get_value("menu","camera_close",true),true)
 	fullscreen=_valid_pref_bool(data.get_value("menu","fullscreen",false),false)
+	glow=_valid_pref_bool(data.get_value("menu","glow",true),true)
 
 func _settings_data(write: bool) -> void:
 	var web := OS.has_feature("web")
