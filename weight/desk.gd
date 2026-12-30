@@ -21,6 +21,7 @@ var cross: Array[ImageTexture] = []
 var cross_px := 0
 var tone := -2                         # какой курсор сейчас: -1 обычная стрелка, 0..3 сила
 var feed := []                         # кто кого выбил
+var deny := [0.0, 0.0, 0.0, 0.0]       # какие гнёзда дёргаются: нажато рано
 var plate: GradientTexture2D           # мягкая тень под строкой
 var shade: GradientTexture2D           # и под верхним рядом
 var high := Control.new()              # лица и часы
@@ -53,7 +54,26 @@ func _fade(at: Array, how: Array, to: Vector2) -> GradientTexture2D:
 	t.gradient.colors = PackedColorArray(how.map(func(a: float) -> Color: return Color(0.055, 0.045, 0.05, a)))
 	return t
 
-func clear() -> void: feed.clear()
+func clear() -> void:
+	feed.clear()
+	deny.fill(0.0)
+
+## Нажал, а действие ещё не готово и за время ожидания не поспеет: гнездо дёргается, звучит глухой щелчок. Отвечает, было ли такое.
+func tried(what: Array, p: Weight.Player) -> bool:
+	var sim := h.sim
+	var soon := int(sim.rules.buffer)
+	var out := false
+	for n in [1, 2, 3]:
+		if not what[[0, 5, 3, 4][n]]: continue
+		var late := false
+		match n:
+			1: late = maxi(p.dash_cd, p.open) > soon or p.tied > soon
+			2: late = maxi(p.grab_cd, p.open) > soon
+			3: late = not sim.can_pull(p) and not p.hook and p.pull == 0 and (p.pull_cd > soon or sim.cores[0].state == Weight.HOME)
+		if late and p.alive:
+			deny[n] = 1.0
+			out = true
+	return out
 
 func fell(by: int, who: int, how: String) -> void:
 	feed.append({"by": by, "who": who, "how": how, "t": 0.0})
@@ -71,6 +91,7 @@ func tick(dt: float) -> void:
 		high.queue_redraw()
 		low.queue_redraw()
 	for q: Dictionary in feed: q.t += dt
+	for n in 4: deny[n] = maxf(0.0, deny[n] - dt * 4.0)
 	feed = feed.filter(func(q: Dictionary) -> bool: return q.t < 4.5)
 
 ## Под кнопками живой боец или опасное ядро.
@@ -236,6 +257,7 @@ func _spr(k: int, at: Vector2, size: float, rot := 0.0, col := Color.WHITE) -> v
 const R := 27.0
 ## Гнездо действия: дуга показывает, сколько до готовности, точки сверху - усиления, которые его питают.
 func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: int, p: Weight.Player) -> void:
+	if deny[n] > 0.0: WeightView.hoop(on_, h.atlas, at, R + 5.0, Color(BONE, 0.7 * deny[n]), true)
 	if alert:                                             # кнопка горит: жми прямо сейчас
 		var k := fposmod(Time.get_ticks_msec() / 260.0, 1.0)
 		_disc(at, R + 24, Color(EMBER, 0.32))
@@ -252,6 +274,8 @@ func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: i
 		var q := at + Vector2.from_angle(-PI / 2 + (k - (up - 1) / 2.0) * 0.36) * (R + 9.0)
 		_disc(q, 5.0, INK)
 		_disc(q, 3.4, BONE if forged else WeightView.TINT[kind])
+
+func _shy(n: int) -> float: return sin(deny[n] * 22.0) * 6.0 * deny[n]
 
 func _actions(p: Weight.Player, s: Vector2) -> void:
 	var sim := h.sim
@@ -287,17 +311,18 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	at.x += step
 	can = sim.can_dash(p)
 	var falling := h.ring != null and p.fall > 0
+	at.x += _shy(1)
 	_socket(at, 1, can, 1.0 - p.dash_cd / float(sim.rules.dash_cd), h.urge == 2 or falling and can and not sim.can_pull(p), Weight.SPEED, p)
 	_spr(WeightView.TOOL_RAM if p.forge == Weight.SPEED else WeightView.SPEED, at, 46, 0.0, Color.WHITE if can else dim)
 	# перехват; пока крутишь своё, та же кнопка гасит замах
-	at.x += step
+	at.x += step - _shy(1) + _shy(2)
 	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
 	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), false, Weight.SHIELD, p)
 	var cold := Color(0.80, 1.05, 1.12) if can else dim
 	_spr(WeightView.FIST, at + Vector2(-11, 5), 78, -0.62, cold)
 	_spr(WeightView.FIST, at + Vector2(11, 5), 78, PI + 0.62, cold)
 	# к ядру
-	at.x += step
+	at.x += step - _shy(2) + _shy(3)
 	can = sim.can_pull(p) or p.hook or p.pull > 0
 	_socket(at, 3, can, 1.0 - p.pull_cd / float(sim.rules.pull_cd), falling and can, Weight.CHAIN, p)
 	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)

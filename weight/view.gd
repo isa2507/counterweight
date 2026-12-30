@@ -32,6 +32,7 @@ class Layer:
 var sim: Weight
 var ring: Ring                   # тот же бой, если он идёт на открытой плите; иначе null
 var abyss := Sprite2D.new()      # расплав или вода под плитой
+const SEA := Vector2(24, 12)     # на сколько клеток провал тянется за поле: хватает и самому широкому экрану
 var abysses: Array[Texture2D] = []
 const ABYSS := [0, 0, 0, 1, 2]
 const DEEP: Array[Color] = [Color("ff8a3c"), Color("7fd6d6"), Color("bfe4ff")]      # цвет всплеска
@@ -131,7 +132,7 @@ func _ready() -> void:
 	abyss.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	abyss.region_enabled = true
 	abyss.centered = false
-	abyss.position = Vector2(-9, -7)
+	abyss.position = -SEA
 	world.add_child(abyss)
 	world.add_child(floor_)
 	floor_.region_enabled = true
@@ -192,7 +193,7 @@ func start(s: Weight) -> void:
 	abyss.texture = abysses[n]
 	var deep := 304.0 / 1.52 if n == 1 else 768.0 / 6.5
 	abyss.scale = Vector2.ONE / deep
-	abyss.region_rect = Rect2(Vector2.ZERO, Vector2(s.W + 18, s.H + 14) * deep)
+	abyss.region_rect = Rect2(Vector2.ZERO, (Vector2(s.W, s.H) + SEA * 2.0) * deep)
 	_shore()
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
@@ -223,7 +224,7 @@ func _shore() -> void:
 	var px := floor_.texture.get_size() / Vector2(15, 9)
 	floor_.position = Vector2(sim.x0, sim.y0) / Weight.U
 	floor_.region_rect = Rect2((floor_.position - _inlay()) * px, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U * px)
-	abyss.visible = ring != null or sim.x0 > 0 or sim.W != 15      # большая арена стоит над провалом с самого начала
+	abyss.visible = tactical or ring != null or sim.x0 > 0 or sim.W != 15      # большая арена стоит над провалом с самого начала
 
 ## Рисунок пола 15x9 лежит посередине большого поля, а дальше повторяется зеркально, без шва.
 func _inlay() -> Vector2: return Vector2(sim.W - 15, sim.H - 9) / 2
@@ -580,13 +581,14 @@ func safe_alpha(p:Weight.Player)->float:
 ## Переключает HUD по фактическому способу управления; геометрия симуляции не меняется.
 var tactical := OS.has_feature("pc") and not OS.has_feature("editor")
 var _last_tactical := false
+var bare := false                # поверх поля ничего не лежит: повтор боя занимает всё своё окно
 # ПК: исходный крупный план с возможностью мгновенно увидеть всю арену.
 var close_camera := true
 var tutorial_space := false
 
 ## Где на экране идёт бой. Большое поле - во весь экран; маленькое целиком помещается между лицами и кнопками.
 func _combat_box() -> Rect2:
-	if not tactical or clean or lens.size.x > 0 or roams(): return box
+	if not tactical or clean or bare or lens.size.x > 0 or roams(): return box
 	return Rect2(box.position.x + 10.0, box.position.y + 78.0, maxf(1.0, box.size.x - 20.0), maxf(1.0, box.size.y - 78.0 - 92.0))
 
 func _process(dt: float) -> void:
@@ -1408,18 +1410,19 @@ func _paint_walls(l: Node2D) -> void:
 	var src := Rect2(2 * 320 + 8, 3 * 320 + 8, 304, 304)
 	const M := 7.0                                   # борта уходят за край экрана
 	var n_ := int(sim.rules.arena)
-	if sim.W != 15: _rim(l, a, b, src)
+	var over := sim.W != 15 or tactical              # плита висит над провалом: узкий борт, дальше глубина
+	if over: _rim(l, a, b, src)
 	elif n_ == 3:                                    # док стоит в воде
 		for k in 5:                                     # плитки идут от борта наружу, поэтому на настил не заходят
 			for y in (7 if sim.H < 10 else 10):
 				for q: Rect2 in [Rect2(a.x - 1.52 * (k + 1), 1.52 * y - 0.8, 1.53, 1.53), Rect2(b.x + 1.52 * k, 1.52 * y - 0.8, 1.53, 1.53)]:
 					l.draw_texture_rect_region(atlas, q, Rect2((WATER % 7) * 320 + 8, (WATER / 7) * 320 + 8, 304, 304))
-	for r: Rect2 in [Rect2(-M, -M, b.x + 2 * M, a.y + M), Rect2(-M, b.y, b.x + 2 * M, M)] if sim.W == 15 else []:
+	for r: Rect2 in [Rect2(-M, -M, b.x + 2 * M, a.y + M), Rect2(-M, b.y, b.x + 2 * M, M)] if not over else []:
 		var x := r.position.x
 		while x < r.end.x:
 			l.draw_texture_rect_region(atlas, Rect2(x, r.position.y, 1.6, r.size.y), Rect2(src.position, Vector2(304, 304)))
 			x += 1.6
-	if n_ != 3 and sim.W == 15:
+	if n_ != 3 and not over:
 		for r: Rect2 in [Rect2(-M, a.y, a.x + M, b.y - a.y), Rect2(b.x, a.y, M, b.y - a.y)]:
 			l.draw_texture_rect_region(atlas, r, src)
 	var SIDE := 1.2 * (sim.H + 0.6) / 9.6             # край арены с карты: 1024 px на всю высоту

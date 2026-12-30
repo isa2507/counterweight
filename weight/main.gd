@@ -553,6 +553,7 @@ func _human() -> Array:
 	elif pull != Vector2.ZERO: a = Weight.angle(int(pull.x * 1000), int(pull.y * 1000))
 	if h[0] and a == Weight.CANCEL: a = -1
 	var p := sim.players[ME]
+	if hud.easel != null and sim.pc and hud.easel.tried(h, p): _sound("press", -10, 0.5)
 	if a >= 0 and p.core >= 0 and hud.menu.assist and not hud.desk: a = _magnet(p, a)
 	if hud.desk and a == -1 and (sim.pc or h[3] or p.grab > 0):      # мышью боец всегда смотрит на курсор
 		var to := hud.desktop_aim()

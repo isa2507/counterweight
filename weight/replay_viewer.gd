@@ -53,6 +53,7 @@ func _ready()->void:
 	source_view=null
 	add_child(view)
 	view.tactical=true
+	view.bare=true
 	view.close_camera=false
 	view.motion_scale=0
 	view.reduce_flashes=reduce_flashes
@@ -85,8 +86,7 @@ func _layout()->void:
 	var s:=get_viewport_rect().size
 	if s==last_size:return
 	last_size=s
-	# view._combat_box reserves another 84 px from its bottom.
-	view.box=Rect2(0,64,s.x,maxf(1,s.y-64-78))
+	view.box=Rect2(0,66,s.x,maxf(1,s.y-66-160))
 	panel.queue_redraw()
 
 func _process(dt:float)->void:
