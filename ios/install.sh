@@ -4,7 +4,7 @@
 # Из папки с проектом: bash postavit-na-iphone.sh [папка проекта]. Тогда ничего не скачивает.
 # Нужны Xcode, добавленный в него Apple ID и телефон или планшет на кабеле. Файлы игры не меняет.
 n=12                                    # номер установки: растёт, только когда меняется движок или weight/boot.gd
-zip=https://github.com/isa2507/counterweight/releases/download/ios-$n/Counterweight-iPhone.zip
+zip=https://raw.githubusercontent.com/isa2507/counterweight/ios/Counterweight-iPhone-$n.zip
 here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 net=
 [ -d "$here/Counterweight.xcodeproj" ] || { net=1; here=$HOME/Library/Caches/Counterweight/ios-$n/Counterweight-iPhone; }
