@@ -1,7 +1,7 @@
 extends Node
 ## Обновление приложения: спросить номер версии, скачать новую и запустить уже её. Нет сети - играем в ту, что есть.
 ## Классов игры здесь нет намеренно: они не должны загрузиться раньше новой версии.
-const FEED := ""                 # папка app/ в хранилище игры; пусто - обновлений нет
+const FEED := "https://raw.githubusercontent.com/isa2507/counterweight/main/app/"      # пусто - обновлений нет
 const DIR := "user://update"
 const STATE := DIR + "/state.cfg"
 const MOST := 60 * 1024 * 1024
@@ -23,6 +23,7 @@ func _ready() -> void:
 	_draw_wait()
 	add_child(net)
 	net.timeout = 4.0
+	net.accept_gzip = false                          # файл уже сжат, а так полоса загрузки честная
 	net.request_completed.connect(_asked, CONNECT_ONE_SHOT)
 	if net.request(feed + "version.json") != OK: _play()
 

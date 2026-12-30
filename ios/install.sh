@@ -1,11 +1,16 @@
 #!/bin/bash
-# Собирает «Противовес» и ставит на все подключённые iPhone и iPad. Запуск на Mac: bash postavit-na-iphone.sh [папка проекта]
+# Скачивает и собирает «Противовес», ставит на все подключённые iPhone и iPad. Запуск на Mac:
+#   bash <(curl -fsSL https://raw.githubusercontent.com/isa2507/counterweight/main/ios/install.sh)
+# Из папки с проектом: bash postavit-na-iphone.sh [папка проекта]. Тогда ничего не скачивает.
 # Нужны Xcode, добавленный в него Apple ID и телефон или планшет на кабеле. Файлы игры не меняет.
-here=$(cd "$(dirname "$0")" && pwd)
-[ -d "$here/Counterweight.xcodeproj" ] || here=$HOME/Downloads/Counterweight-iPhone
+n=12                                    # номер установки: растёт, только когда меняется движок или weight/boot.gd
+zip=https://github.com/isa2507/counterweight/releases/download/ios-$n/Counterweight-iPhone.zip
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+net=
+[ -d "$here/Counterweight.xcodeproj" ] || { net=1; here=$HOME/Library/Caches/Counterweight/ios-$n/Counterweight-iPhone; }
 dir=${1:-$here}
 app=com.protivoves.counterweight
-out=$HOME/Library/Developer/Xcode/DerivedData/Counterweight-iPhone
+out=$HOME/Library/Developer/Xcode/DerivedData/Counterweight-iPhone-$n
 log=$out/build.log
 stop() { echo; echo "СТОП: $1"; shift; for line in "$@"; do echo "  $line"; done; exit 1; }
 
@@ -14,7 +19,15 @@ dev_mode() {
     "$name перезагрузится. Разблокируй его, нажми «Включить» и введи код-пароль." "Потом запусти скрипт снова."
 }
 
-[ -d "$dir/Counterweight.xcodeproj" ] || stop "не нашёл проект в $dir" "Распакуй архив двойным нажатием в «Загрузках» и запусти снова."
+if [ -n "$net" ] && [ -z "$1" ] && [ ! -d "$dir/Counterweight.xcodeproj" ]; then
+  echo "0/5 Скачиваю игру, около 60 МБ. Это один раз"
+  box=$(dirname "$dir")
+  mkdir -p "$box"
+  curl -fL --retry 3 --progress-bar -o "$box/game.zip" "$zip" || stop "не скачалось" "Проверь интернет и запусти снова."
+  rm -rf "$box/new"; unzip -q "$box/game.zip" -d "$box/new" && mv "$box/new/Counterweight-iPhone" "$dir" || stop "архив не распаковался" "Запусти снова."
+  rm -rf "$box/new" "$box/game.zip"
+fi
+[ -d "$dir/Counterweight.xcodeproj" ] || stop "не нашёл проект в $dir"
 cd "$dir" || exit 1
 mkdir -p "$out"
 
