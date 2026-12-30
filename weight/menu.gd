@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "9.2"
+const VERSION := "10"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder

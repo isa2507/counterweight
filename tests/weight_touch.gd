@@ -28,6 +28,9 @@ func _initialize() -> void:
 	await process_frame
 	game.ladder.keep = false
 	game.set_physics_process(false)                    # тики считаем сами
+	seed(4)                                            # одни и те же боты и арена: проверяем пальцы, а не удачу
+	game.opt["arena"] = "0"
+	game.opt["map"] = "0"
 	for id: int in [0, 7, -1, -2, -1550254330, 2147483647, -2147483648]:
 		game.start(0)
 		game.wait = 0
@@ -104,6 +107,7 @@ func _initialize() -> void:
 	ok("прицел чуть липнет к врагу, издалека не мешает", absf(pull[0]) < 0.3 and pull[1] < 2.0 and pull[2] < 4.0 and pull[3] > 8.8 and pull[4] > 19.8, pull)
 	# новые кнопки: рывок, отбор и спасение из провала
 	for id: int in [0, -1550254330, 2147483647]:
+		seed(4)
 		game.start(2)
 		game.wait = 0
 		var r: Ring = game.sim

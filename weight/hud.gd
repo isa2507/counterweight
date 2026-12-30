@@ -480,7 +480,9 @@ func _tag(i: int, s: Vector2) -> void:
 	var on := 1.0 if p.hp > 0 else 0.4
 	pad.draw_rect(Rect2(x, y, w, h), Color(INK, 0.86 * (0.6 + 0.4 * on)))
 	pad.draw_rect(Rect2(x, y, 6, h), Color(team[i], on))
-	_text(bold, Vector2(x + 16, y + 17), names[i], 19, Color(BONE, on), 1)
+	var letters := 19                                  # длинное имя мельчает, а не лезет на жизни
+	while letters > 13 and bold.get_string_size(names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x > w - 86: letters -= 1
+	_text(bold, Vector2(x + 16, y + 17), names[i], letters, Color(BONE, on), 1)
 	var row := Vector2(x + w - 18, y + 17)            # жизни: ядра в ряд
 	for k in int(sim.rules.hp):
 		var at := row - Vector2(20 * (int(sim.rules.hp) - 1 - k), 0)

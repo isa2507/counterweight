@@ -22,7 +22,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#8fdcf6;touch-action:n
 <script>
 { // телефоны с тройной плотностью рисуют в двойной: глазу то же, а пикселей в 2,25 раза меньше
   const real = window.devicePixelRatio || 1, steps = [2, 1.6, 1.3];
-  let step = 0; try { step = Math.min(2, +localStorage.getItem('cwSharp') || 0) } catch { }
+  let step = 0; try { const [n, day] = (localStorage.getItem('cwSharp') || '').split(':'); if (Date.now() - day < 3 * 864e5) step = Math.min(2, +n || 0) } catch { }      // через три дня снова пробуем полную резкость
   const cap = () => Math.min(real, steps[step]);
   if (real > steps[2]) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: cap });
   // Измеритель кадров. Во время боя считает длину каждого кадра; после боя, если телефон не успевал, картинка становится чуть мягче.
@@ -40,16 +40,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#8fdcf6;touch-action:n
     requestAnimationFrame(tick);
   };
   window.cwFight = (go, what) => {
-    if (go) { on = false; requestAnimationFrame(now => { if (on) return; on = true; last = t0 = now; r = { what, at: new Date().toISOString(), sharp: cap(), w: innerWidth, h: innerHeight, n: 0, sum: 0, h: [0, 0, 0, 0, 0, 0, 0], bad: [], skip: 30 }; requestAnimationFrame(tick) }); return }
+    if (go) { on = false; requestAnimationFrame(now => { if (on) return; on = true; last = t0 = now; r = { what, at: new Date().toISOString(), sharp: cap(), screen: innerWidth + 'x' + innerHeight, n: 0, sum: 0, h: [0, 0, 0, 0, 0, 0, 0], bad: [], skip: 30 }; requestAnimationFrame(tick) }); return }
     if (!on) return; on = false;
     if (r.n < 600) return;
     const slow = (r.h[3] + r.h[4] + r.h[5] + r.h[6]) / r.n, mid = r.sum / r.n;
     r.mean = Math.round(mid * 10) / 10; delete r.sum; delete r.skip;
     // 30 кадров ровно - это режим энергосбережения, резкость тут ни при чём
-    if (slow > .12 && !(mid > 31 && r.h[3] > r.n * .9) && step < 2 && real > steps[step + 1]) { step++; try { localStorage.setItem('cwSharp', step) } catch { } r.softer = cap() }
+    if (slow > .12 && !(mid > 31 && r.h[3] > r.n * .9) && step < 2 && real > steps[step + 1]) { step++; try { localStorage.setItem('cwSharp', step + ':' + Date.now()) } catch { } r.softer = cap() }
     window.cwKeep && window.cwKeep(r);
   };
-  window.cwSharper = () => { step = 0; try { localStorage.removeItem('cwSharp') } catch { } };
 }
 </script>
 <script>
