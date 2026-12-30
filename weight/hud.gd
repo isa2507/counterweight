@@ -333,13 +333,13 @@ func _draw_pad() -> void:
 		_disc(q, 27, Color(INK, 0.6))
 		for x: float in [-6.0, 6.0]: pad.draw_rect(Rect2(q + Vector2(x - 3, -10), Vector2(6, 20)), DIM)
 	if meter != "": _text(bold, Vector2(s.x / 2, s.y - 14), meter, 19, BONE, 0, 8)
-	if tip != "" and not menu.visible: _text(bold, Vector2(left, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER, 0, 8)
+	if tip != "" and not menu.visible: _text(bold, Vector2(left, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER if sim.PLAYERS <= 4 else BONE, 0, 8)
 	if hint != "" and not menu.visible:
 		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
 		var box := font.get_multiline_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, most, 26)
 		var w := minf(box.x, most) + 44
 		var h := box.y + 18
-		var low := spot.y > view_mid                  # подсказка всегда на другой половине поля
+		var low := spot.y > view_mid and sim.PLAYERS <= 4      # подсказка на другой половине поля; под большой ареной снизу всегда есть место
 		var y := s.y - 21 - h if not low else (65.0 if side <= 170 else 21.0)
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, w, h), Color(INK, 0.88))
 		pad.draw_rect(Rect2(s.x / 2 - w / 2, y, 5, h), EMBER)
@@ -410,7 +410,6 @@ func _draw_fire(p: Weight.Player) -> void:
 	elif urge == 1:                                  # летит ядро, которое собьёт тап
 		_flare(c, 58)
 		_disc(k, 60, Color("fff3dc"))
-		word_ = "Сбей!"
 	elif urge == 2 and not hold:                     # это не сбить: горит рывок, а бросок гаснет
 		_disc(k, 58, Color("4b444a"))
 		ready = false
@@ -429,7 +428,7 @@ func _edges(s: Vector2) -> void:
 	if view == null or not view.roams() or not active or not sim.players[0].alive or menu.visible: return
 	var p := sim.players[0]
 	var seen_ := Rect2(Vector2.ZERO, s).grow(-6)
-	var i := sim.incoming(p, 70)
+	var i := sim.incoming(p, 110)
 	if i >= 0:
 		var at := view.on_screen(view.ball(i))
 		if not seen_.has_point(at): _arrow(at, s, WeightView.hot(sim.cores[i].power), 30.0 + 5.0 * sin(Time.get_ticks_msec() / 45.0))
@@ -446,11 +445,13 @@ func _edges(s: Vector2) -> void:
 
 func _arrow(to: Vector2, s: Vector2, col: Color, size: float) -> void:
 	var d := (to - spot).normalized()
-	var room := Rect2(Vector2.ZERO, s).grow_individual(-46 - nook, -70, -46 - nook, -46)
+	var room := Rect2(Vector2.ZERO, s).grow_individual(-46 - nook, -86, -262 - nook, -52)      # справа кнопки и список
 	var k := 1e9
 	for a in 2:
 		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - spot[a]) / d[a])
 	var at := spot + d * maxf(60.0, k)
+	var stick_ := home()
+	if at.distance_to(stick_) < 150: at = Vector2(stick_.x + 170, at.y) if absf(d.y) > absf(d.x) else Vector2(at.x, stick_.y - 160)
 	var n := d.orthogonal()
 	pad.draw_primitive(PackedVector2Array([at + d * (size + 5), at - d * (size * 0.55 + 4) + n * (size + 5), at - d * (size * 0.55 + 4) - n * (size + 5)]), PackedColorArray([INK]), PackedVector2Array())
 	pad.draw_primitive(PackedVector2Array([at + d * size, at - d * size * 0.55 + n * size, at - d * size * 0.55 - n * size]), PackedColorArray([col]), PackedVector2Array())

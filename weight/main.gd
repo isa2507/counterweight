@@ -423,7 +423,7 @@ func _finish(place: int) -> void:
 		"Увернулся %d, ящиков %d, отборов %d из %d попыток" % [p.dodges, p.crates, p.perfects, p.tries]]
 	if mode == 3 and hud.meter != "": menu.lines.append(hud.meter)
 	menu.head = "Победа!" if place == 1 else "%d-е место" % place
-	if mode == 1: menu.won = ladder.result(place, beaten, killer)
+	if mode == 1: menu.won = ladder.result(place, beaten, killer, p.hits > 0)
 	_sound("win" if place == 1 else "lose", -8, 1.0, true)
 	menu.open("result")
 

@@ -162,7 +162,7 @@ func _shore() -> void:
 	var px := floor_.texture.get_size() / Vector2(15, 9)
 	floor_.position = Vector2(sim.x0, sim.y0) / Weight.U
 	floor_.region_rect = Rect2((floor_.position - _inlay()) * px, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U * px)
-	abyss.visible = ring != null or sim.x0 > 0
+	abyss.visible = ring != null or sim.x0 > 0 or sim.W > 15      # большая арена стоит над провалом с самого начала
 
 ## Рисунок пола 15x9 лежит посередине большого поля, а дальше повторяется зеркально, без шва.
 func _inlay() -> Vector2: return Vector2(sim.W - 15, sim.H - 9) / 2
@@ -1203,17 +1203,18 @@ func _paint_walls(l: Node2D) -> void:
 	var src := Rect2(2 * 320 + 8, 3 * 320 + 8, 304, 304)
 	const M := 7.0                                   # борта уходят за край экрана
 	var n_ := int(sim.rules.arena)
-	if n_ == 3:                                      # док стоит в воде
+	if sim.W > 15: _rim(l, a, b, src)
+	elif n_ == 3:                                    # док стоит в воде
 		for k in 5:                                     # плитки идут от борта наружу, поэтому на настил не заходят
 			for y in (7 if sim.H < 10 else 10):
 				for q: Rect2 in [Rect2(a.x - 1.52 * (k + 1), 1.52 * y - 0.8, 1.53, 1.53), Rect2(b.x + 1.52 * k, 1.52 * y - 0.8, 1.53, 1.53)]:
 					l.draw_texture_rect_region(atlas, q, Rect2((WATER % 7) * 320 + 8, (WATER / 7) * 320 + 8, 304, 304))
-	for r: Rect2 in [Rect2(-M, -M, b.x + 2 * M, a.y + M), Rect2(-M, b.y, b.x + 2 * M, M)]:
+	for r: Rect2 in [Rect2(-M, -M, b.x + 2 * M, a.y + M), Rect2(-M, b.y, b.x + 2 * M, M)] if sim.W == 15 else []:
 		var x := r.position.x
 		while x < r.end.x:
 			l.draw_texture_rect_region(atlas, Rect2(x, r.position.y, 1.6, r.size.y), Rect2(src.position, Vector2(304, 304)))
 			x += 1.6
-	if n_ != 3:
+	if n_ != 3 and sim.W == 15:
 		for r: Rect2 in [Rect2(-M, a.y, a.x + M, b.y - a.y), Rect2(b.x, a.y, M, b.y - a.y)]:
 			l.draw_texture_rect_region(atlas, r, src)
 	var SIDE := 1.2 * (sim.H + 0.6) / 9.6             # край арены с карты: 1024 px на всю высоту
@@ -1231,6 +1232,18 @@ func _paint_walls(l: Node2D) -> void:
 		frame(l, left.grow(0.07), Color("0c0a0c"), 0.16)
 		frame(l, left.grow(0.17), Color("6d6163"), 0.07)
 		frame(l, left.grow(0.215), Color("c9b6a6"), 0.03)
+
+## Большая арена: снаружи не стена до края экрана, а узкий борт, за ним провал.
+func _rim(l: Node2D, a: Vector2, b: Vector2, src: Rect2) -> void:
+	const T := 0.62
+	var over := 1.2 * (sim.H + 0.6) / 9.6 + 0.18      # до края бокового рисунка, чтобы углы сошлись
+	for y in [a.y - T, b.y]:
+		var x := a.x - over
+		while x < b.x + over - 0.01:
+			var w := minf(1.6, b.x + over - x)
+			l.draw_texture_rect_region(atlas, Rect2(x, y, w, T), Rect2(src.position, Vector2(304 * w / 1.6, 118)))
+			x += 1.6
+		l.draw_rect(Rect2(a.x - over, y - 0.05 if y < 0 else y + T, b.x + 2 * over, 0.05), Color("0c0a0c"))
 
 ## Куда улетит враг от моего броска: стрелки до места, где он остановится. Красные - вылетит с арены.
 func _flight(l: Node2D) -> void:

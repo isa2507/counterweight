@@ -21,10 +21,10 @@ static func league(r: int) -> int: return r / 2
 const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
 const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото"]
 const ARENAS := ["Литейная", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
-const PRIZE := [36, 22, 14, 8, 3, 0, -4, -6]      # очки за место из восьми
-const EARLY := [36, 22, 14, 10, 6, 4, 2, 0]       # на первых двух рангах не отнимаем
+const PRIZE := [30, 18, 11, 6, 2, -1, -4, -6]     # очки за место из восьми
+const EARLY := [30, 18, 12, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
-const KILL := 3
+const KILL := 5                       # за каждого выбитого: охотиться выгоднее, чем прятаться
 const REVENGE := 8
 const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
 const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить его шлем
@@ -104,14 +104,15 @@ func draw_next() -> void:
 
 ## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
 ## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
-func result(place: int, beaten: Array, killer: int) -> Dictionary:
+func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionary:
 	newer()
 	var old := points
 	var old_rank := rank
 	var rows := []
 	fights += 1
 	var prize: int = (EARLY if rank < 2 else PRIZE)[place - 1]
-	rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
+	if not fought and rank >= 2 and prize > 0: rows.append(["%d-е место, но ни одного удара" % place, 0])      # отсиделся
+	else: rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
 	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])
 	streak = streak + 1 if place == 1 else 0
