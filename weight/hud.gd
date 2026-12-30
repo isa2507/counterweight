@@ -15,7 +15,7 @@ var menu := WeightMenu.new()
 var dusk := TextureRect.new()    # дуэль: края поля темнеют
 var names := ["Ты", "", "", "", "", "", "", ""]
 var view: WeightView              # где что на экране
-var desk := false                # играют мышью и клавиатурой
+var desk := OS.has_feature("pc") and not OS.has_feature("editor")                # играют мышью и клавиатурой
 var mouse := Vector2.ZERO
 const MOUSE := 7001              # «палец» левой кнопки мыши
 var urge := 0                    # какая кнопка горит: 1 бросок, 2 рывок
@@ -243,6 +243,10 @@ func _input(e: InputEvent) -> void:
 		elif e is InputEventScreenTouch and desk:
 			desk = false
 			fire_id = NOBODY
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F11 and OS.has_feature("pc"):      # во весь экран и обратно
+		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_ESCAPE and not turn.visible:
 		if menu.visible and menu.screen == "pause": menu.go.emit("resume")
 		elif active and not menu.visible: pause.emit()

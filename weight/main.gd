@@ -169,7 +169,7 @@ func _go(what: String) -> void:
 const UPDATE := preload("res://weight/update.gd")
 var asked := 0                   # когда последний раз спрашивали о новой версии
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready(): _pause()
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and not OS.has_feature("web") and is_node_ready(): _pause()
 	if what == NOTIFICATION_APPLICATION_RESUMED and OS.has_feature("mobile") and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
 		asked = Time.get_ticks_msec()
 		UPDATE.ask(self, int(WeightMenu.VERSION), func(n: int) -> void: hud.menu.newer = n)
