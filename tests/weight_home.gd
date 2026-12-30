@@ -1,103 +1,293 @@
 extends SceneTree
-## Проверка меню настоящей сцены без записи прогресса.
-## godot --headless -s tests/weight_home.gd -- '--fake={"points":0}'
+## Меню настоящей сцены: обходит все экраны мышью, пальцем и клавишами. Прогресс не записывается.
+## Ловит кнопки за краем, наложения кнопок и надписей, обрезанный текст, тупики и потерянные настройки.
+## godot --headless -s tests/weight_home.gd -- '--fake={}'
 
+const SIZES := [Vector2(1280, 720), Vector2(1706, 720), Vector2(1280, 960)]      # 16:9, широкий, 4:3
+const OLD := {"points": 288, "rank": 4, "fights": 41, "wins": 9, "best_streak": 3, "taken": [5, 2, 1, 5, 0, 3, 0, 0], "arena": 1, "next": [4, 1, 2], "foe": 4, "core": 1, "metal": 1, "helm": 1, "duel_book": [1, 3, 1, 3, 22, 14, 2, 5, 0, 0, 0, 0], "drill": true, "dash": true, "eight": true}
+const TOP := {"points": 1500, "rank": 9, "fights": 1412, "wins": 319, "best_streak": 13, "taken": [5, 5, 5, 5, 5, 5, 5, 5], "arena": 3, "next": [7, 6, 5], "foe": -1, "core": 4, "metal": 4, "helm": 8, "duel_book": [5, 0, 7, 4, 322, 214, 12, 15, 7, 11, 0, 0], "drill": true, "dash": true, "eight": true}
 var game: Node
 var menu: WeightMenu
 var errors := 0
 var clicks := 0
+var words := 0
+var seen := {}
 
 func check(condition: bool, message: String) -> bool:
 	if not condition:
 		errors += 1
-		printerr("Ошибка меню %s, %s — %s" % [menu.size, menu.screen, message])
+		if errors < 60: print("  НЕТ %s, %s: %s" % [menu.size, menu.screen, message])
 	return condition
 
 func redraw() -> void:
-	# Пропускаем защиту от случайного нажатия сразу после перехода.
-	menu.t = 1.0
+	menu.t = 5.0                         # мимо защиты от случайного нажатия и мимо счёта очков
+	menu.cover = 0.0
 	menu.queue_redraw()
 	await process_frame
 	await process_frame
 
 func layout(screen: String) -> bool:
 	if not check(menu.visible and menu.screen == screen, "ожидался экран " + screen): return false
-	var viewport := Rect2(Vector2.ZERO, menu.size)
+	seen[screen] = true
+	var room := Rect2(Vector2.ZERO, menu.size)
 	for i in menu.areas.size():
 		var area: Rect2 = menu.areas[i][0]
 		var action: String = menu.areas[i][1]
-		check(area.has_area() and viewport.encloses(area), "кнопка за краем " + action)
+		check(area.has_area() and room.encloses(area), "кнопка за краем: " + action)
+		check(area.size.x >= 34 and area.size.y >= 34, "кнопка мала: " + action)
 		for j in i:
-			check(not area.intersects(menu.areas[j][0]), "перекрытие %s и %s" % [action, menu.areas[j][1]])
+			check(not area.grow(-0.5).intersects(menu.areas[j][0]), "кнопки перекрылись: %s и %s" % [action, menu.areas[j][1]])
+	check(menu.text_bounds.size() > 1, "на экране нет надписей")
+	words += menu.text_bounds.size()
+	for i in menu.text_bounds.size():
+		var one: Dictionary = menu.text_bounds[i]
+		var box: Rect2 = one.bounds.grow_individual(0, -one.bounds.size.y * 0.24, 0, -one.bounds.size.y * 0.24)      # только сами буквы
+		check(room.encloses(box), "надпись за краем: " + one.text)
+		check(one.width <= 0.0 or one.bounds.size.x <= one.width + 1.0, "надпись не влезла: " + one.text)
+		check(one.size >= one.preferred * 0.74, "надпись сжата вчетверо: %s, %d вместо %d" % [one.text, one.size, one.preferred])
+		for j in i:
+			var other: Dictionary = menu.text_bounds[j]
+			var two: Rect2 = other.bounds.grow_individual(0, -other.bounds.size.y * 0.24, 0, -other.bounds.size.y * 0.24)
+			check(not box.intersects(two), "надписи налезли: «%s» и «%s»" % [one.text, other.text])
 	return true
 
-func tap(action: String) -> bool:
+func has(action: String) -> bool: return menu.areas.any(func(a: Array) -> bool: return a[1] == action)
+
+func tap(action: String, how := 0) -> bool:
 	for item: Array in menu.areas:
 		if item[1] != action: continue
-		var target: Rect2 = item[0]
-		for pressed in [true, false]:
-			var e := InputEventScreenTouch.new()
-			e.position = target.get_center()
-			e.index = 3
-			e.pressed = pressed
+		for pressed: bool in [true, false]:
+			var e: InputEvent
+			if how == 0:
+				var m := InputEventMouseButton.new()
+				m.button_index = MOUSE_BUTTON_LEFT
+				m.position = item[0].get_center()
+				m.pressed = pressed
+				e = m
+			else:
+				var f := InputEventScreenTouch.new()
+				f.position = item[0].get_center()
+				f.index = 3
+				f.pressed = pressed
+				e = f
 			menu._gui_input(e)
 		clicks += 1
 		await redraw()
 		return true
 	return check(false, "нет кнопки " + action)
 
-func play(action: String, mode: int) -> void:
-	if not await tap(action): return
-	if not check(game.mode == mode and game.hud.active and not menu.visible, "переход в режим %d" % mode): return
+func key(k: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	e.pressed = true
+	menu._unhandled_key_input(e)
+	await redraw()
+
+## Каждая кнопка экрана достижима и табом, и стрелками.
+func reach() -> void:
+	var all := {}
+	for a: Array in menu.areas: if a[1] != "version": all[a[1]] = true
+	menu.keyboard_action = ""
+	await key(KEY_TAB)
+	var found := {}
+	for i in all.size():
+		found[menu.keyboard_action] = true
+		await key(KEY_TAB)
+	check(found.size() == all.size(), "табом видно %d из %d" % [found.size(), all.size()])
+	var queue := [menu.keyboard_action]
+	found = {menu.keyboard_action: true}
+	while not queue.is_empty():
+		var from: String = queue.pop_front()
+		for k: Key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+			menu.keyboard_action = from
+			await key(k)
+			if not found.has(menu.keyboard_action):
+				found[menu.keyboard_action] = true
+				queue.append(menu.keyboard_action)
+	check(found.size() == all.size(), "стрелками видно %d из %d: нет %s" % [found.size(), all.size(), all.keys().filter(func(q: String) -> bool: return not found.has(q))])
+	menu.keyboard_action = ""
+	await redraw()
+
+## Бой начался, пауза, выход. Возвращает к главному экрану.
+func play(action: String, mode: int, how := 0) -> void:
+	if not await tap(action, how): return
+	if not check(game.mode == mode and game.hud.active and not menu.visible, "%s: бой не начался, режим %d" % [action, game.mode]): return
 	game._pause()
 	await redraw()
-	if not layout("pause") or not await tap("quit"): return
-	if mode == 1:
-		if not layout("result") or not await tap("home"): return
+	if not layout("pause"): return
+	await reach()
+	await tap("settings")
+	if layout("settings"): await tap("back")
+	layout("pause")
+	await key(KEY_ESCAPE)                 # из паузы Esc разбирает WeightHud, меню его не трогает
+	layout("pause")
+	await tap("quit")
+	if mode == 1 or mode == 4:
+		if layout("result"):
+			await reach()
+			await tap("home")
 	layout("home")
 
-func exercise(width: int) -> void:
+func walk(size: Vector2, book: Dictionary) -> void:
 	game = load("res://weight/main.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
 	await process_frame
 	game.ladder.keep = false
+	var copy := book.duplicate(true)      # константы только для чтения, а лестница их меняет
+	for k: String in copy: game.ladder.set(k, copy[k])
 	menu = game.hud.menu
 	menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	menu.size = Vector2(width, 720)
+	menu.size = size
+	menu.audit_text = true
+	menu.calm = false
 	await redraw()
-	check(menu.size == Vector2(width, 720), "неверный размер")
+	check(menu.size == size, "неверный размер")
 	if not layout("home"): return
-	for idx in 3:
-		if not await tap("slot_" + str(idx)) or not layout("home"): return
-		if not await tap("wear_0") or not layout("home"): return
-		check(menu.slot == -1, "Выбор предмета не закрылся")
-	for screen in ["looks", "settings", "rivals", "league"]:
-		if not await tap(screen): continue
-		if not layout(screen) or not await tap("back") or not layout("home"): return
-	if await tap("free") and layout("free"):
-		await play("play_free", 2)
-	await play("drill", 0)
+	await reach()
+	check(has("drill") == (book.is_empty()), "строка про разминку только новичку")
+	# режимы: каждый висит на цепи и остаётся выбранным
+	await tap("modes")
+	for n in WeightMenu.MODES.size():
+		await tap("mode_%d" % n)
+		if not layout("modes"): return
+		check(menu.pick == n and has(menu._fight()), "режим %d не выбрался" % n)
+		await reach()
+		for step: String in ["power_1", "power_2", "tour_1", "tour_1", "tour_2", "lesson_1", "lesson_2"]:
+			if has(step):
+				await tap(step)
+				layout("modes")
+				check(menu.tour == 0 or game.ladder.has_arena(menu.tour - 1), "выбрана закрытая арена")
+		await tap("back")
+		if not layout("home"): return
+		await tap("modes")
+	await tap("mode_0")
+	await tap("back")
+	# доспехи
+	await tap("looks")
+	for p in 3:
+		await tap("part_%d" % p)
+		if not layout("looks"): return
+		await reach()
+		for i in [9, 5, 5][p]:
+			var had: int = game.ladder.get(WeightMenu.PART[p])
+			await tap("wear_%d" % i, i % 2)
+			layout("looks")
+			var now: int = game.ladder.get(WeightMenu.PART[p])
+			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
+	await tap("back")
+	# лиги
+	await tap("league")
+	for p in 3:
+		await tap("page_%d" % p)
+		if not layout("league"): return
+	await reach()
+	await tap("back")
+	# настройки
+	await tap("settings")
+	for tab: String in ["audio", "display", "play", "controls"]:
+		await tap("settings_tab_" + tab)
+		if not layout("settings"): return
+		await reach()
+		for a: Array in menu.areas.duplicate():
+			var what: String = a[1]
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1"]: continue
+			await tap(what)
+			layout("settings")
+	check(menu.sfx_on and menu.sfx_level == 100 and not menu.glow and not menu.calm, "настройки не слушаются")
+	await tap("settings_tab_display")
+	await tap("glow_1")
+	await tap("settings_tab_controls")
+	await tap("keys_1")
+	layout("settings")
+	await tap("back")
+	if not layout("home"): return
+	# бои
 	await play("fight", 1)
-	if await tap("rivals") and layout("rivals"):
-		await play("fight", 1)
+	await play("fight", 1, 1)
+	for n in [1, 2, 3, 4]:
+		await tap("modes")
+		await tap("mode_%d" % n)
+		await tap("back")
+		await play(menu._fight(), [1, 4, 2, 2, 0][n])
+	await tap("modes")
+	await tap("mode_0")
+	await tap("back")
+	# итоги с длинными строками
+	for who in 8:
+		menu.mode = 1
+		menu.head = ["Победа!", "2-е место", "8-е место"][who % 3]
+		menu.replay_ready = who % 2 == 0
+		menu.match_stats = {"kills": 7, "hits": 17, "throws": 119, "dodges": 13, "catches": 11, "tries": 14, "precise": 3, "crates": 25}
+		menu.lines = ["Совет: перехватывай в последний момент, лицом к летящему ядру."]
+		game.ladder.foe = game.ladder.next[1]
+		menu.won = game.ladder.result(1 + who % 3 * 3, [who, (who + 1) % 8, (who + 2) % 8, (who + 3) % 8], who, true)
+		menu.open("result")
+		await redraw()
+		layout("result")
+		await tap("looks")
+		if layout("looks"): await tap("back")
+		await tap("league")
+		if layout("league"): await tap("back")
+		layout("result")
+	for n in 14:                          # дуэли: и победы, и поражения, и бой за щит
+		menu.mode = 4
+		menu.head = "Победа" if n % 4 != 3 else "Поражение"
+		menu.duel_won = game.ladder.duels.result(2 if n % 4 != 3 else n % 2, 0 if n % 4 != 3 else 2)
+		menu.match_stats = {"round_wins": 2, "round_losses": 1, "hits": 17, "throws": 119, "dodges": 13, "catches": 11}
+		menu.open("result")
+		await redraw()
+		layout("result")
+	for ring in [false, true]:
+		menu.mode = 2
+		menu.edge = ring
+		menu.won = {}
+		menu.match_stats = {"kills": 7, "hits": 17, "throws": 119, "dodges": 13, "catches": 11, "tries": 14, "precise": 3, "crates": 25, "saves": 4, "fell": 2}
+		menu.open("result")
+		await redraw()
+		layout("result")
+		await reach()
+	await key(KEY_ESCAPE)
+	layout("home")
+	# мастерская не трогает прогресс
 	var record: String = game.ladder.pack()
 	for n in 5:
-		if not await tap("version"): return
+		await tap("version", 1)
 		check(menu.master == (n == 4), "мастерская после %d нажатий" % (n + 1))
 	if await tap("lab") and layout("lab"):
-		await tap("lab_league")
-		if await tap("lab_out") and layout("home"):
-			check(game.ladder.pack() == record, "мастерская изменила прогресс")
+		await reach()
+		for k: String in ["league", "arena", "forge", "ring", "god", "meter"]:
+			await tap("lab_%s_1" % k)
+			await tap("lab_%s_2" % k)
+			layout("lab")
+		await tap("lab_league_1")
+		if await tap("lab_out") and layout("home"): check(game.ladder.pack() == record, "мастерская изменила прогресс")
+	layout("home")
+	# выход спрашивает, Esc возвращает
+	await key(KEY_ESCAPE)
+	if layout("exit"):
+		await reach()
+		await tap("back")
+	layout("home")
+	menu.newer = 21
+	await redraw()
+	layout("home")
 	check(not game.ladder.keep, "запись прогресса включена")
 
 func _initialize() -> void:
-	for width in [1280, 1560]:
-		await exercise(width)
-		for child in game.get_children():
-			if child is AudioStreamPlayer: child.stop()
-		await create_timer(0.25).timeout
-		game.queue_free()
-		await process_frame
-	print("Меню 1280 × 720 и 1560 × 720. Нажатий %d, ошибок %d" % [clicks, errors])
+	var only := -1
+	for a in OS.get_cmdline_user_args(): if a.begins_with("--part="): only = int(a.trim_prefix("--part="))
+	var n := 0
+	for size: Vector2 in SIZES:
+		for book: Dictionary in [{}, OLD, TOP]:
+			n += 1
+			if only >= 0 and n % 3 != only: continue
+			await walk(size, book)
+			for child in game.get_children(): if child is AudioStreamPlayer: child.stop()
+			await create_timer(0.1).timeout
+			game.queue_free()
+			await process_frame
+	for s: String in ["home", "modes", "looks", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

@@ -8,8 +8,8 @@ const DIM:=Color("b6a798")
 const LINE:=Color("55463e")
 const NEG:=Color("e56849")
 const POS:=Color("80c9be")
-const FONT=preload("res://assets/weight/menu/PlexRegular.ttf")
-const BOLD=preload("res://assets/weight/menu/PlexBold.ttf")
+static var FONT := WeightMenu.FONT
+static var BOLD := WeightMenu.BOLD
 var tape:WeightReplay
 var source_view:WeightView
 var sim:Weight

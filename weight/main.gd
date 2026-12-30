@@ -14,7 +14,6 @@ var duel_round := 0
 var duel_stats := {}
 var duel_last := ""
 var duel_rival := 0
-var duel_power := 1
 var recording: WeightReplay
 var last_replay: WeightReplay
 var replay_viewer: WeightReplayViewer
@@ -89,10 +88,10 @@ func _ready() -> void:
 		add_child(v)
 		music.append(v)
 	var audio_ms := Time.get_ticks_msec()
-	hud.desk = OS.has_feature("pc") # мышь по умолчанию даже на ПК с сенсорным экраном
+	hud.desk = WeightView.PC # мышь по умолчанию даже на ПК с сенсорным экраном
 	hud.atlas = view.atlas
 	hud.view = view
-	if OS.has_feature("pc") and FileAccess.file_exists("res://assets/weight/rich/heads.webp"): hud.easel = WeightDesk.new(hud)
+	if WeightView.PC and FileAccess.file_exists("res://assets/weight/rich/heads.webp"): hud.easel = WeightDesk.new(hud)
 	if not OS.has_feature("web") and not OS.has_feature("pc"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
 	first.append_array(view.floors)
@@ -103,9 +102,7 @@ func _ready() -> void:
 	hud.menu.preferences_changed.connect(_preferences_changed)
 	_preferences_changed("startup")
 	hud.menu.ladder = ladder
-	hud.menu.faces = view.picture("faces")
-	hud.menu.cups = view.picture("cups")
-	hud.menu.bell = func(n): _sound(n, -8, 1.0, true)
+	hud.menu.bell = func(n: String, loud := -8.0, pitch := 1.0) -> void: _sound(n, loud, pitch, true)
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=")
 		opt[kv[0]] = kv[1] if kv.size() == 2 else "1"
@@ -121,7 +118,6 @@ func _ready() -> void:
 		ladder.unpack(opt.fake.replace("'", "\""))
 	else:
 		ladder.restore()
-		_load_duel_record()
 	hud.clean = opt.has("clean")
 	view.clean = hud.clean
 	if opt.has("near"):
@@ -146,8 +142,8 @@ func _preferences_changed(key:String) -> void:
 	if key in ["startup","glow"]: view.rich = menu.glow
 	if key in ["startup","calm"]:
 		view.motion_scale=0.32 if menu.calm else 1.0
-		view.reduce_flashes=menu.calm and OS.has_feature("pc")
-	if OS.has_feature("pc") and key in ["music_on","music_level"] and mode >= 0 and sim != null and music.size() == 2:
+		view.reduce_flashes=menu.calm and WeightView.PC
+	if WeightView.PC and key in ["music_on","music_level"] and mode >= 0 and sim != null and music.size() == 2:
 		# Pause freezes simulation/mix. A setting must still take effect now.
 		if not menu.music_on:
 			for track in music:
@@ -224,6 +220,10 @@ func _go(what: String) -> void:
 				killer = -1
 				_finish(maxi(2, sim.players.filter(func(q): return q.alive).size()))
 			elif mode == 3: _go("lab")
+			elif mode == 4:                                 # сдался в дуэли: раунд и вся дуэль за соперником
+				duel_score.y = 2
+				_duel_over()
+				duel_round = 0
 			else: start(-1)
 
 ## Приложение на телефоне: звонок, шторка или другой экран - бой ждёт на паузе. В браузере то же делает страница.
@@ -253,41 +253,13 @@ func _resume() -> void:
 	hud.reset()
 	wait = 20
 
-func _load_duel_record() -> void:
-	var c := ConfigFile.new()
-	if c.load("user://counterweight_duels.cfg") != OK: return
-	for i in 3:
-		var section := "level_%d" % i
-		var r: Dictionary = hud.menu.duel_record[i]
-		for k: String in ["played","wins","streak","best"]:
-			r[k] = maxi(0,WeightLadder._number(c.get_value(section,k,0),0))
-
-func _record_duel() -> void:
-	if opt.has("auto"): return
-	var r: Dictionary = hud.menu.duel_record[duel_power]
-	r.played += 1
-	if duel_score.x > duel_score.y:
-		r.wins += 1
-		r.streak += 1
-		r.best = maxi(r.best,r.streak)
-	else: r.streak = 0
-	if opt.has("fake"): return
-	var c := ConfigFile.new()
-	for i in 3:
-		for k in hud.menu.duel_record[i]: c.set_value("level_%d" % i,k,hud.menu.duel_record[i][k])
-	if OS.has_feature("pc"):
-		if not WeightLadder._write_then_replace("user://counterweight_duels.cfg",c.encode_to_text()):
-			push_warning("COUNTERWEIGHT: не удалось записать результат дуэли.")
-	else: c.save("user://counterweight_duels.cfg")
-
-## Дуэль — чистый бой без улучшений; один и тот же противник, до двух побед.
+## Дуэль: чистый бой без улучшений до двух побед. Кто, где и насколько силён, решает лига дуэлей.
 func _new_duel() -> void:
 	duel_score = Vector2i.ZERO
 	duel_round = 1
 	duel_stats = {"throws":0,"hits":0,"catches":0,"precise":0,"dodges":0,"kills":0,"tries":0}
 	duel_last = ""
-	duel_power = clampi(hud.menu.power,0,2)
-	duel_rival = [2, 5, 7][duel_power]
+	duel_rival = ladder.duels.rival
 	start(4)
 
 func _duel_end() -> void:
@@ -307,6 +279,10 @@ func _duel_end() -> void:
 		duel_round += 1
 		start(4)
 		return
+	_duel_over()
+
+## Дуэль сыграна или сдана: лига дуэлей получает счёт.
+func _duel_over() -> void:
 	var menu := hud.menu
 	hud.active = false
 	hud.tip = ""
@@ -315,19 +291,16 @@ func _duel_end() -> void:
 	menu.mode = 4
 	menu.edge = false
 	menu.won = {}
-	_record_duel()
-	var outcome := "Победа в дуэли" if duel_score.x > duel_score.y else ("Поражение" if duel_score.x < duel_score.y else "Ничья")
-	menu.head = outcome + " · %d:%d" % [duel_score.x, duel_score.y]
-	menu.match_stats=duel_stats.duplicate(true)
-	menu.match_stats["rounds"]=duel_round
-	menu.match_stats["round_wins"]=duel_score.x
-	menu.match_stats["round_losses"]=duel_score.y
-	menu.lines = ["Раундов: %d · попаданий %d / бросков %d" % [duel_round, duel_stats.hits, duel_stats.throws],
-		"Перехваты: %d · точные: %d · уклонения: %d" % [duel_stats.catches,duel_stats.precise,duel_stats.dodges],
-		"Совет: наказывай восстановление после тяжёлого броска." if duel_stats.precise == 0 else "Совет: после точного перехвата немедленно контратакуй."]
-	_sound("win" if duel_score.x > duel_score.y else "lose", -6, 1.0, true)
-	var rec: Dictionary = menu.duel_record[duel_power]
-	menu.lines.append("Личный результат: %d побед / %d матчей · лучшая серия %d" % [rec.wins,rec.played,rec.best])
+	menu.replay_ready = false
+	var won := duel_score.x > duel_score.y
+	menu.duel_won = ladder.duels.result(duel_score.x, duel_score.y)
+	ladder.save()
+	menu.head = "Победа" if won else "Поражение" if duel_score.x < duel_score.y else "Ничья"
+	menu.match_stats = duel_stats.duplicate(true)
+	menu.match_stats["round_wins"] = duel_score.x
+	menu.match_stats["round_losses"] = duel_score.y
+	menu.lines = ["Совет: наказывай восстановление после тяжёлого броска." if duel_stats.precise == 0 else "Совет: после точного перехвата немедленно контратакуй."]
+	_sound("win" if won else "lose", -6, 1.0, true)
 	menu.open("result")
 	if opt.has("once"):
 		_quit_cleanly()
@@ -352,7 +325,7 @@ func start(m: int, edge := false) -> void:
 	view.set_process(live)
 	hud.pad.visible = live
 	view.motion_scale = 0.32 if menu.calm else 1.0
-	view.reduce_flashes=menu.calm and OS.has_feature("pc")
+	view.reduce_flashes=menu.calm and WeightView.PC
 	if live and m>=0 and hud.desk: view.close_camera=menu.camera_close
 	if not live:
 		for track in music: track.stop()
@@ -390,9 +363,10 @@ func start(m: int, edge := false) -> void:
 		if menu.lab.god: rules["god"] = ME
 	if m == 4:
 		rules["duel_mode"] = true
-		rules["arena"] = 0
+		if not opt.has("arena"): rules["arena"] = ladder.duels.arena
+		if not opt.has("map"): rules["map"] = ladder.duels.fights      # все раунды одной дуэли на одной площадке
 	if m == 0 and knock: rules = {"seed": rules.seed, "arena": 0, "crumble": [9000, 9001], "end": [9002, 9003], "melt": [9000, 10], "supply": [999999, 999999], "chest": 0, "duel": false, "limit": 9999, "items": false, "map": 0}
-	if not knock and OS.has_feature("pc") and not opt.has("classic"):
+	if not knock and WeightView.PC and not opt.has("classic"):
 		rules["desktop"] = true
 		if m == 0: rules["god"] = ME # nonlethal practice: mistakes can be retried.
 		elif eight and m in [1,2]: rules["spawn_shift"] = Weight.spawn_shift(int(rules.seed))
@@ -413,10 +387,11 @@ func start(m: int, edge := false) -> void:
 	for i in range(1, view.helms.size()): if rivals[i - 1] < 0 and not spare.is_empty(): view.helms[i] = spare.pop_front()
 	view.balls = [ladder.core] + rivals.map(func(i: int) -> int: return maxi(0, i) % 5)
 	view.metals = [ladder.metal] + rivals.map(func(i: int) -> int: return 0 if i >= 0 else WeightView.RUST)
+	if m == 4: view.metals[1] = ladder.duels.metal()     # хозяин щита в металле своего щита
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
 	for i in sim.PLAYERS:
-		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2], 4: [0.42, 0.75, 0.99][duel_power]}[m]
+		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2], 4: ladder.duels.skill()}[m]
 		if i > 0 and rivals[i - 1] < 0: level *= 0.7      # подмастерье слабее, правила те же
 		var b: WeightBot = RingBot.new(i, randi(), float(opt.get("skill", level))) if knock else WeightBot.new(i, randi(), float(opt.get("skill", level)))
 		if i > 0 and rivals[i - 1] >= 0:
@@ -477,7 +452,7 @@ func start(m: int, edge := false) -> void:
 		elif wait and m == 4:
 			_sound("round",-9,1.0,true)
 			wait = 100
-			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else "БЕЗ УСИЛЕНИЙ · ДО ДВУХ ПОБЕД"
+			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else ("БОЙ ЗА %s · ДО ДВУХ ПОБЕД" % WeightDuels.FOR[ladder.duels.shield()].to_upper() if ladder.duels.keeper() else "ПРОТИВ ТЕБЯ %s · ДО ДВУХ ПОБЕД" % WeightLadder.RIVALS[duel_rival].name.to_upper())
 			hud.shout("РАУНД %d" % duel_round, 1.65)
 		elif wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
@@ -973,7 +948,7 @@ func _mix() -> void:
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
 	var on := hud.menu.music_on and mode >= 0 and (hud.active or opt.has("auto") or not sim.over)
 	duck = maxf(0, duck - 0.022)
-	var level_db:=linear_to_db(maxf(0.001,float(hud.menu.music_level)/100.0)) if OS.has_feature("pc") else 0.0
+	var level_db:=linear_to_db(maxf(0.001,float(hud.menu.music_level)/100.0)) if WeightView.PC else 0.0
 	tune = move_toward(tune, -13.0 + level_db if on else -60.0, 0.8)
 	_music_gain(on,level_db)
 
@@ -1014,7 +989,7 @@ func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 	var v := voices[voice]
 	voice = (voice + 1) % voices.size()
 	v.stream = sounds[n]
-	v.volume_db = vol + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if OS.has_feature("pc") else 0.0)
+	v.volume_db = vol + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if WeightView.PC else 0.0)
 	v.pitch_scale = pitch
 	v.play()
 
@@ -1055,7 +1030,7 @@ func _react() -> void:
 	var lv := sim.level(sim.cores[p.core].heat) if p.core >= 0 else 0
 	var now := sim.urge(p) if mode >= 0 and not (sim is Ring) and hud.active else 0      # какая кнопка загорелась
 	if sim is Ring and hud.active: now = _urge_ring(p)
-	if mode == 4 and duel_power >= 2: now = 0 # мастерство: нет подсвеченной подсказки ответа
+	if mode == 4 and ladder.duels.taken >= 3: now = 0      # за стальной и золотой щит дерутся без подсветки ответа
 	if now != hud.urge and now > 0:
 		_sound("grab", -5, 1.7 if now == 1 else 1.25)
 		_buzz(14)

@@ -12,7 +12,7 @@ const CELL := 192.0                    # клетка листа лиц
 const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
 const SAYS := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
-const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [46, 14, true], [72, 18, true], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
+const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
 var h: WeightHud
 var heads: Texture2D
 var sight: Image                       # четыре прицела в ряд, по 128 px
@@ -26,6 +26,7 @@ var plate: GradientTexture2D           # мягкая тень под строк
 var shade: GradientTexture2D           # и под верхним рядом
 var high := Control.new()              # лица и часы
 var low := Control.new()               # кнопки. Оба бледнеют, когда под ними идёт бой
+var veil := 0.0                        # бой проступает из темноты
 
 func _init(hud: WeightHud) -> void:
 	h = hud
@@ -57,6 +58,7 @@ func _fade(at: Array, how: Array, to: Vector2) -> GradientTexture2D:
 func clear() -> void:
 	feed.clear()
 	deny.fill(0.0)
+	veil = 1.0
 
 ## Нажал, а действие ещё не готово и за время ожидания не поспеет: гнездо дёргается, звучит глухой щелчок. Отвечает, было ли такое.
 func tried(what: Array, p: Weight.Player) -> bool:
@@ -90,6 +92,7 @@ func tick(dt: float) -> void:
 		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 165, s.y - 96, 330, 96)) else 1.0, dt * 6.0)
 		high.queue_redraw()
 		low.queue_redraw()
+	veil = maxf(0.0, veil - dt * 3.6)
 	for q: Dictionary in feed: q.t += dt
 	for n in 4: deny[n] = maxf(0.0, deny[n] - dt * 4.0)
 	feed = feed.filter(func(q: Dictionary) -> bool: return q.t < 4.5)
@@ -107,7 +110,7 @@ func point(level: int) -> void:
 	if DisplayServer.get_name() == "headless": return
 	var win := h.get_window()
 	var px := 50.0 * win.size.y / maxf(1.0, h.pad.size.y)
-	if OS.has_feature("macos"): px /= maxf(1.0, DisplayServer.screen_get_scale(win.current_screen))      # там картинку курсора меряют в точках, а не в пикселях
+	if OS.has_feature("macos") or OS.has_feature("web"): px /= maxf(1.0, DisplayServer.screen_get_scale(win.current_screen))      # там картинку курсора меряют в точках, а не в пикселях
 	var n := clampi(roundi(px / 8.0) * 8, 32, 128)
 	if n != cross_px:
 		cross_px = n
@@ -128,6 +131,7 @@ func _draw_high() -> void:
 	if h.sim == null: return
 	on_ = high
 	var s := high.size
+	if veil > 0.0: high.draw_rect(Rect2(Vector2.ZERO, s), Color(0.04, 0.03, 0.03, veil))
 	high.draw_texture_rect(shade, Rect2(0, 0, s.x, 104), false)
 	if h.duel_round > 0 and h.sim.PLAYERS == 2: _versus(s)
 	else: _strip(s)
@@ -369,8 +373,11 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 	if h.big_t > 0:
 		var round_ := h.duel_round > 0 and h.big.begins_with("РАУНД ")
 		var k := 1.0 + 0.45 * pow(maxf(0.0, 1.0 - (h.big_len - h.big_t) / 0.15), 2)
-		on_.draw_set_transform(Vector2(s.x / 2, s.y * (0.40 if round_ else 0.25)), 0, Vector2(k, k))
-		_text(h.bold, Vector2.ZERO, h.big, 72 if round_ else 46, Color(BONE, minf(1, h.big_t * 4)), 0, 18 if round_ else 14)
+		if h.big_at == 0.0:                              # не закрывать собой бойца: он ищет себя глазами
+			var y := s.y * 0.25
+			h.big_at = 0.40 if round_ else 0.62 if absf(h.spot.x - s.x / 2) < 320.0 and absf(h.spot.y - y) < 120.0 else 0.25
+		on_.draw_set_transform(Vector2(s.x / 2, s.y * h.big_at), 0, Vector2(k, k))
+		_text(WeightMenu.HEAD, Vector2.ZERO, h.big.to_upper(), 92 if round_ else 58, Color(BONE, minf(1, h.big_t * 4)), 0, 20 if round_ else 16)
 		on_.draw_set_transform(Vector2.ZERO)
-		if round_: _line(h.font, s.y * 0.40 + 52, s, h.round_intro, 16, Color(DIM, minf(1, h.big_t * 4)))
+		if round_: _line(h.font, s.y * 0.40 + 56, s, h.round_intro, 16, Color(DIM, minf(1, h.big_t * 4)))
 	if h.camera_notice_t > 0: _text(h.bold, Vector2(s.x / 2, s.y - 128), "Крупный план" if h.view.close_camera else "Вся арена", 22, Color(BONE, minf(1.0, h.camera_notice_t * 4.0)), 0, 8)

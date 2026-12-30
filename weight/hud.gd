@@ -15,7 +15,7 @@ var menu := WeightMenu.new()
 var dusk := TextureRect.new()    # дуэль: края поля темнеют
 var names := ["Ты", "", "", "", "", "", "", ""]
 var view: WeightView              # где что на экране
-var desk := OS.has_feature("pc") and not OS.has_feature("editor")                # играют мышью и клавиатурой
+var desk := WeightView.PC and not OS.has_feature("editor")                # играют мышью и клавиатурой
 var mouse := Vector2.ZERO
 const MOUSE := 7001              # «палец» левой кнопки мыши
 var urge := 0                    # какая кнопка горит: 1 бросок, 2 рывок
@@ -69,6 +69,7 @@ const REACH := 100.0              # на столько тянется ручк�
 var big := ""
 var big_t := 0.0
 var big_len := 0.0
+var big_at := 0.0                  # на какой высоте экрана объявление, долей; выбирается при первом показе
 var hint := ""
 var meter := ""                 # счётчик кадров мастерской
 var word := ""                  # короткое слово рядом с бойцом: поле не закрывает
@@ -129,7 +130,7 @@ func _ready() -> void:
 
 func _face(w: int) -> FontVariation:
 	var f := FontVariation.new()
-	if OS.has_feature("pc"):
+	if WeightView.PC:
 		# Same licensed type family as the desktop menu and review.
 		f.base_font=Assets.typeface("res://assets/weight/menu/PlexBold.ttf" if w>=650 else "res://assets/weight/menu/PlexRegular.ttf")
 	else:
@@ -141,6 +142,7 @@ func shout(t: String, sec := 1.2) -> void:
 	big = t
 	big_t = sec
 	big_len = sec
+	big_at = 0.0
 
 func pop(t: String, col := BONE) -> void:
 	word = t
@@ -350,7 +352,7 @@ func desktop_aim() -> Vector2:
 	return _sample_joy_dir()*1000.0 if gamepad_mode else mouse-spot
 
 func _joy(e:InputEvent) -> void:
-	if not OS.has_feature("pc") or turn.visible:return
+	if not WeightView.PC or turn.visible:return
 	if e is InputEventJoypadButton and e.pressed and e.button_index==JOY_BUTTON_START:
 		if menu.visible and menu.screen=="pause":
 			menu.go.emit("resume")
@@ -553,8 +555,9 @@ func _draw_pad() -> void:
 	var sizes := WeightDesk.WARM if easel != null else WARM
 	if warm < sizes.size():                          # буквы всех размеров рисуются заранее, невидимо: иначе первая надпись в бою даёт заминку
 		var q: Array = sizes[warm]
-		_text(bold if q[2] else font, s / 2, ABC, q[0], Color(1, 1, 1, 0.004), 0, 0)
-		if q[1]: pad.draw_string_outline(bold, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
+		var ink: Font = [font, bold, WeightMenu.HEAD][int(q[2])]
+		_text(ink, s / 2, ABC, q[0], Color(1, 1, 1, 0.004), 0, 0)
+		if q[1]: pad.draw_string_outline(ink, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
 	var ache := sting
 	if easel != null and desk and active and not menu.visible and ring == null and sim.players[0].alive and sim.players[0].hp == 1: ache = maxf(ache, 0.20 + (0.0 if menu.calm else 0.07 * sin(Time.get_ticks_msec() / 260.0)))      # последнее здоровье: край экрана тлеет

@@ -102,6 +102,12 @@ var light: WeightLight          # живой свет, только на ком�
 var rich := true                 # выключатель в настройках
 var drawn := -1
 
+## Играют за компьютером: своё приложение или браузер, где есть мышь. На телефоне и планшете прежние правила и кнопки.
+static var PC := _at_desk()
+static func _at_desk() -> bool:
+	if OS.has_feature("pc"): return true
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(hover: hover) and (pointer: fine)').matches", true))
+
 static func picture(name: String) -> Texture2D:
 	var img := Image.new()
 	img.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/weight/%s.webp" % name))
@@ -579,7 +585,7 @@ func safe_alpha(p:Weight.Player)->float:
 
 ## Режим компьютерной версии: вся тактическая площадка в кадре, независимо от положения мыши.
 ## Переключает HUD по фактическому способу управления; геометрия симуляции не меняется.
-var tactical := OS.has_feature("pc") and not OS.has_feature("editor")
+var tactical := PC and not OS.has_feature("editor")
 var _last_tactical := false
 var bare := false                # поверх поля ничего не лежит: повтор боя занимает всё своё окно
 # ПК: исходный крупный план с возможностью мгновенно увидеть всю арену.

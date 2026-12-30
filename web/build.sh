@@ -22,7 +22,7 @@ for file in index.html index.js index.wasm; do
 done
 rm -f $OUT/*.png $OUT/*.pck $OUT/*.import
 PICS=assets/tex/*.png; [ "$1" = fight ] && PICS="assets/fight/*.webp assets/fight/shapes.json assets/tex/face_*.png"
-[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav"
+[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav assets/weight/menu/*.webp assets/weight/menu/*.ttf assets/weight/rich/*.webp"
 [ "$1" = weight ] && cp art/weight/thumb.jpg art/weight/splash.jpg $OUT/
 # На macOS у cp нет --parents. Для каждого файла сохраняем путь внутри assets/.
 for asset in assets/Rubik.ttf assets/sfx/*.wav $PICS; do
@@ -36,6 +36,7 @@ fs = ['project.godot', '.godot/global_script_class_cache.cfg', *glob.glob('core/
 texts = {f: open(f).read() for f in fs}
 texts['project.godot'] = re.sub(r'run/main_scene=".*"', f'run/main_scene="{os.environ["SCENE"]}"', texts['project.godot'])
 if out.endswith('weight'):
+    texts['project.godot'] = re.sub(r'config/icon=.*\n', '', texts['project.godot'])      # значок нужен только программам
     texts['project.godot'] = re.sub(r'boot_splash/bg_color=.*', 'boot_splash/bg_color=Color(0.055, 0.047, 0.043, 1)', texts['project.godot'])
 json.dump(texts, open(f'{out}/game.json', 'w'), ensure_ascii=False, indent=0)
 # модели: .glb хостинг не отдаёт, поэтому тот же glTF пишем текстом с вложенным буфером
@@ -61,7 +62,7 @@ if weight:
     j = j[:b] + 'function createVolumeMixer(bus){const g=ctx.createGain();g.connect(getBus(bus).getInputNode());return{getInputNode:()=>g,getOutputNode:()=>g,setVolume(v){g.gain.value=Math.max(v[0]||0,v[1]||0)},clear(){g.disconnect()}}}' + j[e:]
     open('index.js', 'w').write(j)
 h = open('index.html').read()
-bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(glob.glob('assets/weight/*'))]
+bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(f for f in glob.glob('assets/weight/**', recursive=True) if os.path.isfile(f))]
 h = h.replace('/*WASM*/0/**/', str(os.path.getsize('index.wasm'))).replace('/*FILES*/[]/**/', json.dumps(bins)).replace('/*TITLE*/', os.environ['TITLE']).replace('/*ABOUT*/', os.environ['ABOUT'])
 # Веб-заставка COUNTERWEIGHT
 if weight:

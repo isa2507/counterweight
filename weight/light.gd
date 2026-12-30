@@ -18,7 +18,7 @@ static var spot: GradientTexture2D
 const FIRE: Array[Color] = [Color(1.0, 0.24, 0.10), Color(1.0, 0.43, 0.13), Color(1.0, 0.70, 0.40)]      # свет насыщеннее самого ядра: на сером чугуне он бледнеет
 
 static func ready_for(v: WeightView) -> bool:
-	return v != null and OS.has_feature("pc") and FileAccess.file_exists("res://assets/weight/rich/atlas_n.webp")
+	return v != null and WeightView.PC and FileAccess.file_exists("res://assets/weight/rich/atlas_n.webp")
 
 func _init(v: WeightView) -> void:
 	view = v

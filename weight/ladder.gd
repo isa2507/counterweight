@@ -64,6 +64,10 @@ var shop := false                     # «Цех» открыт ещё по ст
 var web := OS.has_feature("web")
 var keep := true                      # для проверок: не сохранять
 var all := false                      # мастерская: открыто всё
+var duels := WeightDuels.new()        # своя лига у дуэлей
+var duel_book: Array:                 # её запись одной строкой чисел
+	get: return duels.pack()
+	set(v): duels.unpack(v)
 
 func _init() -> void:
 	pass
@@ -157,7 +161,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book"]
 
 func pack() -> String:
 	var d := {}
