@@ -29,6 +29,8 @@ var stick_at := Vector2.ZERO
 var fire_id := NOBODY
 var fire_from := Vector2.ZERO
 var pull := Vector2.ZERO         # куда тянет кнопку броска
+var aim := Vector2.ZERO          # прицел без дрожи пальца
+var trail: Array[Vector2] = []   # каким он был последние тики
 var far := false                 # уже оттягивал: возврат пальца в середину отменяет бросок
 var void_ := false               # пальцы убрала сама игра (пауза, поворот): бросок отменить, а не выпустить
 var tap := false                 # нажатие, которое успело закончиться между тиками
@@ -38,12 +40,14 @@ var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
 var leap_t := 0.0                # кнопка появляется не рывком
 var tip := ""                    # маленькая строка под часами
-const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
+const WARM := [[30, 8, true], [26, 0, false], [27, 8, true], [19, 8, true], [24, 8, true], [64, 16, true], [52, 0, true], [24, 0, true], [21, 0, true], [19, 0, true], [16, 0, true]]   # размер, обводка, жирный
+const ABC := "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:;!?-+×%«»()"
 var warm := 0
-const REACH := 78.0              # на столько тянется ручка
+const REACH := 100.0              # на столько тянется ручка
 var big := ""
 var big_t := 0.0
 var hint := ""
+var meter := ""                 # счётчик кадров мастерской
 var word := ""                  # короткое слово рядом с бойцом: поле не закрывает
 var word_t := 0.0
 var spot := Vector2.ZERO        # где боец на экране
@@ -102,6 +106,8 @@ func reset() -> void:
 	grab_id = NOBODY
 	void_ = true
 	pull = Vector2.ZERO
+	aim = Vector2.ZERO
+	trail.clear()
 	far = false
 	tap = false
 	grab = false
@@ -116,7 +122,7 @@ func hands() -> Array:
 		void_ = false
 		return [0, Vector2.ZERO, true, 0, 0]
 	var h := fire_id != NOBODY or tap or Input.is_physical_key_pressed(KEY_SPACE)
-	var out := [int(h), pull, far and pull == Vector2.ZERO, int(grab), int(leap)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab), int(leap)]
 	tap = false
 	grab = false
 	leap = false
@@ -124,6 +130,22 @@ func hands() -> Array:
 		pull = Vector2.ZERO
 		far = false
 	return out
+
+## Медленный палец сглаживается, быстрый слушается сразу. При отрыве палец смазывает прицел на пару градусов: берём, каким он был 50 мс назад.
+func _steady(held: bool) -> Vector2:
+	if held:
+		if pull == Vector2.ZERO:
+			trail.clear()
+			aim = pull
+			return aim
+		aim = pull if trail.is_empty() else aim.lerp(pull, clampf(0.25 + aim.distance_to(pull) * 5.0, 0.25, 1.0))
+		trail.append(aim)
+		if trail.size() > 4: trail.pop_front()
+		return aim
+	if trail.is_empty() or pull == Vector2.ZERO: return pull
+	var was := trail[0] if trail.size() == 4 else pull
+	trail.clear()
+	return was if absf(was.angle_to(pull)) < 0.10 else pull
 
 func fire_pos() -> Vector2:
 	var s := pad.size
@@ -241,6 +263,8 @@ func _process(dt: float) -> void:
 	dusk.visible = dusk.modulate.a > 0.01
 	pad.queue_redraw()
 
+func _disc(at: Vector2, r: float, col: Color) -> void: WeightView.disc(pad, atlas, at, r, col)
+
 func _text(f: Font, at: Vector2, t: String, size: int, col: Color, align := 0, line := 0) -> void:
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var p := at - Vector2([w / 2, 0.0, w][align], -size * 0.35)
@@ -254,11 +278,11 @@ func _draw_pad() -> void:
 	var s := pad.size
 	if warm < WARM.size():                          # буквы всех размеров рисуются заранее, невидимо: иначе первая надпись в бою даёт заминку
 		var q: Array = WARM[warm]
-		_text(bold if q[2] else font, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789 .,:!?-×", q[0], Color(1, 1, 1, 0.004), 0, 0)
-		if q[1]: pad.draw_string_outline(bold, s / 2, "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789:!-", HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
+		_text(bold if q[2] else font, s / 2, ABC, q[0], Color(1, 1, 1, 0.004), 0, 0)
+		if q[1]: pad.draw_string_outline(bold, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
 	if sting > 0:
-		for n in 5: pad.draw_rect(Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n)), false, 9.5)
+		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, sting * (0.34 - 0.065 * n)), 9.5)
 	for i in 4:
 		_plate(i, s)
 	var sec := sim.tick / Weight.TPS
@@ -266,8 +290,9 @@ func _draw_pad() -> void:
 	_text(bold, Vector2(side / 2, 252) if side > 170 else Vector2(s.x / 2, 27), "%d:%02d" % [sec / 60, sec % 60], 30, DIM, 0, 8)
 	if active or menu.screen == "pause":
 		var q := pause_pos()
-		pad.draw_circle(q, 27, Color(INK, 0.6), true, -1, true)
+		_disc(q, 27, Color(INK, 0.6))
 		for x: float in [-6.0, 6.0]: pad.draw_rect(Rect2(q + Vector2(x - 3, -10), Vector2(6, 20)), DIM)
+	if meter != "": _text(bold, Vector2(s.x / 2, s.y - 14), meter, 19, BONE, 0, 8)
 	if tip != "" and not menu.visible: _text(bold, Vector2(side / 2, 284) if side > 170 else Vector2(s.x / 2, 60), tip, 19, EMBER, 0, 8)
 	if hint != "" and not menu.visible:
 		var most := minf(860, s.x - 2 * maxf(side, 40) - 60)   # длинное переносится, а не мельчает
@@ -287,11 +312,11 @@ func _draw_pad() -> void:
 		return
 	var p := sim.players[0]
 	var b := stick_from if stick_id != NOBODY else home()
-	pad.draw_circle(b, 88, Color(INK, 0.42), true, -1, true)
-	pad.draw_arc(b, 88, 0, TAU, 48, Color(DIM, 0.55), 3, true)
+	_disc(b, 88, Color(INK, 0.42))
+	WeightView.hoop(pad, atlas, b, 88, Color(DIM, 0.55))
 	var k := b + stick * 74.0
-	pad.draw_circle(k, 41, Color("4b444a"), true, -1, true)
-	pad.draw_arc(k, 41, 0, TAU, 36, Color(BONE, 0.85), 4, true)
+	_disc(k, 41, Color("4b444a"))
+	WeightView.hoop(pad, atlas, k, 41, Color(BONE, 0.85), true)
 	_draw_fire(p)
 	_draw_grab(p)
 	if leap_t > 0.02: _draw_leap(p)
@@ -303,66 +328,68 @@ func _draw_fire(p: Weight.Player) -> void:
 	var hold := p.core >= 0
 	var caught := hold and p.core != 0
 	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
-	var prey := p.prey >= 0                          # враг на моей цепи
-	var caged := p.grip >= 0 or p.sling > 0          # я на чужой
-	var ready := hold or away or prey or core.state == Weight.HOME
-	pad.draw_circle(c, 92, Color(INK, 0.55), true, -1, true)
+	var ready := hold or away or core.state == Weight.HOME
+	_disc(c, 92, Color(INK, 0.55))
 	var lv := sim.level(sim.cores[p.core].heat) if hold else 0
+	WeightView.stamp(pad, atlas, WeightView.DIAL, c, 84 * 0.79 / 0.69, Color(DIM, 0.25))
 	for n in 3:                                      # деления раскрутки
 		var a: float = sim.rules.steps[n]
 		var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
 		var from := -PI / 2 + n * TAU / 3 + 0.06
 		var part := clampf((sim.cores[p.core].heat - a) / (b - a), 0, 1) if hold else 0.0
-		pad.draw_arc(c, 84, from, from + TAU / 3 - 0.12, 20, Color(DIM, 0.25), 11, true)
-		if part > 0: pad.draw_arc(c, 84, from, from + (TAU / 3 - 0.12) * part, 20, WeightView.hot(lv), 13, true)
+		if part > 0: WeightView.arc(pad, c, 84, from, from + (TAU / 3 - 0.12) * part, WeightView.hot(lv), 13, 16)
 	var k := c + pull * 46.0
 	var face := Color("d8542f") if ready else Color("4b444a")
 	if away: face = Color("8a5a48")
 	var stuck := away and core.stuck > 0            # в досках: рвать рано
 	if stuck: face = Color("4b444a")
 	if hold: face = WeightView.hot(lv)
-	if prey: face = BONE
+	var hot_ := not hold and core.warm > 0 and core.state == Weight.HOME      # раскалено сшибкой
+	if hot_: face = WeightView.hot(core.warm_lv).lerp(BONE, 0.35 + 0.35 * sin(Time.get_ticks_msec() / 45.0))
 	var off := hold and far and pull == Vector2.ZERO
 	if off: face = Color("4b444a")
-	pad.draw_circle(k, 58, face, true, -1, true)
-	if (hold or prey) and pull != Vector2.ZERO:      # куда полетит
+	_disc(k, 58, face)
+	if hold and pull != Vector2.ZERO:      # куда полетит
 		var d := pull.normalized()
 		var n := d.orthogonal()
 		var t := c + d * 122.0
-		pad.draw_colored_polygon(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), BONE)
+		pad.draw_primitive(PackedVector2Array([t + d * 20, t + n * 15, t - n * 15]), PackedColorArray([BONE]), PackedVector2Array())
 	var word_ := "Отмена" if off else ("Верни!" if caught and fire_id == NOBODY else (str(lv) if hold else ("Назад" if away else ("Бросок" if ready else "Ждём"))))
-	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 23, BONE, 0, 8)
+	if hold and not caught and pull == Vector2.ZERO and not far and core.wound > 12: _text(bold, c - Vector2(0, 112), "тяни!", 24, BONE, 0, 8)
 	if core.warm > 0 and core.state == Weight.HOME:   # ядро раскалено: раскрутка начнётся сразу с этой силы
-		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(sim.rules.warm)), 40, WeightView.hot(core.warm_lv), 13, true)
-		if not hold: _text(bold, c - Vector2(0, 116), "Раскалено: %d" % core.warm_lv, 25, WeightView.hot(core.warm_lv), 0, 8)
-	if prey:                                         # сколько ещё держит цепь
-		pad.draw_arc(c, 84, -PI / 2, -PI / 2 + TAU * p.prey_t / float(sim.rules.grip), 40, BONE, 13, true)
-		word_ = "Швырни"
-		if pull == Vector2.ZERO: _text(bold, c - Vector2(0, 116), "тяни!", 27, BONE, 0, 8)
-	elif caged:
-		pad.draw_arc(c, 90 + 5 * sin(Time.get_ticks_msec() / 45.0), 0, TAU, 48, EMBER, 7, true)
-		word_ = "Бей!"
-		if p.grip >= 0: _text(bold, c - Vector2(0, 122), "Вырвись!", 27, EMBER, 0, 8)
+		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * minf(1.0, core.warm / float(sim.rules.warm)), WeightView.hot(core.warm_lv), 13, 40)
+		if not hold: _text(bold, c - Vector2(0, 116), "Раскалено: %d" % core.warm_lv, 24, WeightView.hot(core.warm_lv), 0, 8)
 	if stuck: word_ = "Застряло"
-	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if (ready or prey) and not off and not away else BONE)
+	if p.tied > 0:                                   # расплата: сколько ещё держит цепь
+		WeightView.arc(pad, c, 84, -PI / 2, -PI / 2 + TAU * p.tied / float(sim.rules.whiff), BONE, 13, 32)
+		_text(bold, c - Vector2(0, 116), "Цепь держит!", 24, BONE, 0, 8)
+	elif hot_: word_ = "Бей!"
+	elif not hold and core.state == Weight.HOME:     # в тебя летит ядро: кольцо сжимается, тап собьёт
+		var i := sim.incoming(p, 60)
+		if i >= 0:
+			var u := sim.cores[i]
+			var t := Vector2(p.x - u.x, p.y - u.y).length() / maxf(1.0, Vector2(u.vx, u.vy).length())
+			WeightView.hoop(pad, atlas, c, 62 + 1.3 * minf(t, 60.0), BONE, true)
+			word_ = "Сбей!"
+	_text(bold, k, word_, 52 if hold and not off and word_.length() == 1 else 24, Color("1c1210") if ready and not off and not away else BONE)
 
 ## Отбор: после промаха остывает по кругу.
 func _draw_grab(p: Weight.Player) -> void:
 	var c := grab_pos()
 	var cd := p.grab_cd / float(sim.rules.grab_cd)
 	var can := cd <= 0 and p.core < 0 and p.open == 0
-	pad.draw_circle(c, 60, Color(INK, 0.55), true, -1, true)
-	pad.draw_circle(c, 50 if grab_id == NOBODY else 46, Color("7fd6ea") if can else Color("3c4a50"), true, -1, true)
-	if cd > 0: pad.draw_arc(c, 55, -PI / 2, -PI / 2 + TAU * (1.0 - cd), 36, Color("7fd6ea"), 8, true)
-	else: pad.draw_arc(c, 55, 0, TAU, 36, Color(BONE, 0.7), 4, true)
+	_disc(c, 60, Color(INK, 0.55))
+	_disc(c, 50 if grab_id == NOBODY else 46, Color("7fd6ea") if can else Color("3c4a50"))
+	if cd > 0: WeightView.arc(pad, c, 55, -PI / 2, -PI / 2 + TAU * (1.0 - cd), Color("7fd6ea"), 8, 32)
+	else: WeightView.hoop(pad, atlas, c, 55, Color(BONE, 0.7), true)
 	_text(bold, c, "Отбор", 21, Color("10272d") if can else DIM)
 
 ## «К ядру»: есть только тогда, когда лететь есть куда.
 func _draw_leap(p: Weight.Player) -> void:
 	var c := leap_pos()
 	var k := leap_t * (1.0 + 0.05 * sin(Time.get_ticks_msec() / 90.0))
-	pad.draw_circle(c, 52 * k, Color(INK, 0.6 * leap_t), true, -1, true)
-	pad.draw_circle(c, (40 if leap_id != NOBODY else 44) * k, Color(BONE if not p.hook else EMBER, leap_t), true, -1, true)
+	_disc(c, 52 * k, Color(INK, 0.6 * leap_t))
+	_disc(c, (40 if leap_id != NOBODY else 44) * k, Color(BONE if not p.hook else EMBER, leap_t))
 	if leap_t > 0.6: _text(bold, c, "К ядру" if not p.hook else "Сейчас", 19, Color("1c1210"))
 
 ## Плашка: имя, пластины, усиления, выбитые.
@@ -399,7 +426,9 @@ func _plate(i: int, s: Vector2) -> void:
 	for u in 3:                                      # ход, жар, цепь: по три уровня
 		var o := Vector2(x + 24 + u * (w - 18) / 3.0, y + 68) if tall else Vector2(x + 131 + u * 32, y + 24)
 		_icon(o, WeightView.ICON[u], 28 if tall else 26, on if p.up[u] > 0 else on * 0.35)
+		if p.forge == u: WeightView.frame(pad, Rect2(o - Vector2(15, 15), Vector2(30, 30)), Color(WeightView.TINT[u], on), 3)      # перековано
 		for lv in 3:
+			if lv == 2 and p.forge >= 0 and p.forge != u: continue      # выше двух уже не вырастет
 			var at := o + (Vector2(18 + lv * 6.5, 0) if tall else Vector2(-7 + lv * 7.0, 17))
 			pad.draw_rect(Rect2(at - Vector2(2, 6 if tall else 2.5), Vector2(4.5, 12 if tall else 5)), Color(WeightView.TINT[u], on) if lv < p.up[u] else Color("4a4043"))
 

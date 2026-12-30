@@ -38,6 +38,7 @@ func _init() -> void:
 			var b := WeightBot.new(i, hash([s0 + m, slot, "ядро"]), skills[slot])
 			if slot == 0:
 				if odd.begins_with("gift="): sim.players[i].up = Array(odd.trim_prefix("gift=").split(",")).map(func(v): return int(v))
+				sim.players[i].forge = sim.players[i].up.find(3)
 				if odd == "nopick": b.picks = false
 				if odd == "nograb": b.grabs = false
 				if odd == "taps": b.taps = true
@@ -75,6 +76,7 @@ func _init() -> void:
 				if e.e in ["break", "throw", "back", "blast", "lit", "clash", "hit", "block", "perfect", "pick", "out", "bounce", "land", "miss", "dropped"]: r.loud += 1
 				if e.e == "break" and prev_hit >= sim.tick - 60 and sim.players.any(func(q): return (q.kx != 0 or q.ky != 0) and absi(q.x - e.x) + absi(q.y - e.y) < 16000): r.ev["ram"] = r.ev.get("ram", 0) + 1
 				if e.e == "hit": prev_hit = sim.tick
+				if e.e == "hit" and e.pay: r.ev["paid"] = r.ev.get("paid", 0) + 1      # расплата: ударили, пока цепь держала
 				if e.e == "bounce" and e.post >= 0: r.ev["post"] = r.ev.get("post", 0) + 1
 				if e.e == "hit" and e.how == "fly" and e.by >= 0 and sim.cores.any(func(k): return k.posts > 0 and k.state == Weight.LIE and k.t >= sim.rules.lie - 1 and absi(k.x - e.x) + absi(k.y - e.y) < 200): r.ev["post_hit"] = r.ev.get("post_hit", 0) + 1
 				if e.e == "miss": r.why[e.why] = r.why.get(e.why, 0) + 1

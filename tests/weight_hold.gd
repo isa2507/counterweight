@@ -31,4 +31,5 @@ func _init() -> void:
 				print("м", m, " т", z.tick, " ", wrong, log.filter(func(l): return not l[1].is_empty()).slice(-7))
 				break
 	print("боёв ", n, " нарушений ", bad)
+	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
 	quit()

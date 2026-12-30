@@ -59,6 +59,7 @@ var arena := 1
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
 var keep := true                      # для проверок: не сохранять
+var all := false                      # мастерская: открыто всё
 
 func _init() -> void:
 	pass
@@ -72,10 +73,10 @@ func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
 
 func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
 func has_metal(i: int) -> bool: return i == 0 or _opened("metal", i)
-func has_helm(i: int) -> bool: return i == 0 or taken[i - 1] >= TROPHY
+func has_helm(i: int) -> bool: return i == 0 or all or taken[i - 1] >= TROPHY
 func has_arena(i: int) -> bool: return i < 2 or _opened("arena", i) or (i == 2 and shop)
 
-func _opened(kind: String, i: int) -> bool: return rank >= rank_of(kind, i)
+func _opened(kind: String, i: int) -> bool: return all or rank >= rank_of(kind, i)
 
 static func rank_of(kind: String, i: int) -> int:
 	for r in RANKS.size():
@@ -133,6 +134,21 @@ func result(place: int, beaten: Array, killer: int) -> Dictionary:
 	save()
 	return {"rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
 
+# ---------- мастерская ----------
+## Ненастоящая лестница для проверки игры: всё открыто, лигу выбирают, запись игрока не трогается.
+static func lab(from: WeightLadder) -> WeightLadder:
+	var z := WeightLadder.new()
+	z.unpack(from.pack())
+	z.keep = false
+	z.all = true
+	z.drill = true
+	return z
+
+func jump(n: int) -> void:                       # сразу в эту лигу
+	rank = clampi(n * 2, 0, RANKS.size() - 1)
+	points = RANKS[rank][1]
+	draw_next()
+
 # ---------- сохранение ----------
 const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "count", "next", "arena", "shop"]
 
@@ -178,7 +194,7 @@ func restore() -> void:
 
 ## Запись с другого устройства могла прийти позже запуска. Проверяется только в меню.
 func newer() -> bool:
-	if not web: return false
+	if not web or not keep: return false
 	var t := str(JavaScriptBridge.eval("window.ladderLate || ''", true))
 	if t == "": return false
 	JavaScriptBridge.eval("window.ladderLate = ''", true)

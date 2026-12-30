@@ -12,7 +12,7 @@ const EMBER := Color("d8240f")
 const HOT := Color("ff4a2a")
 const STEEL := Color("2a2420")
 const CARD := Color("191513")
-const VERSION := "8"
+const VERSION := "9"
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -33,6 +33,10 @@ var finger := 0                       # какой палец нажал: вто
 var power := 0                        # вольный бой: сила ботов
 var tour := 0                         # и арена
 var rang := -1                        # уже прозвучал новый ранг
+var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
+var knocks := 0
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0}      # что выставлено в мастерской
+const BUILD := ["пустой", "Таран", "Взрыв", "Рикошет", "все усиления по 2"]
 var bell: Callable                    # звук: имя
 
 func _ready() -> void:
@@ -81,6 +85,13 @@ func _tap(what: String) -> void:
 	elif what == "tour":
 		tour = (tour + 1) % TOUR.size()
 		while tour > 0 and not ladder.has_arena(tour - 1): tour = (tour + 1) % TOUR.size()
+	elif what == "version":
+		knocks += 1
+		if knocks >= 5: master = true
+	elif what.begins_with("lab_") and what != "lab_out":                     # мастерская: выбор по кругу
+		var k := what.trim_prefix("lab_")
+		lab[k] = (lab[k] + 1) % {"league": 5, "arena": 5, "forge": BUILD.size(), "god": 2, "meter": 2}[k]
+		if k == "league": ladder.jump(lab.league)
 	elif what in ["looks", "free"]: open(what)
 	elif what == "back":
 		if screen == "looks": ladder.save()
@@ -171,6 +182,8 @@ func _draw() -> void:
 			_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Разминка", "drill", not ladder.drill and ladder.fights == 0, 23)
 			_btn(Rect2(o + Vector2(2 * bw + 24, 590), Vector2(bw, 78)), "Вольный бой", "free", false, 23)
 			_text(hud.font, o + Vector2(0, 694), "Версия " + VERSION, 16, Color(DIM, 0.7), 1)
+			areas.append([Rect2(o + Vector2(-20, 674), Vector2(140, 46)), "version"])
+			if master: _btn(Rect2(o + Vector2(half - 220, 676), Vector2(220, 40)), "Мастерская", "lab", false, 20)
 			_next(Rect2(o + Vector2(half + 44, 52), Vector2(w - half - 44, 616)), "В бой")
 		"result": _result(o, w, half)
 		"looks": _looks(o, w)
@@ -184,13 +197,37 @@ func _draw() -> void:
 			_btn(Rect2(r.position + Vector2(0, 90), r.size), "Арена: " + TOUR[tour], "tour", false, 26)
 			_btn(Rect2(r.position + Vector2(0, 196), Vector2(520, 88)), "В бой", "play_free", true, 34)
 			_btn(Rect2(r.position + Vector2(0, 300), r.size), "Назад", "back", false, 26)
+		"lab": _lab(o, w)
 		"pause":
 			_seal(Vector2(s.x / 2, o.y + 330), 330, Color(1, 1, 1, 0.95))
 			draw_rect(Rect2(s.x / 2 - 260, o.y + 262, 520, 232), INK)
 			_text(hud.bold, Vector2(s.x / 2, o.y + 200), "Пауза", 62, BONE)
 			var r := Rect2(s.x / 2 - 230, o.y + 290, 460, 88)
 			_btn(r, "Продолжить", "resume", true, 32)
-			_btn(Rect2(r.position + Vector2(0, 106), Vector2(460, 74)), "Сдаться: 4-е место" if mode == 1 else "В меню", "quit", false, 26)
+			_btn(Rect2(r.position + Vector2(0, 106), Vector2(460, 74)), "Сдаться: 4-е место" if mode == 1 else ("В мастерскую" if mode == 3 else "В меню"), "quit", false, 26)
+
+## Мастерская: всё открыто, очки и рекорды игрока не меняются.
+func _lab(o: Vector2, w: float) -> void:
+	_text(hud.bold, o + Vector2(0, 62), "Мастерская", 56, BONE, 1)
+	_text(hud.font, o + Vector2(w, 62), "Открыто всё. Твой настоящий ранг не меняется", 22, DIM, 2)
+	var left := 360.0
+	draw_rect(Rect2(o + Vector2(0, 112), Vector2(left, 440)), CARD)
+	_cup(lab.league, o + Vector2(left / 2, 252), 250)
+	_text(hud.bold, o + Vector2(left / 2, 404), WeightLadder.LEAGUES[lab.league], 27, BONE, 0, left - 24)
+	_text(hud.font, o + Vector2(left / 2, 438), "Сила соперников: %d из 100" % int(WeightLadder.RANKS[lab.league * 2 + 1][2] * 100), 20, DIM)
+	_btn(Rect2(o + Vector2(16, 468), Vector2(left - 32, 68)), "Другая лига", "lab_league", false, 24)
+	var x := left + 32
+	var rows := [
+		["Арена", WeightLadder.ARENAS[lab.arena], "lab_arena"], ["Боец на старте", BUILD[lab.forge], "lab_forge"],
+		["Бессмертие", "включено" if lab.god else "выключено", "lab_god"], ["Счётчик кадров", "включён" if lab.meter else "выключен", "lab_meter"]]
+	for i in rows.size():
+		var y := 112.0 + i * 112
+		_text(hud.font, o + Vector2(x, y + 48), rows[i][0], 25, DIM, 1)
+		_btn(Rect2(o + Vector2(x + 250, y + 6), Vector2(w - x - 250, 84)), rows[i][1], rows[i][2], false, 28)
+	var bw := (left - 12) / 2
+	_btn(Rect2(o + Vector2(0, 590), Vector2(bw, 78)), "Выйти", "lab_out", false, 24)
+	_btn(Rect2(o + Vector2(bw + 12, 590), Vector2(bw, 78)), "Меню лиги", "home", false, 24)
+	_btn(Rect2(o + Vector2(x, 590), Vector2(w - x, 78)), "В бой", "play_lab", true, 36)
 
 ## Знак ранга, полоса и что откроется дальше.
 func _rank(at: Vector2, w: float, pts: float, rank: int, flash := 0.0) -> void:
@@ -261,8 +298,8 @@ func _result(o: Vector2, w: float, half: float) -> void:
 	_text(hud.bold, o + Vector2(0, 74), head, 62, BONE, 1, half - 200 if head == "Победа!" else half)
 	if mode != 1 or won.is_empty():                   # вольный бой и разминка: только цифры
 		for i in lines.size(): _text(hud.font, o + Vector2(0, 150 + i * 36), lines[i], 24, DIM, 1, w)
-		_btn(Rect2(o + Vector2(0, 590), Vector2(240, 78)), "В меню", "home")
-		_btn(Rect2(o + Vector2(260, 590), Vector2(w - 260, 78)), "Ещё бой" if mode == 2 else "В бой", "play_free" if mode == 2 else "fight", true, 34)
+		_btn(Rect2(o + Vector2(0, 590), Vector2(240, 78)), "В мастерскую" if mode == 3 else "В меню", "lab" if mode == 3 else "home")
+		_btn(Rect2(o + Vector2(260, 590), Vector2(w - 260, 78)), "Ещё бой" if mode >= 2 else "В бой", {2: "play_free", 3: "play_lab"}.get(mode, "fight"), true, 34)
 		return
 	var y := 134.0
 	var edge := half - (222.0 if head == "Победа!" else 0.0)

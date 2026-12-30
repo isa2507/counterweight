@@ -96,7 +96,7 @@ const frost = () => { seed = 29; const F = mk(15 * P, 9 * P); g = F.getContext('
 const F5 = frost();
 
 // ---------- атлас: клетки 320 px, 200 px на клетку поля ----------
-const C = 320, A = mk(C * 7, C * 9), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
+const C = 320, A = mk(C * 7, C * 10), at = (i, f) => { const G = mk(C, C); g = G.getContext('2d'); g.translate(C / 2, C / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; f(); A.getContext('2d').drawImage(G, (i % 7) * C, floor(i / 7) * C) };
 const steel = (x, y, r) => rad(x - r * .35, y - r * .4, r * 1.6, [0, '#a39ca6'], [.35, '#77707a'], [.8, '#3f3a42'], [1, '#2a262c']);
 // бойцы смотрят вправо
 at(0, () => { g.filter = 'blur(10px)'; ell(.02, .02, .42, .46, '#080608c0'); g.filter = 'none' });
@@ -283,6 +283,17 @@ at(62, () => { // вспышка удара: рваная звезда, впра
 	seed = 83; g.filter = 'blur(2px)'; const z = (r, k) => { const p = []; for (let i = 0; i < 26; i++) { const a = i * TAU / 26, far = (i % 2 ? .3 : 1) * rr(.75, 1.05), e = 1 + .5 * cos(a); p.push([r * far * e * .52 * cos(a), r * far * e * .52 * sin(a)]) } poly(p, k) }; z(1, '#ffffff66'); z(.78, '#ffffffcc'); z(.5, '#fff'); g.filter = 'none' });
 
 // ---------- портреты: шлемы спереди, 0 - твой ----------
+// ---------- заготовки для кнопок и делений: круг и дуги готовой картинкой, чтобы видеокарта не строила их заново каждый кадр ----------
+at(63, () => disc(0, 0, .75, '#fff'));
+at(64, () => arc(0, 0, .735, 0, TAU, '#fff', .025));
+at(65, () => arc(0, 0, .72, 0, TAU, '#fff', .06));
+at(66, () => { g.lineCap = 'butt'; for (let n = 0; n < 3; n++) { const a = -PI / 2 + (n - 1.5) * .62 + .05; arc(0, 0, .82 * .8, a, a + .52, '#fff', .17 * .8) } });
+at(67, () => { g.lineCap = 'butt'; for (let n = 0; n < 3; n++) { const a = -PI / 2 + n * TAU / 3 + .06; arc(0, 0, .69, a, a + TAU / 3 - .12, '#fff', .09) } });
+for (const [k, sd] of [[68, 41], [69, 97]]) at(k, () => { // брызги: летят в сторону +X, по краям капли
+	seed = sd; const drop = (x, y, r, a, l) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#fff'; g.beginPath(); g.ellipse(0, 0, r * l, r, 0, 0, TAU); g.fill(); g.restore() };
+	for (let i = 0; i < 9; i++) drop(rr(-.30, .02), rr(-.13, .13), rr(.05, .13), rr(-.6, .6), rr(1, 1.5));
+	for (let i = 0; i < 46; i++) { const q = rnd() ** 1.4, a = rr(-1.05, 1.05) * (1.15 - q * .5), d = -.18 + q * .88; drop(-.1 + d * cos(a), d * sin(a) * 1.05, rr(.008, .045) * (1.25 - q), a, rr(1.2, 3.4)) }
+	for (let i = 0; i < 5; i++) { const a = rr(-.5, .5), x = rr(.1, .3); g.strokeStyle = '#fff'; g.lineWidth = rr(.012, .03); g.beginPath(); g.moveTo(-.05, 0); g.lineTo((x + .3) * cos(a), (x + .3) * sin(a)); g.stroke() } });
 const E = 320, B = mk(E * 3, E * 3), face = (i, f) => { const G = mk(E, E); g = G.getContext('2d'); g.translate(E / 2, E / 2); g.scale(200, 200); g.lineCap = 'round'; g.lineJoin = 'round'; bust(); f(); B.getContext('2d').drawImage(G, (i % 3) * E, floor(i / 3) * E) };
 const K = '#110e11', shine = '#f4ecf4';
 const path = (p, f, o = .035) => { g.beginPath(); p(); g.closePath(); g.strokeStyle = K; g.lineWidth = o * 2; g.stroke(); g.fillStyle = f; g.fill() };

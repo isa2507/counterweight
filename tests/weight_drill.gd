@@ -30,6 +30,12 @@ func _initialize() -> void:
 			if g.lesson == g.DODGE:                    # стоит; увидел бросок и через 0,25 с коротко тапнул
 				see = see + 1 if z.incoming(me, 60) >= 0 else 0
 				inp[0] = [0, 0, int(see >= 15 and see < 19), -1, 0, 0]
+			if g.lesson == g.DODGE + 1:                # то же, а вернувшееся раскалённым сразу бросает
+				if see >= 15 or z.incoming(me, 60) >= 0: see = see + 1 if see < 19 else 0
+				else: see = 0
+				inp[0] = [0, 0, int(see >= 15 and see < 19), -1, 0, 0]
+				if z.cores[0].warm > 0 and z.cores[0].state == Weight.HOME or me.core == 0 and z.cores[0].wound < 15 and see == 0: inp[0] = [0, 0, 1, 0, 0, 0]
+				elif me.core == 0 and see == 0: inp[0] = [0, 0, 0, 0, 0, 0]
 			if g.lesson == 3: inp[0][5] = int(z.can_pull(me))
 			z.step(inp)
 			for p in z.players:

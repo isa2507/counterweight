@@ -68,6 +68,7 @@ window.keepLadder = t => { try { localStorage.setItem('ladder', t) } catch { } w
 const cloud = (async () => {
   if (!window.claude || !claude.use) return;
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  if (user) user.isOwner().then(v => { window.creator = !!v }).catch(() => { }); // хозяину страницы сразу видна мастерская
   const id = db && user && await user.id();
   if (!id) return;
   const d = db.doc('data/users/' + id + '/ladder');

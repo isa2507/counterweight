@@ -38,9 +38,6 @@ var thrown := 0               # сколько бросков уже сдела�
 var thrown_at := 0            # и когда был последний
 var brave := {}               # решил ли отбирать это ядро
 var parry := {}               # решил ли сбить его своим
-var plot := 0                 # держу врага на цепи: сколько ещё думаю, куда швырнуть
-var fight_back := -1          # сам на цепи: через сколько отвечу
-var flings := true            # для замеров: швыряет ли
 var parries := true           # для замеров: сбивает ли ядра
 var dist := PackedInt32Array()
 var from := PackedInt32Array()
@@ -57,7 +54,7 @@ func _init(id: int, s: int, k: float) -> void:
 	me = id
 	skill = k
 	rng.seed = s
-	react = int(lerpf(30, 13, k))
+	react = int(lerpf(32, 10, k))
 	side = 1 if rng.randf() < 0.5 else -1
 	sleep = rng.randi_range(20, 60)
 	_mood()
@@ -74,8 +71,8 @@ func think(sim: Weight) -> Array:
 	hurry = 100.0 / float(sim.rules.heat_up[p.up[Weight.HEAT]])
 	plan -= 1
 	var here := Weight.cell(p.x, p.y)
-	if plan <= 0 or here == goal:
-		plan = 12 + me                                # у каждого свой ритм: тяжёлый расчёт не попадает всем в один кадр
+	if (plan <= 0 or here == goal) and sim.tick % 4 == me:      # тяжёлый расчёт в один кадр делает только один бот
+		plan = 12
 		_danger(sim)
 		_flood(sim, here)
 		goal = _spot(sim, p) if tutor else _choose(sim, p, here)
@@ -86,14 +83,7 @@ func think(sim: Weight) -> Array:
 		_lesson(sim, p)
 		return [int(go.x * 60), int(go.y * 60), int(press), aim, 0, 0]
 	var foe := _nearest(sim, p)
-	if p.prey >= 0:
-		_fling(sim, p)
-		return [int(go.x * 100), int(go.y * 100), int(press), aim, 0, 0]
-	plot = 0
-	if p.grip >= 0: _escape(sim, p)
-	else:
-		fight_back = -1
-		_hands(sim, p, foe)
+	_hands(sim, p, foe)
 	var grab := 0
 	var c := _threat(sim, p)
 	if c != null:
@@ -107,36 +97,6 @@ func think(sim: Weight) -> Array:
 			go = _aside(sim, p, c, Vector2(c.vx, c.vy))
 			if parry.get(c.id, false) and c.state == Weight.FLY: _counter(sim, p, c)
 	return [int(go.x * 100), int(go.y * 100), int(press), aim, grab, int(jump)]
-
-## Враг на цепи: оглядеться и швырнуть туда, где ему больнее. Слабый бот швыряет куда попало.
-func _fling(sim: Weight, p: Weight.Player) -> void:
-	if plot == 0:
-		plot = int(rng.randf_range(0.8, 1.5) * lerpf(54, 24, skill))
-		press = false
-		if not flings: plot = 9999
-		return
-	plot = maxi(1, plot - 1)
-	press = plot < 9 and plot > 1
-	if plot != 8: return
-	var q := sim.players[p.prey]
-	var best := -1.0
-	for n in 16:
-		var a := (n * 256 + 128 * (me % 2)) & (Weight.N - 1)
-		var way := sim.sling_path(q, a, sim.rules.sling[p.up[2]], me)
-		var v := rng.randf() * lerpf(3.0, 0.4, skill)
-		v += 1.6 * way.dmg
-		if way.foe >= 0 and sim.players[way.foe].safe < 10: v += 1.4
-		if way.steam: v += 1.5
-		if v > best:
-			best = v
-			aim = a
-
-## Сам на цепи: опомниться и ударить в ответ.
-func _escape(sim: Weight, p: Weight.Player) -> void:
-	if fight_back < 0: fight_back = 15 + int(sim.rules.daze) + int(rng.randf_range(0.0, 1.0) * react) if rng.randf() < lerpf(0.3, 1.0, skill) else 999
-	fight_back = maxi(0, fight_back - 1)
-	press = fight_back < 15 and fight_back > 1
-	aim = Weight.angle(sim.players[p.grip].x - p.x, sim.players[p.grip].y - p.y)
 
 ## Летит в меня: сбить своим ядром.
 func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> void:
@@ -258,7 +218,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 			var theirs := sim.level(sim.cores[q.core].heat) if q.core >= 0 else 0
 			if not armed or (weak and theirs >= 2): v -= maxf(0, 5.0 - d) * 1.5          # без ядра в ближний бой не лезут
 			else:                                           # держаться на расстоянии верного броска и давить слабых
-				var need: float = (5.4 if weak else 4.6) - 1.4 * late_ + gap + 0.5 * p.up[Weight.CHAIN]
+				var need: float = (5.4 if weak else 4.6) - 1.4 * late_ + gap + 0.5 * p.up[Weight.CHAIN] + (0.8 if skill > 0.65 and theirs > 0 else 0.0)
 				var pull: float = rush + 3.0 * war + 6.0 * late_ + 0.7 * power + (2.0 if q.hp < p.hp else 0.0) + (3.0 if sim.cores[q.id].by != q.id or not sim.cores[q.id].state in [Weight.HOME, Weight.HOLD] else 0.0)
 				if sim.duel > 0: pull += 4.0
 				v += pull * clampf(1.0 - absf(d - need) / 9.0, 0, 1)
@@ -310,9 +270,15 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			return
 		else: steady = 0
 		var lv := sim.level(sim.cores[p.core].heat)
+		var prize := foe != null and sim.players.any(func(q): return q.id != me and q.alive and q.tied > 8 and q.safe == 0 and absi(Weight.turn(Weight.angle(q.x - p.x, q.y - p.y) - aim)) < 160)
 		var close := foe != null and sim.near(p, foe.x, foe.y, 24000)
-		if steady > react / 3 and (lv >= want or p.core != me or (close and lv >= 2 and load_[2] < 3.0) or (foe != null and foe.hp <= lv and not foe.shield)): _loose()
-		elif to < 0 and lv >= 2 and sim.cores[p.core].over > 60: _loose()
+		# опытный бросает наверняка: вблизи или когда соперник занят и не увернётся, иначе держит и пугает
+		var sure: bool = skill < 0.65 or foe == null or sim.near(p, foe.x, foe.y, 30000) or foe.core >= 0 or foe.tied > 0 or foe.open > 0 or foe.kx != 0 or sim.cores[p.core].over > 50
+		if steady > react / 3 and ((lv >= want and sure) or p.core != me or (close and lv >= 2 and load_[2] < 3.0) or (foe != null and foe.hp <= lv + (int(sim.rules.pay) if foe.tied > 20 else 0) and not foe.shield)): _loose()
+		elif to >= 0 and prize and steady > 1 and sim.cores[p.core].wound >= sim.rules.wind: _loose()      # враг пойман на промахе: бить, не дожидаясь силы
+		elif to < 0 and lv == 3 and sim.cores[p.core].over > 60:      # цели нет: опытный гасит ядро, новичок бросает в пустоту и платит
+			_loose()
+			if rng.randf() < skill: aim = Weight.CANCEL
 		return
 	press = false
 	jump = pulls and p.pull_cd == 0 and _leap(sim, p, c, foe)
@@ -333,6 +299,12 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			if s.distance_to(Vector2(q.x, q.y)) < 5500 and rng.randf() < 0.12 * skill * yanks:
 				press = true
 				sleep = 12
+				return
+	if c.state == Weight.HOME and c.by == me and rng.randf() < 0.25 * skill:      # кого-то держит цепь после промаха: миг для удара
+		for q in sim.players:
+			if q.id != me and q.alive and q.tied > 24 and q.safe == 0 and sim.near(p, q.x, q.y, sim.reach(p)) and _line(sim, p, Weight.angle(q.x - p.x, q.y - p.y), 1, Vector2(q.x, q.y)):
+				job = -1
+				_start(p, q)
 				return
 	if sleep > 0: return
 	match c.state:
@@ -391,12 +363,14 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 	for q in sim.players:
 		if q.id == me or not q.alive or q.safe > 40: continue
 		var d := Vector2(q.x - p.x, q.y - p.y)
-		if d.length() > sim.reach(p) + 6000 or d.length() * (1.0 + 0.4 * q.hp) > best: continue
+		var worth := d.length() * (1.0 + 0.4 * q.hp) * (0.5 if q.tied > 15 else 1.0)      # пойманный на промахе - лучшая цель
+		if skill > 0.65 and (q.core >= 0 or sim.cores[q.id].state != Weight.HOME): worth *= 0.7      # занятый хуже уворачивается
+		if d.length() > sim.reach(p) + 6000 or worth > best: continue
 		var t := d.length() / v
 		var lead := d + Vector2(q.vx, q.vy) * t * clampf(skill * 1.15, 0, 1)
 		var a := Weight.angle(int(lead.x), int(lead.y))
 		if not _line(sim, p, a, lv, Vector2(p.x, p.y) + lead): continue
-		best = d.length() * (1.0 + 0.4 * q.hp)
+		best = worth
 		_to = a
 	if _to < 0 and sim.cells.has(Weight.POST): _to = _bank(sim, p, lv)
 	return _to
@@ -405,7 +379,7 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 var _way := -1
 var _way_at := -99
 func _bank(sim: Weight, p: Weight.Player, lv: int) -> int:
-	if sim.tick - _way_at < 24: return _way
+	if sim.tick - _way_at < 24 or sim.tick % 4 != me: return _way
 	_way_at = sim.tick
 	_way = -1
 	if rng.randf() > skill: return -1
@@ -417,7 +391,7 @@ func _bank(sim: Weight, p: Weight.Player, lv: int) -> int:
 		for off: float in [-2600.0, 0.0, 2600.0]:
 			var to := d + d.normalized().orthogonal() * off
 			var a := Weight.angle(int(to.x), int(to.y))
-			var pts: PackedVector2Array = sim.path(p.x, p.y, a, lv, sim.reach(p)).pts
+			var pts: PackedVector2Array = sim.lane(p, a, lv).pts
 			for q in sim.players:
 				if q.id == me or not q.alive or q.safe > 40: continue
 				for k in range(1, pts.size() - 1):
@@ -427,7 +401,8 @@ func _bank(sim: Weight, p: Weight.Player, lv: int) -> int:
 	return -1
 
 func _line(sim: Weight, p: Weight.Player, a: int, power: int, to: Vector2) -> bool:
-	var way := sim.path(p.x, p.y, a, power, sim.reach(p))
+	var way := sim.lane(p, a, power)
+	if sim.mark(p, power) == Weight.HEAT and way.pts[way.pts.size() - 1].distance_to(to) < sim.rules.burst: return true      # заденет взрывом
 	for k in way.pts.size() - 1:
 		if Geometry2D.get_closest_point_to_segment(to, way.pts[k], way.pts[k + 1]).distance_to(to) < 5000: return true
 	return false
@@ -465,11 +440,11 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		var v := Vector2(c.vx, c.vy)
 		if v.length_squared() < 1.0: continue
 		var t := d.dot(v) / v.length_squared()
-		if t < 0 or t > 60 or (d - v * t).length() > 8000: continue
+		if t < 0 or t > lerpf(50, 80, skill) or (d - v * t).length() > 8000: continue
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
-			parry[c.id] = parries and sim.rules.rally and rng.randf() < 0.65 * skill + parry_
-			brave[c.id] = grabs and rng.randf() < lerpf(-0.25, 0.30, skill) + brave_
+			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
+			brave[c.id] = grabs and rng.randf() < lerpf(-0.25, 0.20, skill) + brave_
 		if sim.tick - seen[c.id] >= react: return c
 	for q in sim.players:                          # чужой прицел лёг на меня: уйти с линии
 		if q.id == me or not q.alive or q.core < 0: continue
@@ -487,6 +462,22 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 func _aside(sim: Weight, p: Weight.Player, c: Weight.Core, v: Vector2) -> Vector2:
 	var d := Vector2(p.x - c.x, p.y - c.y)
 	if v.length() < 1.0: v = d
+	if skill > 0.65:                                 # опытный смотрит, где за шаг-другой уйдёт дальше всего от линии удара
+		var n := v.orthogonal().normalized()
+		var best := -1.0
+		var out := Vector2.ZERO
+		for k in 8:
+			var w := Vector2.from_angle(k * PI / 4)
+			var q := Vector2(p.x, p.y)
+			for s in 4:
+				var r := q + w * 2600.0
+				if sim._blocked(int(r.x), int(r.y)): break
+				q = r
+			var far := absf((q - Vector2(c.x, c.y)).dot(n))
+			if far > best:
+				best = far
+				out = w
+		return out
 	var off := d - v * d.dot(v) / maxf(1.0, v.length_squared())
 	var way := off.normalized() if off.length() > 500 else (v.orthogonal() * side).normalized()
 	for w: Vector2 in [way, -way]:
