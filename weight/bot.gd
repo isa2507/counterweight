@@ -68,7 +68,7 @@ var _threat_stamp := {}
 var _recall_enemy := -1
 var _recall_since := -1
 var _recall_check := -99
-var bank_plans := 0               # измерение только для QA; никаких преимуществ в симуляторе
+var bank_plans := 0               # счётчик для замеров
 var recall_plans := 0
 var exchange_at := 0             # последний настоящий боевой обмен, не бросок по ящику
 
@@ -157,7 +157,17 @@ func think(sim: Weight) -> Array:
 		var way := _dive(sim, p, go) if dashes and sim.can_dash(p) else Vector2.ZERO
 		if way == Vector2.ZERO: dash = 0
 		else: go = way
-	return [int(go.x * 100), int(go.y * 100), int(press), aim, grab, int(jump), dash]
+	var eyes := aim
+	if pc and p.core < 0 and not press and grab == 0 and p.grab == 0: eyes = _look(sim, p, foe, go)
+	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash]
+
+## Куда смотрит, пока руки свободны: на соперника, как человек с мышью, а вдали от всех - куда идёт. Голова поворачивается не мгновенно.
+func _look(sim: Weight, p: Weight.Player, foe: Weight.Player, go: Vector2) -> int:
+	var to := go
+	if foe != null and sim.near(p, foe.x, foe.y, 80000): to = _position(sim, foe) - Vector2(p.x, p.y)
+	if to.length_squared() < 0.01: return p.face
+	var off := Weight.turn(Weight.angle(int(to.x * 100), int(to.y * 100)) - p.face)
+	return (p.face + clampi(off, -190, 190)) & (Weight.N - 1)
 
 ## Кадры наблюдения для PC. Движение цели оценивается по старой видимой скорости, не по её следующему вводу.
 func _sample(sim: Weight, q: Weight.Player) -> Array:

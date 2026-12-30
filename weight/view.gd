@@ -82,6 +82,9 @@ var box := Rect2(0, 0, 1280, 720)
 var zoom := 0.0
 var focus := Rect2(0, 0, 15, 9)
 var aim_look := Vector2.ZERO     # большое поле: камера чуть заглядывает туда, куда целишься
+var gaze := Vector2.INF          # мышь и правый стик: куда от бойца смотрит курсор, в клетках. INF - играют пальцем
+var turned := []                 # соперники поворачиваются плавно
+var stand := Vector2.ZERO        # где боец на экране без учёта дрожи камеры: от этой точки считается прицел
 var clock := 0.0
 var step_ := [0.0, 0.0, 0.0, 0.0]
 var coach := false               # разминка: кольцо сжимается к мигу отбора
@@ -169,11 +172,13 @@ func start(s: Weight) -> void:
 	abyss.region_rect = Rect2(Vector2.ZERO, Vector2(s.W + 18, s.H + 14) * deep)
 	_shore()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
-	flash.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear()
+	flash.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear(); turned.clear()
+	gaze = Vector2.INF
 	for i in s.PLAYERS:
 		for a: Array in [flash, tumble, whirl, step_]: a.append(0.0)
 		tumble_way.append(1.0)
 		jolt.append({})
+		turned.append(s.players[i].face * TAU / Weight.N)
 	stamps.clear(); bursts.clear(); junk.clear(); scuffs.clear(); quakes.clear()
 	kick = Vector2.ZERO; kick_v = Vector2.ZERO; punch = 0.0; dim = 0.0
 	trails.clear()
@@ -545,6 +550,7 @@ func _process(dt: float) -> void:
 		var fast := sqrt(p.kx * p.kx + p.ky * p.ky)
 		if (p.alive or p.wreck > 0) and fast > 700: tumble[i] += dt * tumble_way[i] * minf(22.0, fast / 110.0)
 		else: tumble[i] = lerp_angle(tumble[i], 0.0, minf(1.0, dt * 12.0))
+		turned[i] = lerp_angle(turned[i], p.way() * TAU / Weight.N, 1.0 - exp(-dt * 26.0))
 	for q: Dictionary in quakes: q.t += dt
 	if not quakes.is_empty():
 		quakes = quakes.filter(func(q): return q.t < 0.55)
@@ -617,14 +623,15 @@ func _process(dt: float) -> void:
 	if follow:
 		var p := sim.players[me]
 		var on := Vector2.from_angle(p.aim * TAU / Weight.N) if not tactical and p.alive and p.core >= 0 and p.aim >= 0 else Vector2.ZERO
-		aim_look = aim_look.lerp(on * 1.3, minf(1, dt * 3.0))
+		if tactical and gaze.is_finite() and p.alive: on = (gaze * 0.13).limit_length(0.85) * motion_scale      # курсор далеко - видно дальше в его сторону
+		aim_look = aim_look.lerp(on * 1.3, 1.0 - exp(-dt * (4.5 if tactical else 3.0)))
 		want = _window(want)
 	# При переключении ввода сразу показываем весь действующий пол. После обвала
 	# мягко приближаемся, но не качаем и не двигаем кадр за курсором.
 	if tactical != _last_tactical:
 		focus = want
 		_last_tactical = tactical
-	var quick := 1.0 - exp(-dt * 9.0) if follow and sim.players[me].alive else minf(1, dt * (3.3 if tactical else 1.6))
+	var quick := 1.0 - exp(-dt * (15.0 if sim.pc else 9.0)) if follow and sim.players[me].alive else minf(1, dt * (3.3 if tactical else 1.6))
 	focus.position += (want.get_center() - focus.get_center()) * quick
 	var mid_ := focus.get_center()
 	focus.size = focus.size.lerp(want.size, minf(1, dt * (2.5 if tactical else 1.6)))
@@ -638,10 +645,12 @@ func _process(dt: float) -> void:
 		# Предел 1.7× первоначального масштаба: даже финал островка не превращается в крупный план.
 		cap = 1.7 * minf(area.size.x / (sim.W + 1.3), area.size.y / (sim.H + 1.3))
 	zoom = minf(minf(area.size.x / size.x, area.size.y / size.y), cap if lens.size.x == 0 and not follow else 1e9)
-	var impulse := punch * motion_scale * (0.0 if desktop else 1.0)
+	var feel := motion_scale * (0.65 if desktop else 1.0)      # на большом экране та же отдача заметнее
+	var impulse := punch * feel
 	world.scale = Vector2(zoom, zoom) * (1.0 + impulse)
 	var off := (Vector2(sin(clock * 71.0), cos(clock * 83.0)) * shake + kick - punch_at * punch) * zoom
-	world.position = area.get_center() - f.get_center() * zoom + off * motion_scale * (0.0 if desktop else 1.0)
+	world.position = area.get_center() - f.get_center() * zoom + off * feel
+	stand = area.get_center() + (pos(me) - f.get_center()) * zoom
 	if lens.size.x == 0 and not follow and not desktop: world.position.x -= minf(26.0 if ring == null else 34.0, (box.size.x - f.size.x * zoom) * 0.10)
 	if lens.size.x == 0 and not follow and not desktop: world.position.y -= minf(56.0, maxf(0.0, box.size.y - f.size.y * zoom - 90.0) * 0.35)
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
@@ -983,8 +992,9 @@ func _lanes(l: Node2D) -> void:
 		if clean or p.core < 0 or not p.alive or (p.core != p.id and not p.down): continue
 		if p.id == me and p.aim < 0 and p.core == me: continue
 		var power := sim.level(sim.cores[p.core].heat)
-		var way := sim.lane(p, p.way(), power)
 		var mine := p.id == me
+		var to := Weight.angle(int(gaze.x * 1000), int(gaze.y * 1000)) if mine and sim.pc and gaze.is_finite() and p.down and not p.late else p.way()
+		var way := sim.lane(p, to, power)
 		var on := aim_target(sim, p, way, power, -1 if mine else me)
 		way.pts[0] = pos(p.id) * Weight.U
 		if mine:
@@ -1215,13 +1225,14 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 		var j: Dictionary = jolt[p.id]
 		var stay: Vector2 = j.at + j.d * 0.05 * j.k * sin(j.t * 110.0)
 		at = stay if j.t < j.hold else stay.lerp(at, minf(1.0, (j.t - j.hold) / 0.10))
-	var rot := p.face * TAU / Weight.N
+	var rot: float = p.face * TAU / Weight.N
+	if sim.pc: rot = gaze.angle() if p.id == me and gaze.is_finite() and p.dash == 0 else turned[p.id]      # свой смотрит на курсор без задержки
 	var col := TEAM[p.id]
 	var a := safe_alpha(p)
 	var hit_flash:float=flash[p.id]*(0.42 if tactical and reduce_flashes else 1.0)
 	var tint := Color(METAL[metals[p.id]], a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
 	var spin := p.core >= 0
-	if spin and p.aim >= 0: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
+	if spin and p.aim >= 0 and not sim.pc: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
 	rot += tumble[p.id]
 	if p.fall > 0: tint = Color(tint.darkened(0.35 * sunk), a)
 	var n: int = sim.rules.hp                      # пластины вокруг спины: сорванная оставляет место

@@ -31,6 +31,8 @@ func _initialize() -> void:
 	seed(4)                                            # одни и те же боты и арена: проверяем пальцы, а не удачу
 	game.opt["arena"] = "0"
 	game.opt["map"] = "0"
+	game.opt["classic"] = "1"                          # правила телефона, даже если проверка идёт на компьютере
+	game.hud.desk = false
 	for id: int in [0, 7, -1, -2, -1550254330, 2147483647, -2147483648]:
 		game.start(0)
 		game.wait = 0

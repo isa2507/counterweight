@@ -18,7 +18,7 @@ const LINE := Color("504139")
 const FONT = preload("res://assets/weight/menu/PlexRegular.ttf")
 const BOLD = preload("res://assets/weight/menu/PlexBold.ttf")
 const TITLE = preload("res://assets/weight/menu/BebasNeue.ttf")
-const VERSION := "18"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "19"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["обычные", "сильные", "чемпионские"]
 const TOUR := ["по очереди", "литейная", "котельная", "цех", "цепной док", "ледяная кузня"]
 var ladder: WeightLadder
@@ -27,7 +27,7 @@ var faces: Texture2D
 var cups: Texture2D
 var replay_ready := false
 var match_stats: Dictionary = {} # exact counts supplied by the simulation, never inferred percentages
-# Existing boolean keys remain backwards-compatible with saves from V14–V17.
+# Старые ключи «вкл/выкл» читаются и дальше: сохранения прежних версий не ломаются.
 const OPTIONS := ["sfx_on","music_on","assist","calm","tips"]
 const VOLUME_LEVELS := [25,50,75,100]
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
@@ -130,7 +130,7 @@ var t := 0.0                          # сколько экран открыт
 var last_paint := -1.0
 var hover_weights := {}
 var areas := []                       # [прямоугольник, что нажато]
-var audit_text := false               # QA only, record actual font metrics
+var audit_text := false               # для проверки: запомнить, где лежат надписи
 var audit_draw_time := false
 var draw_samples_usec: Array[int] = []
 var text_bounds: Array[Dictionary] = []

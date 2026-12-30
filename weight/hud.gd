@@ -305,19 +305,24 @@ func _desk(e: InputEvent) -> void:
 				fire_id = NOBODY
 				desk_release_dir = _desk_direction(e.position)
 				desk_release_pending = true
-		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
-			if fire_id == MOUSE:                             # передумал бросать
-				fire_id = NOBODY
-				far = false
-				tap = false
-				desk_release_pending = false
-				void_ = true
-			else: grab = true
+		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed: _ward(fire_id == MOUSE)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE, KEY_SHIFT: dash = true
 			KEY_E: leap = true
-			KEY_Q: grab = true
+			KEY_Q: _ward(fire_id == MOUSE)
+
+## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
+func _ward(charging: bool) -> void:
+	if not charging or sim == null or sim.players[0].core < 0 and sim.pc or sim.pc and sim.players[0].core == 0 and sim.incoming(sim.players[0], 26) >= 0:
+		grab = true
+		return
+	fire_id = NOBODY
+	joy_fire = false
+	far = false
+	tap = false
+	desk_release_pending = false
+	void_ = true
 
 ## The last deliberately used device owns gameplay; neutral drift never steals focus.
 func _switch_gamepad(on:bool,id:int=-1) -> void:
@@ -394,13 +399,7 @@ func _joy(e:InputEvent) -> void:
 			JOY_BUTTON_A:dash=true
 			JOY_BUTTON_LEFT_SHOULDER:leap=true
 			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
-				if joy_fire:
-					joy_fire=false
-					far=false
-					tap=false
-					desk_release_pending=false
-					void_=true
-				elif e.button_index==JOY_BUTTON_RIGHT_SHOULDER:grab=true
+				if joy_fire or e.button_index==JOY_BUTTON_RIGHT_SHOULDER:_ward(joy_fire)
 			JOY_BUTTON_Y:
 				if view!=null and sim!=null and sim.W>15 and ring==null:
 					view.close_camera=not view.close_camera
