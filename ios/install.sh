@@ -9,6 +9,11 @@ out=$HOME/Library/Developer/Xcode/DerivedData/Counterweight-iPhone
 log=$out/build.log
 stop() { echo; echo "СТОП: $1"; shift; for line in "$@"; do echo "  $line"; done; exit 1; }
 
+dev_mode() {
+  stop "на iPhone выключен режим разработчика" "На телефоне: Настройки, Конфиденциальность и безопасность, в самом низу «Режим разработчика»: включи." \
+    "Телефон перезагрузится. Разблокируй его, нажми «Включить» и введи код-пароль телефона." "Потом запусти скрипт снова."
+}
+
 [ -d "$dir/Counterweight.xcodeproj" ] || stop "не нашёл проект в $dir" "Распакуй архив двойным нажатием в «Загрузках» и запусти снова."
 cd "$dir" || exit 1
 mkdir -p "$out"
@@ -16,9 +21,7 @@ mkdir -p "$out"
 echo "1/5 Ищу телефон"
 phone=$(xcrun devicectl list devices 2>/dev/null | grep iPhone | grep -v unavailable | grep -oE '[0-9A-F]{8}-[0-9A-F]{16}' | head -1)
 [ -n "$phone" ] || stop "iPhone не виден" "Подключи кабель, разблокируй телефон и нажми на нём «Доверять»."
-if xcrun devicectl device info details --device "$phone" 2>/dev/null | grep -i developerModeStatus | grep -qi disabled; then
-  stop "на iPhone выключен режим разработчика" "Настройки, Конфиденциальность и безопасность, внизу «Режим разработчика»: включи." "Телефон перезагрузится. Разблокируй его, подтверди включение и запусти скрипт снова."
-fi
+xcrun devicectl device info details --device "$phone" 2>/dev/null | grep -iE 'developer ?mode' | grep -qi disabled && dev_mode
 
 echo "2/5 Ищу твою команду в Xcode"
 team=$(defaults read com.apple.dt.Xcode 2>/dev/null | grep -oE 'teamID = "?[A-Z0-9]{10}' | grep -oE '[A-Z0-9]{10}$' | sort -u | head -1)
@@ -27,14 +30,31 @@ team=$(defaults read com.apple.dt.Xcode 2>/dev/null | grep -oE 'teamID = "?[A-Z0
 
 echo "3/5 Собираю игру. Это несколько минут, телефон держи разблокированным"
 echo "    Если Mac спросит пароль для связки ключей, введи пароль от Mac и нажми «Разрешать всегда»"
-if ! xcodebuild -project Counterweight.xcodeproj -scheme Counterweight -configuration Release \
-  -destination "id=$phone" -destination-timeout 120 -derivedDataPath "$out" \
+xcodebuild -project Counterweight.xcodeproj -scheme Counterweight -configuration Release \
+  -destination "id=$phone" -destination-timeout 60 -derivedDataPath "$out" \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-  DEVELOPMENT_TEAM="$team" build >"$log" 2>&1; then
+  DEVELOPMENT_TEAM="$team" build >"$log" 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null; echo; exit 1' INT TERM
+t=0
+while kill -0 $pid 2>/dev/null; do                      # чтобы было видно, что дело идёт
+  case "$(grep -oE '^(Compile|Swift|Process|Copy|CpResource|Ld|CodeSign)' "$log" | tail -1)" in
+    "") now="жду телефон, он должен быть разблокирован" ;;
+    Ld) now="склеиваю игру" ;;
+    CodeSign) now="подписываю. Если надолго, поищи на Mac окно с паролем" ;;
+    *) now="собираю" ;;
+  esac
+  printf '\r    %d:%02d  %s\033[K' $((t / 60)) $((t % 60)) "$now"
+  sleep 1; t=$((t + 1))
+done
+echo
+if ! wait $pid; then
+  grep -q 'Developer Mode disabled' "$log" && dev_mode
   echo; echo "СТОП: сборка не прошла. Скопируй в чат всё, что ниже:"
-  grep -E 'error:|not installed|Developer Mode' "$log" | sort -u | head -15 | grep . || tail -25 "$log"
+  grep -E 'error:|not installed' "$log" | sort -u | head -15 | grep . || tail -25 "$log"
   exit 1
 fi
+trap - INT TERM
 
 echo "4/5 Ставлю на телефон"
 game=$out/Build/Products/Release-iphoneos/Counterweight.app
