@@ -53,6 +53,7 @@ var helm := 0                         # 0 свой, 1..8 шлем соперни
 var core := 0
 var metal := 0
 var drill := false                    # разминку прошёл
+var edge := false                     # и новую, по правилам «Выбей с арены»
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1
@@ -150,7 +151,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "count", "next", "arena", "shop"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "edge", "count", "next", "arena", "shop"]
 
 func pack() -> String:
 	var d := {}

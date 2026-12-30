@@ -459,8 +459,9 @@ func _drill(p: Weight.Player) -> void:
 	if done:
 		lesson += 1
 		seen = 0
-		if lesson > DRILL_LAST and not ladder.drill:
+		if lesson > DRILL_LAST and not ladder.edge:
 			ladder.drill = true
+			ladder.edge = true
 			ladder.save()
 		_sound("perfect", -6)
 		hud.shout("Есть!", 0.8)
@@ -479,6 +480,10 @@ func _coach_ring(p: Weight.Player) -> void:
 		return
 	nudge_t = maxi(0, nudge_t - 1)
 	if not hud.menu.tips: return
+	if mode != 3 and not ladder.edge:                  # кто знал старые правила, тоже должен узнать новые
+		if sim.tick == 20: _nudge("edge1", "Выбивай соперников за край. Чем меньше у бойца брони, тем дальше он летит. У каждого три жизни")
+		elif sim.tick == 420: _nudge("edge2", "РЫВОК: пока летишь, ядра проходят сквозь тебя")
+		elif sim.tick == 900: _nudge("edge3", "Вылетел за край, а ядро лежит на арене? Жми «К ЯДРУ», цепь вытащит")
 	if nudge_t > 0: hud.hint = nudge
 	elif mode == 3 or mode == 1 and ladder.fights > 2: return
 	elif p.throws == 0 and sim.tick < 900: hud.hint = "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"

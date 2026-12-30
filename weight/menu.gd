@@ -216,7 +216,9 @@ func _mode_link(r: Rect2, action: String, label: String) -> void:
 	else:
 		for rad in [14,8]: draw_arc(at, rad, 0, TAU, 34, BONE, 2.3, true)
 		draw_circle(at, 3, BONE, true, -1, true)
-	_text(hud.bold, r.get_center() + Vector2(17, -1), label, 24, BONE, 0, r.size.x - 72)
+	var fresh := action == "drill" and not ladder.edge       # новые правила стоит попробовать до боя
+	_text(hud.bold, r.get_center() + Vector2(17, -12 if fresh else -1), label, 24, BONE, 0, r.size.x - 72)
+	if fresh: _text(hud.bold, r.get_center() + Vector2(17, 17), "новые правила", 17, Color("ff5a36"), 0, r.size.x - 72)
 
 func _gear(at: Vector2) -> void:
 	areas.append([Rect2(at - Vector2(36,36), Vector2(72,72)), "settings"])
