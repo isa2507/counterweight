@@ -110,6 +110,7 @@ func _ready() -> void:
 	bold = _face(750)
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	pad.draw.connect(_draw_pad)
 	var g := GradientTexture2D.new()
 	g.width = 128

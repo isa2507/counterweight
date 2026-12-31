@@ -45,6 +45,7 @@ func _ready()->void:
 	view=WeightView.new()
 	overlay=CanvasLayer.new()
 	panel=Control.new()
+	panel.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	sound=AudioStreamPlayer.new()
 	add_child(view)
 	view.tactical=true

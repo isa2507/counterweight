@@ -35,6 +35,7 @@ func _init(hud: WeightHud) -> void:
 	plate = _fade([0.0, 0.22, 0.78, 1.0], [0.0, 0.72, 0.72, 0.0], Vector2(1, 0))
 	shade = _fade([0.0, 1.0], [0.62, 0.0], Vector2(0, 1))
 	for c: Control in [high, low]:
+		c.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS      # лица и ядра нарисованы крупно, а стоят мелко
 		c.set_anchors_preset(Control.PRESET_FULL_RECT)
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c.visible = false
@@ -369,8 +370,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	if hold:
 		var heat: float = sim.cores[p.core].heat
 		var lv := sim.level(sim.cores[p.core].heat)
-		_spr(ball, at, 47)
-		_spr(WeightView.CRACKS, at, 47, h.view.clock * 2.0, WeightView.hot(lv))
+		Heroes.shot(on_, ball, at, 22.0, Color.WHITE.lerp(WeightView.hot(lv), 0.45) if lv > 0 else Color.WHITE)
 		if sim.rules.block:                            # как у бойца: первое кольцо - сильный удар, второе - смертельный
 			var first: float = sim.rules.steps[1]
 			var full := clampf(heat / first, 0.0, 1.0)
@@ -389,7 +389,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 			var got := clampf((heat - a) / (b - a), 0, 1)
 			if got > 0.04: WeightView.arc(on_, at, R + 1.0, from, from + (TAU / 3 - 0.16) * got, WeightView.hot(lv), 6.0, 12)
 	else:
-		_spr(ball, at, 47, 0.0, Color(1, 1, 1, 0.22) if away else (Color.WHITE if can else dim))
+		Heroes.shot(on_, ball, at, 22.0, Color(1, 1, 1, 0.22) if away else (Color.WHITE if can else dim))
 		if away: _spr(WeightView.CHEVRON, at, 34, PI, BONE if can else dim)
 	if int(sim.rules.rim) > 0:                       # обод на ядре: одна пластина, та же, что нарисована вокруг него
 		var r := Rect2(at + Vector2(-21, R - 5.0), Vector2(42, 7))
