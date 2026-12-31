@@ -20,6 +20,7 @@ const LANE_V := 1500          # ядро за тик
 const WAVE_FAR := 56000       # докуда идёт топот
 const WAVE_V := 1350
 const TIME := {FIST: 68, BALL: 80, STOMP: 62}       # сколько замах виден до удара
+const SECOND := 50             # замах второго удара подряд
 const IDLE := {FIST: 78, BALL: 88, STOMP: 64}       # и сколько после него стоит
 
 var x := 0
@@ -42,7 +43,8 @@ var wave := 0                 # радиус кольца топота; 0 - не
 var waved := 0                # кого кольцо уже прошло, по биту на бойца
 var rest := 60                # до следующего удара
 var stomp := 240              # и до следующего топота
-var rage := false             # половина брони сбита: бьёт чаще
+var rage := false             # половина брони сбита: бьёт чаще, а кулаком - дважды подряд
+var again := false            # это уже второй удар кулаком
 var sums := PackedInt32Array()   # кто сколько снял
 
 func _init(s: Weight) -> void:
@@ -179,16 +181,23 @@ func _walk(s: Weight) -> void:
 		_wind(s, STOMP)
 	elif absi(off) > 520: return
 	elif d < FIST_FAR:
-		tx = p.x
-		ty = p.y
+		var to := _ahead(s, p, TIME[FIST], 24000)
+		tx = to.x
+		ty = to.y
 		_wind(s, FIST)
 	elif d < LANE_FAR - 15000:
-		ang = Weight.angle(dx, dy)
+		var to := _ahead(s, p, TIME[BALL] + d / LANE_V, 30000)
+		ang = Weight.angle(to.x - x, to.y - y)
 		far = _lane(s)
 		if far < 25000: return
 		_wind(s, BALL)
 	last = foe
 	foe = -1
+
+## Бьёт на упреждение: туда, куда боец добежит, если не свернёт. Стоящему - под ноги.
+func _ahead(s: Weight, p: Weight.Player, ticks: int, most_: int) -> Vector2i:
+	var k := ticks * (78 if rage else 100) / 100 * 7 / 10
+	return Vector2i(clampi(p.x + clampi(p.vx * k, -most_, most_), s.x0 + 5000, s.x1 - 5000), clampi(p.y + clampi(p.vy * k, -most_, most_), s.y0 + 5000, s.y1 - 5000))
 
 func _wind(s: Weight, what: int) -> void:
 	_go(what, TIME[what] * (78 if rage else 100) / 100)
@@ -216,6 +225,18 @@ func _slam(s: Weight) -> void:
 		var dy := p.y - ty
 		var d := maxi(1, Weight.root(dx * dx + dy * dy))
 		s._hit(p, _by(s, p), 2, "giant", dx * 1000 / d, dy * 1000 / d, p.x, p.y)
+	if rage and not again:                          # второй удар: замах короче, цель - кто теперь ближе
+		var q := _seek(s)
+		if q != null and s.near(q, x, y, FIST_FAR + 9000):
+			again = true
+			last = q.id
+			var to := _ahead(s, q, SECOND, 20000)
+			tx = to.x
+			ty = to.y
+			_go(FIST, SECOND)
+			s.events.append({"e": "giant_wind", "what": FIST, "x": x, "y": y})
+			return
+	again = false
 	_go(REST, IDLE[FIST])
 
 func _roll(s: Weight) -> void:

@@ -559,7 +559,7 @@ func _colossus(l: Node2D, g: Giant) -> void:
 	l.draw_set_transform(Vector2.ZERO)
 	WeightView.disc(l, v.atlas, at + Vector2(0.40, 0).rotated(face) * s + Vector2(0.08, 0.11), 0.47 * s, Color(0, 0, 0, 0.5 * a))
 	part(l, HEAD, at + Vector2(0.40, 0).rotated(face) * s, face + look, s, col)
-	if ready_: _arm(l, at, 1.0, face + (0.75 * minf(1.0, k * 1.6) if k < 0.9 else 0.75 * (1.0 - k) / 0.1), s * (1.0 + 0.20 * minf(1.0, k * 1.6)), col.lerp(Color(1.7, 0.95, 0.65), k * 0.7), 0.0)
+	if ready_ and (punch.is_empty() or punch.t > 0.34): _arm(l, at, 1.0, face + (0.75 * minf(1.0, k * 1.6) if k < 0.9 else 0.75 * (1.0 - k) / 0.1), s * (1.0 + 0.20 * minf(1.0, k * 1.6)), col.lerp(Color(1.7, 0.95, 0.65), k * 0.7), 0.0)
 	elif not punch.is_empty():                       # поршень выстрелил: штоки тянутся от плеча до кулака
 		var t: float = punch.t
 		var part_ := minf(1.0, t / 0.05) if t < 0.26 else 1.0 - (t - 0.26) / 0.36

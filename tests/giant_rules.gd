@@ -73,6 +73,24 @@ func _run() -> void:
 		if stay: ok("кто остался в круге, теряет 2", before - s.players[0].hp == 2, s.players[0].hp)
 		else: ok("кто вышел, цел", before == s.players[0].hp, s.players[0].hp)
 
+	# бегущему бьёт наперерез, в ярости бьёт дважды подряд
+	s = field()
+	run(s, Weight.COMING + 72)
+	g = s.giant
+	put(s, 0, -1.5, 3.0)
+	g.face = Weight.N / 4
+	g.rage = true
+	var aims := []
+	ev = []
+	for i in 300:
+		var out: Array = run(s, 1, func(_q): return [[60, 0, 0, 0, 0, 0, 0]] + idle(7))
+		ev += out
+		for e: Dictionary in out: if e.e == "giant_wind" and e.what == Giant.FIST: aims.append(g.tx - s.players[0].x)
+		if has(ev, "giant_slam") >= 2: break
+	ok("бьёт туда, куда бегут", aims.size() > 0 and aims[0] > 5000, aims)
+	var hits: Array = ev.filter(func(e): return e.e == "giant_slam").map(func(e): return e.at)
+	ok("в ярости второй кулак сразу за первым", hits.size() == 2 and hits[1] - hits[0] == Giant.SECOND, hits)
+
 	# ядро по полосе: колонна останавливает, шаг вбок спасает
 	s = field()
 	run(s, Weight.COMING + 72)
@@ -159,7 +177,7 @@ func _run() -> void:
 	for i in range(2, 8): s.players[i].alive = false
 	run(s, Weight.COMING + 10)
 	ok("когда остались двое, не приходит", s.giant == null and s.duel > 0)
-	s = field(5, {"giant": [120 * 60, 14, 5, 200]})
+	s = field(5, {"giant": [120 * 60, 16, 5, 200]})
 	ev = run(s, Weight.COMING + 320)
 	ok("не добили - остывает и уходит без награды", s.giant == null and has(ev, "giant_gone") == 1 and has(ev, "giant_down") == 0)
 

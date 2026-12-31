@@ -7,6 +7,8 @@ var W := 15
 var H := 9
 var me := 0
 var skill := 0.6
+var doze := false                # прозевал замах великана
+var nod := false                 # и событие арены
 var rng := RandomNumberGenerator.new()
 var react := 20               # тиков до ответа на угрозу
 var press := false
@@ -111,6 +113,8 @@ func think(sim: Weight) -> Array:
 		for e: Dictionary in sim.events:
 			if e.e in ["hit","clash","perfect"] and (e.get("p",-1)==me or e.get("by",-1)==me or e.get("q",-1)==me):
 				exchange_at=sim.tick
+			if e.e == "giant_wind": doze = rng.randf() < 0.55 * (1.0 - skill)      # загляделся: этот замах заметит поздно
+			elif e.e == "omen": nod = rng.randf() < 0.60 * (1.0 - skill)
 	sleep = maxi(0, sleep - 1)
 	if sim.giant != null: _mark(sim, p)
 	else: hunt = false
@@ -207,7 +211,8 @@ func _mark(sim: Weight, p: Weight.Player) -> void:
 	var d := Vector2(g.x - p.x, g.y - p.y).length()
 	var foe := _nearest(sim, p)
 	var busy := foe != null and sim.near(p, foe.x, foe.y, 36000)
-	hunt = d < 170000 and rng.randf() < (0.35 if busy else 0.72) + 0.15 * (rush - 1.0) - (0.25 if p.hp == 2 else 0.0)
+	var crowd := sim.players.filter(func(q: Weight.Player) -> bool: return q.alive and q.id != me and sim.near(q, g.x, g.y, 65000)).size()
+	hunt = d < 170000 and rng.randf() < (0.35 if busy else 0.72 if crowd < 3 else 0.25) + 0.15 * (rush - 1.0) - (0.25 if p.hp == 2 else 0.0)
 
 ## Место для охоты: пять клеток от великана, лучше со спины, и чтобы его было видно.
 func _stalk(sim: Weight, here: int) -> int:
@@ -242,7 +247,7 @@ func _brace(sim: Weight, p: Weight.Player) -> int:
 	if not fist and not ball and not ring:
 		if not g.winding() and g.wave == 0: brace = -1
 		return 0
-	if brace < 0: brace = int(rng.randf() < 0.25 + 0.65 * skill)
+	if brace < 0: brace = int(rng.randf() < (0.25 + 0.65 * skill) * (0.4 if doze else 1.0))
 	if brace == 0: return 0
 	if sim.can_dash(p): return 1
 	return 2 if ring and p.grab_cd == 0 and p.open == 0 else 0
@@ -443,7 +448,7 @@ func _impact(p: Weight.Player, c: Weight.Core, radius: int) -> float:
 
 ## Выбор соперника для продвижения: близкая видимая уязвимость, а не случайное блуждание.
 ## Большой бой идёт волнами. Сколько бойцов обычно ещё стоит на такой-то секунде: выбыло больше - боты осторожнее, меньше - злее.
-const TIDE := [Vector2(0, 8), Vector2(50, 8), Vector2(90, 6.9), Vector2(120, 6.2), Vector2(165, 4.8), Vector2(205, 3.5), Vector2(245, 2.2), Vector2(270, 1.5)]
+const TIDE := [Vector2(0, 8), Vector2(50, 8), Vector2(90, 7.0), Vector2(120, 6.4), Vector2(165, 5.1), Vector2(205, 3.9), Vector2(245, 2.6), Vector2(275, 1.6)]
 static func tide(second: float) -> float:
 	for k in range(1, TIDE.size()):
 		if second < TIDE[k].x: return remap(second, TIDE[k - 1].x, TIDE[k].x, TIDE[k - 1].y, TIDE[k].y)
@@ -453,7 +458,8 @@ func _fury(sim: Weight) -> float:
 	if not pc or sim.PLAYERS != 8 or sim.duel > 0: return 1.0
 	var left := 0
 	for q in sim.players: left += int(q.alive)
-	return clampf(0.45 + 0.45 * (left - tide(sim.tick / 60.0)), 0.06, 1.0)
+	var war := 0.4 if sim.giant != null and sim.giant.alive() else 1.0      # пока великан на поле, всем есть чем заняться
+	return maxf(0.06, clampf(0.45 + 0.45 * (left - tide(sim.tick / 60.0)), 0.06, 1.0) * war)
 
 func _seeks_exchange(sim: Weight) -> bool:
 	var patience := (270 if sim.duel>0 else int(lerpf(510,340,skill) / _fury(sim))) + int(maxf(0.0,greed-1.0)*45.0)
@@ -514,7 +520,7 @@ func _danger(sim: Weight) -> void:
 ## Событие арены: место видно заранее, слабый уходит в последний миг.
 func _beware(sim: Weight) -> void:
 	for p: Dictionary in sim.omen.parts:
-		if p.done or sim.omen.left(p) > int(lerpf(90, 190, skill)): continue
+		if p.done or sim.omen.left(p) > (34 if nod else int(lerpf(90, 190, skill))): continue
 		for i: int in p.cells: hot[i] = true
 
 func _spread(sim: Weight, at: Vector2, r: float) -> void:
@@ -527,7 +533,7 @@ func _shun(sim: Weight) -> void:
 	var g := sim.giant
 	if not g.alive(): return
 	_spread(sim, Vector2(g.x, g.y), Giant.BODY + 5000.0)
-	if g.fly < 0 and (not g.winding() or g.all - g.t < react): return
+	if g.fly < 0 and (not g.winding() or g.all - g.t < react or doze and g.t > 16): return
 	if g.state == Giant.FIST: _spread(sim, Vector2(g.tx, g.ty), Giant.FIST_R + 2500.0)
 	elif g.state == Giant.BALL or g.fly >= 0:
 		var way := Vector2.from_angle(g.ang * TAU / Weight.N)
