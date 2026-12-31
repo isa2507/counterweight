@@ -69,7 +69,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm", "flame", "arc"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -580,6 +580,8 @@ func _process(_dt: float) -> void:
 	var to := hud.desktop_aim()
 	view.gaze = to / maxf(1.0, view.zoom) if hud.desk and hud.active and sim.pc and to.length() > 6.0 else Vector2.INF
 	hud.view_mid = view.box.get_center().y
+	var own := sim.players[ME]
+	view.magic.plan = Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000))) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
 
 func _physics_process(_dt: float) -> void:
 	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
@@ -990,7 +992,8 @@ const FOE := [
 	"Враг ставит капкан. Запомни место: там застрянешь на секунду",
 	"Обманка: один из двух ненастоящий, у него нет ядра",
 	"Связка: 4 секунды не разойтись. Дерись или тяни врага в ловушку",
-	"Дымовая завеса: 3 секунды врага внутри не видно. Отойди или бей наугад"]
+	"Огненный шар: попадёт - загоришься и потеряешь ещё 1. Блок держит, огня не будет",
+	"Разряд: сейчас по его цепи побежит ток. Отойди от цепи или пройди рывком, щит не спасёт"]
 
 func _far(e: Dictionary, vol: float) -> float:
 	var p := sim.players[ME]
@@ -1090,7 +1093,7 @@ func _urge_ring(p: Weight.Player) -> int:
 func _deathblow(i: int) -> String:
 	for e: Dictionary in sim.events:
 		if e.e == "hit" and e.p == i and e.kill and e.get("power", 0) == 3 and e.how == "fly" and sim.rules.block: return "Наповал!"
-		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Ядром в спину!", "burst": "Взрывом!", "ram": "Протаранил!", "fall": "В провал!", "giant": "Под великана!", "event": ["В лаву!", "В пар!", "Под поезд!", "Под груз!", "Под лёд!"][int(sim.rules.arena)]}.get(e.how, "Выбит!")
+		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Ядром в спину!", "burst": "Взрывом!", "ram": "Протаранил!", "zap": "Разрядом!", "burn": "Сгорел!", "fall": "В провал!", "giant": "Под великана!", "event": ["В лаву!", "В пар!", "Под поезд!", "Под груз!", "Под лёд!"][int(sim.rules.arena)]}.get(e.how, "Выбит!")
 	return "Выбит!"
 
 func _hit_ring(e: Dictionary) -> void:
@@ -1268,15 +1271,14 @@ func _react() -> void:
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Сильный удар встретил сильный: взрыв. Сносит ящики и раскидывает всех, но не ранит" if sim.rules.block else "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
 			"trick":                                   # применил способность: замах или заряд
-				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.SMOKE: "steam", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
-				if e.p == ME and Trick.loads(e.kind): hud.pop("Бросай!", Show.VOLT)
-				elif e.p != ME and p.alive and sim.near(p, e.x, e.y, 90000) and not Trick.hidden(sim, p, e.x, e.y): _nudge("foe%d" % e.kind, FOE[e.kind])
+				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.FIRE: "flame", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
+				if e.p == ME and p.armed > 0: hud.pop("Бросай!", Show.VOLT)
+				elif e.p != ME and p.alive and sim.near(p, e.x, e.y, 90000) : _nudge("foe%d" % e.kind, FOE[e.kind])
 			"trick_go":
 				match int(e.kind):
 					Trick.PULSE: _sound("zap", v if mine else _far(e, -5))
 					Trick.HOOK, Trick.LINK: _sound("throw", v - 3 if mine else _far(e, -9), 1.3)
 					Trick.SNARE: _sound("clank", v - 8 if mine else _far(e, -16), 1.3)
-					Trick.SMOKE: _sound("hiss", v - 2 if mine else _far(e, -7), 0.7)
 			"trick_miss":
 				_sound("snap", v - 3 if mine else _far(e, -12), 0.8)
 				if e.p == ME: hud.pop("Мимо! Открыт")
@@ -1302,6 +1304,16 @@ func _react() -> void:
 				if e.p == ME:
 					hud.pop("Отбросило")
 					_buzz(40)
+				elif e.by == ME and e.broke: hud.pop("Сбил замах!", Show.VOLT)
+			"zap":
+				if e.on: _sound("arc", v + 1 if mine else _far(e, -4))
+			"jolt":
+				_sound("zap", v - 1 if mine else _far(e, -7), 1.25)
+				if e.by == ME and e.n > 1: hud.shout("Цепная!", 0.9)
+			"ignite":
+				_sound("flame", v + 1 if mine else _far(e, -5), 0.8)
+				if e.p == ME: hud.pop("Горишь!")
+				elif e.by == ME: hud.pop("Поджёг!", WeightView.hot(2))
 			"snared":
 				_sound("jaw", v)
 				if mine: _buzz(50)
@@ -1310,7 +1322,7 @@ func _react() -> void:
 			"decoy_off":
 				_sound("hiss", v - 7, 1.2)
 				if e.by == ME and e.p != ME: hud.pop("Это обманка!")
-				elif e.p == ME and e.by > 0: hud.pop("Купился!", Show.VOLT)
+				elif e.p == ME and e.by > 0: hud.pop("Купился! Он без ядра", Show.VOLT)
 			"mirror":
 				_sound("glass", v + 1)
 				if mine: duck = 0.6
@@ -1470,8 +1482,8 @@ func _react() -> void:
 					_buzz(35 * mini(e.dmg, 3))
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "guard": "Удержал смертельный" if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
-				elif e.p == ME and not e.kill: hud.pop(("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
+					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "zap": "Разряд: -%d" % e.dmg, "burn": "Огонь: -%d" % e.dmg, "guard": "Удержал смертельный" if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
+				elif e.p == ME and not e.kill: hud.pop("Огонь: -%d" % e.dmg if e.how == "burn" else "Разряд: -%d" % e.dmg if e.how == "zap" else ("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)

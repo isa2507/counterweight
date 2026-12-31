@@ -73,3 +73,10 @@ def sweep(s,f0,f1):
  t=time(s);x=t/s;return np.sin(2*np.pi*np.cumsum(f0*(f1/f0)**x)/R)*np.sin(np.pi*x)**1.2
 save("swap",add(.55,(0,.7*sweep(.24,180,900)),(.20,.7*sweep(.26,900,160)),(0,.5*breath(.45,500,5200,.5)),(.23,.7*noise(.04,1200,9000,90)),(.23,.6*slide(.25,160,52,13))),.70)
 save("rattle",add(.75,*[(k*.052+(k%3)*.007,(1-.055*k)*add(.13,(0,.6*impact(.12,820+(k*137)%410,34,partials)),(0,.5*noise(.03,1500,8000,110)))) for k in range(12)]),.55)
+# огненный шар: вспышка и гул с потрескиванием; разряд: длинная дуга по цепи с ударом в начале
+def roar(s,fall,seed):
+ t=time(s);r=np.random.default_rng(seed);w=np.interp(t,np.linspace(0,s,round(s*22)),r.uniform(.35,1,round(s*22)));return noise(s,90,1100,0)*w*np.exp(-t*fall)
+def crackle(s,n,seed):
+ r=np.random.default_rng(seed);return add(s,*[(float(a),float(r.uniform(.25,1))*noise(float(r.uniform(.004,.014)),900,7000,210)) for a in np.sort(r.uniform(0,s-.05,n))])
+save("flame",add(1.0,(0,1.1*breath(.42,140,1900,.16)),(0,.8*slide(.35,150,42,9)),(.05,1.0*roar(.92,3.4,37)),(.08,.45*crackle(.88,24,41))),.74)
+save("arc",add(1.15,(0,1.3*noise(.05,700,12000,60)),(0,1.1*slide(.5,310,40,8)),(0,.75*buzz(.95,98,3.6)),(.02,.5*buzz(.6,147,6)),(.01,1.0*spark(1.1,80,43)),(.02,.45*impact(.7,392,8,partials))),.80)

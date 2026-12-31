@@ -42,12 +42,12 @@ func shot(a := 0) -> Callable: return func(t: int) -> Array: return [0, 0, int(t
 
 func _initialize() -> void: _run.call_deferred()
 func _run() -> void:
-	common(); bank(); hook(); triple(); swap(); mirror(); wall(); pulse(); snare(); decoy(); link(); smoke(); tape()
+	common(); bank(); hook(); triple(); swap(); mirror(); wall(); pulse(); snare(); decoy(); link(); fire(); zap(); at_once(); plans(); tape()
 	print("ИТОГ: " + ("всё прошло" if bad == 0 else "ошибок %d" % bad))
 	quit(mini(bad, 1))
 
 func common() -> void:
-	var s := field(Trick.SMOKE)
+	var s := field(Trick.DECOY)
 	var ev := run(s, 1300, {0: func(_t: int) -> Array: return [0, 0, 0, 0, 0, 0, 0, 1]})
 	ok("чаще раза в 20 секунд нельзя", has(ev, "trick") == 2, has(ev, "trick"))
 	ev = run(s, 5000, {0: func(_t: int) -> Array: return [0, 0, 0, 0, 0, 0, 0, 1]})
@@ -210,21 +210,88 @@ func link() -> void:
 	d = (s.players[1].x - s.players[0].x) / float(U)
 	ok("через 4 секунды отпустила", s.tricks.is_empty() and d > 5.0, d)
 
-func smoke() -> void:
-	var s := field(Trick.SMOKE)
-	put(s, 1, 5, 0)
-	put(s, 2, 1, 0)
-	run(s, 30, {0: press()})
-	var a := s.players[0]
-	var b := s.players[1]
-	ok("в дыму не видно снаружи и изнутри, вблизи видно", Trick.hidden(s, b, a.x, a.y) and Trick.hidden(s, a, b.x, b.y) and not Trick.hidden(s, a, s.players[2].x, s.players[2].y))
-	run(s, Trick.SMOKE_T)
-	ok("дым рассеялся", s.tricks.is_empty() and not Trick.hidden(s, b, a.x, a.y))
+func fire() -> void:
+	var s := field(Trick.FIRE)
+	put(s, 1, 4, 0)
+	var ev := run(s, 60, {0: press()})
+	ok("огненный шар летит сам, снимает 1 и поджигает", s.players[1].hp == 4 and has(ev, "ignite") == 1 and s.players[1].burn > 0, [s.players[1].hp, s.players[1].burn])
+	ev = run(s, Trick.BURN_T + 5)
+	ok("огонь снимает ещё 1, один раз", s.players[1].hp == 3 and has(ev, "hit") == 1 and s.players[1].burn == 0, s.players[1].hp)
+	s = field(Trick.FIRE)
+	put(s, 1, 4, 0, 2048)
+	ev = run(s, 200, {0: press(), 1: func(_t: int) -> Array: return [0, 0, 0, 2048, 1, 0, 0, 0]})
+	ok("блок держит, огня нет", s.players[1].hp == 5 and has(ev, "ignite") == 0 and has(ev, "guard") == 1, [s.players[1].hp, has(ev, "guard")])
+	s = field(Trick.FIRE)
+	put(s, 1, 4, 0)
+	s.players[1].hp = 2
+	ev = run(s, 200, {0: press()})
+	ok("огонь может добить, и выбитый записан на поджёгшего", not s.players[1].alive and s.players[0].kills == 1, [s.players[1].hp, s.players[0].kills])
+	s = field(Trick.FIRE)
+	put(s, 1, 4, 0)
+	run(s, 60, {0: press()})
+	ev = run(s, Trick.BURN_T, {1: func(t: int) -> Array: return [0, 0, int(t > 30), 0, 0, 0, 0, 0]})
+	ok("огонь не сбивает замах", has(ev, "hit") == 1 and s.players[1].core == 1, [has(ev, "hit"), s.players[1].core])
+
+## Разряд: ядро лежит за врагом, ток бежит по цепи.
+func zap() -> void:
+	for w: Array in [["стоит на цепи: минус 1, щит не спасает", 0.0, 1, 0], ["стоит в клетке от цепи: мимо, хозяин открыт", 1.0, 0, 0], ["ушёл рывком: цел", 0.0, 0, 1]]:
+		var s := field(Trick.ZAP)
+		put(s, 1, 2.5, w[1], 2048)
+		var c := s.cores[0]
+		c.state = Weight.LIE; c.t = 200; c.x = s.players[0].x + 5 * U
+		var ev := run(s, 40, {0: press(), 1: func(t: int) -> Array: return [0, 100 * int(w[3]), 0, 2048, int(w[3] == 0), 0, int(w[3] == 1 and t == 8), 0]} if w[1] == 0.0 else {0: press()})
+		ok("разряд, " + w[0], has(ev, "zap") == 1 and s.players[1].hp == 5 - w[2] and (s.players[0].open > 0) == (w[2] == 0), [has(ev, "zap"), s.players[1].hp, s.players[0].open])
+	var s := field(Trick.ZAP)
+	put(s, 1, 2.5, 0)
+	ok("ядро дома: току бежать не по чему", has(run(s, 30, {0: press()}), "trick") == 0 and s.players[0].uses == 3)
+	s = field(Trick.ZAP)
+	put(s, 1, 2, 0); put(s, 2, 3, 0.3); put(s, 3, 4, -0.3)
+	s.cores[0].state = Weight.LIE; s.cores[0].t = 200; s.cores[0].x = s.players[0].x + 5 * U
+	run(s, 40, {0: press()})
+	ok("трое на цепи: достаёт всех", s.players[1].hp == 4 and s.players[2].hp == 4 and s.players[3].hp == 4)
+
+	s = field(Trick.ZAP)
+	put(s, 1, 1.6, 1.15)
+	s.cores[0].state = Weight.LIE; s.cores[0].t = 200; s.cores[0].x = s.players[0].x + 5 * U
+	run(s, 40, {0: func(t: int) -> Array: return [0, 100, 0, 0, 0, 0, 0, int(t == 0)]})
+	ok("пошёл вбок и провёл цепью по врагу", s.players[1].hp == 4, s.players[1].hp)
+
+## Особый бросок: ядро дома - летит сам, в поле - ждёт следующего броска.
+func at_once() -> void:
+	for k: int in [Trick.BANK, Trick.TRIPLE, Trick.SWAP, Trick.FIRE]:
+		var s := field(k)
+		var ev := run(s, 30, {0: press(700)})
+		var gone: Array = ev.filter(func(e: Dictionary) -> bool: return e.e == "throw")
+		ok("%s: F бросает сама, туда, куда курсор" % Trick.NAMES[k], gone.size() == 1 and gone[0].a == 700 and s.players[0].armed == 0 and s.cores[0].trick == k, [gone, s.players[0].armed])
+		s = field(k)
+		s.cores[0].state = Weight.LIE; s.cores[0].t = 30; s.cores[0].x += 3 * U
+		ev = run(s, 20, {0: press()})
+		ok("%s: ядро в поле - ждёт броска" % Trick.NAMES[k], s.players[0].armed > 0 and has(ev, "throw") == 0, s.players[0].armed)
+	var s := field(Trick.FIRE)
+	put(s, 1, 1.3, 0, 2048)
+	var ev := run(s, 40, {0: press(), 1: func(t: int) -> Array: return [0, 0, 0, 2048, 2 if t == 3 else int(t < 3), 0, 0, 0]})
+	ok("толчок щитом срывает и такой замах", has(ev, "throw") == 0 and s.players[0].uses == 2, [has(ev, "throw"), s.players[0].uses])
+
+## Прицел на F обещает ровно то, что выйдет.
+func plans() -> void:
+	for k in Trick.NAMES.size():
+		for near_: bool in [true, false]:
+			var s := field(k)
+			put(s, 1, 3 if near_ else 3, 0 if near_ else 5)
+			if k == Trick.ZAP: s.cores[0].state = Weight.LIE; s.cores[0].t = 200; s.cores[0].x = s.players[0].x + 5 * U
+			var q := Trick.plan(s, s.players[0], 0)
+			if k in [Trick.MIRROR, Trick.WALL, Trick.SNARE, Trick.DECOY]:
+				ok("%s: прицел никого не обещает" % Trick.NAMES[k], q.hit.is_empty(), q.hit)
+				continue
+			var want: bool = near_ or false
+			var ev := run(s, 60, {0: press()})
+			var hurt: bool = ev.any(func(e: Dictionary) -> bool: return e.e in ["hit", "caught", "shoved"] and e.p == 1)
+			ok("%s: прицел не врёт, враг %s" % [Trick.NAMES[k], "на пути" if near_ else "в стороне"], q.hit.has(1) == want and hurt == want, [q.hit, hurt])
 
 ## Случайный ввод восьмерых со всеми способностями: повтор совпадает, все живы на поле, стены не остаются.
 func tape() -> void:
 	for n in 3:
-		var kit := range(8).map(func(i: int) -> int: return (i + n * 4) % 11)
+		var kit := range(8).map(func(i: int) -> int: return (i + n * 4) % Trick.NAMES.size())
 		var s := Weight.new({"desktop": true, "big": 2, "arena": n + 1, "seed": 40 + n, "tricks": kit, "giant": [500, 16, 5, 600], "omens": [60, 400]})
 		var rng := RandomNumberGenerator.new()
 		rng.seed = n

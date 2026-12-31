@@ -60,6 +60,7 @@ var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
 var feat := false                # нажал способность
+var eyeing := false              # держит F: на полу видно, куда попадёт
 signal other(step: int)          # мастерская: другая способность
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
 var dash := false                # нажал «Рывок»
@@ -186,11 +187,22 @@ func reset() -> void:
 	grab = false
 	leap = false
 	feat = false
+	eyeing = false
 	leap_id = NOBODY
 	dash = false
 	dash_id = NOBODY
 	big_t = 0.0
 	ring = sim as Ring
+
+## Способность: зажал - целится, отпустил - сработала. Зеркало и Импульс ловят миг, поэтому сразу по нажатию. Правая кнопка отменяет прицел.
+func _feat(down: bool) -> void:
+	var kind := sim.players[0].trick if sim != null else -1
+	if down:
+		if kind in [Trick.MIRROR, Trick.PULSE]: feat = true
+		else: eyeing = true
+	elif eyeing:
+		eyeing = false
+		feat = true
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру», нажал рывок]
 func hands() -> Array:
@@ -326,11 +338,12 @@ func _desk(e: InputEvent) -> void:
 			ward = e.pressed
 			if e.pressed: _ward(fire_id == MOUSE)
 	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_Q: ward = false
+	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_F: _feat(false)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE, KEY_SHIFT: dash = true
 			KEY_E: leap = true
-			KEY_F: feat = true
+			KEY_F: _feat(true)
 			KEY_TAB: other.emit(-1 if e.shift_pressed else 1)
 			KEY_Q:
 				ward = true
@@ -344,6 +357,7 @@ func _shove() -> bool:
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
+	eyeing = false
 	if sim != null and sim.rules.block:            # блок важнее замаха: левая кнопка отпускается сама
 		grab = true
 		if charging: _drop_fire()
@@ -375,7 +389,7 @@ func _switch_gamepad(on:bool,id:int=-1) -> void:
 	tap=false
 	far=false
 	desk_release_pending=false
-	grab=false;dash=false;leap=false;feat=false;ward=false
+	grab=false;dash=false;leap=false;feat=false;eyeing=false;ward=false
 	stick=Vector2.ZERO
 	trail.clear()
 	if on:
@@ -433,12 +447,13 @@ func _joy(e:InputEvent) -> void:
 						desk_release_pending=true
 	elif e is InputEventJoypadButton and not e.pressed:
 		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=false
+		elif e.button_index==JOY_BUTTON_X:_feat(false)
 	elif e is InputEventJoypadButton and e.pressed:
 		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=true
 		match e.button_index:
 			JOY_BUTTON_A:dash=true
 			JOY_BUTTON_LEFT_SHOULDER:leap=true
-			JOY_BUTTON_X:feat=true
+			JOY_BUTTON_X:_feat(true)
 			JOY_BUTTON_DPAD_RIGHT:other.emit(1)
 			JOY_BUTTON_DPAD_LEFT:other.emit(-1)
 			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
@@ -763,7 +778,7 @@ func _edges(s: Vector2) -> void:
 	var best := -1
 	var gap := 1e18
 	for q in sim.players:
-		if q.id == 0 or not q.alive or view.magic.veiled[q.id]: continue
+		if q.id == 0 or not q.alive: continue
 		if desk and q.core == q.id and sim.cores[q.id].heat > int(sim.rules.steps[1]) + 600 and sim.rules.block and not seen_.has_point(view.on_screen(view.pos(q.id))) and absi(Weight.turn(Weight.angle(p.x - q.x, p.y - q.y) - q.way())) < 200 and sim.near(p, q.x, q.y, 90000):
 			_arrow(view.on_screen(view.pos(q.id)), s, WeightView.FATAL, 20.0 + 4.0 * sin(Time.get_ticks_msec() / 60.0))      # из-за края экрана целятся насмерть
 			return

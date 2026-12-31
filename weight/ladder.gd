@@ -35,10 +35,10 @@ const TROPHY := 5                     # столько раз выбить со�
 ## Соперники. Шлем 0 - твой. feats - две его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
 const RIVALS := [
 	{"name": "Решётка", "feats": [Trick.WALL, Trick.SNARE], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
-	{"name": "Колокол", "feats": [Trick.SMOKE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
+	{"name": "Колокол", "feats": [Trick.FIRE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
 	{"name": "Клин", "feats": [Trick.HOOK, Trick.LINK], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
 	{"name": "Вентиль", "feats": [Trick.BANK, Trick.DECOY], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
-	{"name": "Шип", "feats": [Trick.TRIPLE, Trick.PULSE], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
+	{"name": "Шип", "feats": [Trick.TRIPLE, Trick.ZAP], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
 	{"name": "Шестерня", "feats": [Trick.SWAP, Trick.DECOY], "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
 	{"name": "Наковальня", "feats": [Trick.SNARE, Trick.HOOK], "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
 	{"name": "Якорь", "feats": [Trick.MIRROR, Trick.WALL], "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},

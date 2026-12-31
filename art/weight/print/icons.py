@@ -1,4 +1,4 @@
-# Знаки одиннадцати способностей одной краской, как в signs.py: белым по прозрачному, цвет даёт игра.      icons.py
+# Знаки двенадцати способностей одной краской, как в signs.py: белым по прозрачному, цвет даёт игра.      icons.py
 import os, math, numpy as np
 from PIL import Image, ImageDraw
 OUT=os.path.dirname(os.path.abspath(__file__))+'/../../../assets/weight/poster/'; C=384; COLS=4; B=1200; Q=B/300
@@ -68,13 +68,21 @@ def chain(d):
         n=60; o=[T(x+math.copysign(abs(math.cos(math.tau*i/n))**.62,math.cos(math.tau*i/n))*rx,math.copysign(abs(math.sin(math.tau*i/n))**.62,math.sin(math.tau*i/n))*ry) for i in range(n)]; ln(d,o+o[:2],w)
     pg(d,[T(-64,-30),T(64,-30),T(64,30),T(-64,30)],0); lk(-30,37,21,14); lk(30,37,21,14)
     for q in(-1,1): X,Y=T(q*98,0); arc(d,43,0,360,19,q*88,q*-44)
-def smoke(d):
-    puff=((-62,18,50),(-22,-34,60),(44,-26,54),(82,22,42),(18,30,58))
-    for x,y,r in puff: ci(d,x,y,r)
-    for x,y,r in puff: ci(d,x,y,r-14,0)
-    for x,y,r in puff[:4]: arc(d,r-30,190,320,9,x+4,y+4)
-    for i,(a,b) in enumerate(((-112,60),(-84,96),(-104,40))): ln(d,[(a,92+i*20),(b,92+i*20)],11)
-F=[bank,hook,triple,swap,mirror,wall,pulse,snare,decoy,chain,smoke]
+def fire(d):                                         # ядро летит вправо вверх, пламя рвётся назад
+    a=-math.pi/4; T=lambda x,y:(x*math.cos(a)-y*math.sin(a)+30,x*math.sin(a)+y*math.cos(a)-30)
+    def lick(x0,y0,L,w,b,f=255):                     # язык: корень у ядра, кончик загнут
+        up,dn=[],[]
+        for i in range(31):
+            t=i/30; q=w*math.sqrt(min(1,t/.18)*(2-min(1,t/.18)))*(1-t)**.7; cy=y0+b*math.sin(t*math.pi*1.45)*.8+b*t*t*.6; up.append(T(x0-L*t,cy-q)); dn.append(T(x0-L*t,cy+q))
+        pg(d,up+dn[::-1],f)
+    lick(20,-2,214,40,-16); lick(34,-52,150,23,-26); lick(34,52,168,25,22)
+    ci(d,*T(46,0),70,0); iron(d,*T(46,0),60)
+def zap(d):                                          # ток от бойца к ядру
+    ri(d,-98,92,36,15); iron(d,94,-90,46)
+    g=math.atan2(-182,192); T=lambda x,y:(x*math.cos(g)-y*math.sin(g)-2,x*math.sin(g)+y*math.cos(g)+1)
+    pg(d,[T(*p) for p in[(-96,20),(-2,-46),(-12,-2),(82,-20),(4,46),(14,4)]])
+    for x,y,q in((-112,18,1),(-22,112,-1),(118,-10,-1),(20,-116,1)): ln(d,[(x-14,y+12*q),(x+2,y-4*q),(x-2,y+6*q),(x+14,y-12*q)],9)
+F=[bank,hook,triple,swap,mirror,wall,pulse,snare,decoy,chain,fire,zap]
 sh=Image.new('L',(C*COLS,C*3),0)
 for i,f in enumerate(F):
     im=Image.new('L',(B,B),0); f(ImageDraw.Draw(im)); sh.paste(im.resize((C-8,C-8),Image.LANCZOS),(i%COLS*C+4,i//COLS*C+4))

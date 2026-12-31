@@ -423,6 +423,8 @@ class Player:
 	var trick_cd := 0
 	var trick_t := 0          # нажатие ждёт
 	var casting := 0          # замах способности
+	var burn := 0             # горит: через столько тиков снимет одно деление
+	var burner := -1          # кто поджёг
 	var cast_a := 0
 	var armed := 0            # следующий бросок особый, столько ещё ждёт
 	var mirror := 0           # столько ещё держится зеркало
@@ -1684,7 +1686,7 @@ func _throw(p: Player, slip: bool) -> void:
 	c.born = tick
 	c.trick = -1
 	if p.armed > 0 and c.id == p.id: Trick.load_(self, p, c)
-	_speed(c, int(rules.fly[Trick.FLY_[c.trick] if c.trick >= 0 else c.power - 1]) * heft(c) / 100)
+	_speed(c, int(Trick.FLY_[c.trick] if c.trick >= 0 else rules.fly[c.power - 1]) * heft(c) / 100)
 	var counter_ := c.counter
 	c.counter = false
 	if pc: p.recover = int(rules.counter_recover) if counter_ else int(rules.throw_recover[c.power - 1])
@@ -2204,11 +2206,13 @@ func _touch(c: Core) -> void:
 			if c.hurt.has(p.id): continue
 			c.hurt.append(p.id)
 			players[c.by].backs += 1
+		var had := p.hp
 		var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
 		_hit(p, c.by, (rules.titan[3] if c.big else rules.hurt)[c.power - 1], "fly" if c.state == FLY else "back", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, c.bounces + c.posts, c.broke, c.power)
 		if c.state != FLY: continue
 		c.scored = true
 		if c.trick == Trick.SWAP: Trick.swap(self, c, p)
+		elif c.trick == Trick.FIRE and p.hp < had: Trick.ignite(self, c.by, p)
 		_rest(c)
 	if giant == null or not c.hits() or c.watched & GIANT or not giant.alive(): return
 	var dx := c.x - giant.x
@@ -2236,7 +2240,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	if how in ["fly", "back", "burst", "ram", "guard"]:
 		p.shover = by
 		p.shoved = tick
-	if by >= 0 and by != p.id and (how == "fly" or how == "back" or how == "guard"): players[by].hits += 1
+	if by >= 0 and by != p.id and how in ["fly", "back", "guard", "zap"]: players[by].hits += 1
 	if how == "blast" and by >= 0 and by != p.id: players[by].blasts += 1
 	if p.shield:                                   # щит держит один любой удар
 		p.shield = false
@@ -2262,8 +2266,27 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 		if c.id == p.id: c.state = HOME
 		else: _land(c)
 	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": power, "how": how, "x": x, "y": y, "dx": dx, "dy": dy, "bank": bank, "broke": broke, "pay": pay, "kill": p.hp <= 0})
-	if p.hp > 0:
-		return
+	if p.hp <= 0: _fell(p, by)
+
+## Огонь догорел: минус один. Ни замаха, ни щита не сбивает и передышки не даёт.
+func _sear(p: Player, by: int) -> void:
+	var dmg := mini(1, p.hp - int(p.id == rules.god))
+	if dmg <= 0 or p.fall > 0: return
+	p.hp -= dmg
+	p.mend = 0
+	p.struck = tick
+	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": 1, "how": "burn", "x": p.x, "y": p.y, "dx": 0, "dy": 0, "bank": 0, "broke": 0, "pay": false, "kill": p.hp <= 0})
+	if p.hp > 0: return
+	if p.core >= 0:
+		var c := cores[p.core]
+		p.core = -1
+		p.aim = -1
+		if c.id == p.id: c.state = HOME
+		else: _land(c)
+	_fell(p, by)
+
+## Боец выбит: место, счёт и рассыпанные усиления.
+func _fell(p: Player, by: int) -> void:
 	p.alive = false
 	p.wreck = 45
 	p.place = 1 + players.filter(func(q): return q.alive).size()

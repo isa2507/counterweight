@@ -148,6 +148,34 @@ func _run() -> void:
 	pad(JOY_BUTTON_RIGHT_SHOULDER)
 	run(6)
 	ok("RB при замахе и летящем ядре: отбор", s.players[0].core == 1, s.players[0].core)
+	# способность: зажал F - целится, отпустил - сработала
+	for w: Array in [[Trick.FIRE, "Огненный шар"], [Trick.HOOK, "Гарпун"]]:
+		s = fresh()
+		s.players[0].trick = w[0]; s.players[0].uses = 3
+		key(KEY_F)
+		run(20)
+		g._process(0.016)
+		ok("%s: пока F зажата, только прицел" % w[1], s.players[0].uses == 3 and not g.view.magic.plan.is_empty(), [s.players[0].uses, g.view.magic.plan])
+		key(KEY_F, false)
+		run(2)
+		g._process(0.016)
+		ok("%s: отпустил - сработало" % w[1], s.players[0].uses == 2 and s.players[0].casting > 0 and g.view.magic.plan.is_empty(), [s.players[0].uses, s.players[0].casting])
+	s = fresh()
+	s.players[0].trick = Trick.FIRE; s.players[0].uses = 3
+	key(KEY_F)
+	run(5)
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	run(2)
+	key(KEY_F, false)
+	run(3)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	ok("правая кнопка отменяет прицел способности", s.players[0].uses == 3, s.players[0].uses)
+	s = fresh()
+	s.players[0].trick = Trick.MIRROR; s.players[0].uses = 3
+	key(KEY_F)
+	run(1)
+	ok("Зеркало - сразу по нажатию", s.players[0].mirror > 0, s.players[0].mirror)
+	key(KEY_F, false)
 	# второй режим живёт по старым правилам, но мышь работает
 	s = fresh(true)
 	ok("«Выбей с арены»: правила прежние", not s.pc and g.knock)
