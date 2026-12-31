@@ -11,6 +11,7 @@ def add(m,smooth=True,sub=0,bev=0):
     if sub: s=o.modifiers.new('s','SUBSURF'); s.levels=s.render_levels=sub
     made.append((o,m)); return o
 def ball(p,r,m,k=(1,1,1),rot=(0,0,0)):
+    if m=='eye': k=(2.0,.5,.34)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=24,location=p,rotation=rot); o=add(m); o.scale=[r*x for x in k]; return o
 def box(p,s,m,rot=(0,0,0),bev=.04):
     bpy.ops.mesh.primitive_cube_add(size=1,location=p,rotation=rot); o=bpy.context.object; o.scale=s; bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); return add(m,False,0,bev)
@@ -34,9 +35,23 @@ def legs(m,boot,step=-.20,r=.19):
     for q in(-1,1):
         y=q*step; cyl((q*.27,0,.76),(q*.44,y,.28),r,m,r*.92); ball((q*.46,y-.10,.17),.235,boot,(.92,1.32,.66)); cyl((q*.46,y-.02,.20),(q*.42,y,.44),.20,boot,.215)
 def trunk(m,w=.60,d=.46): lathe([(.0,.52),(.46,.52),(.56,.70),(.60,.95),(.62,1.20),(.52,1.42),(.30,1.52)],m,(w/.60,d/.60))
-def arms(m,glove,left=((-.98,-.10,1.02),(-.80,-.62,1.06)),right=((1.02,.10,1.0),(1.12,-.26,.74)),r=.145,g=.20):
+def arms(m,glove,left=((-1.0,-.06,.94),(-.86,-.52,.70)),right=((1.02,.06,.94),(1.06,-.30,.58)),r=.17,g=.225):
     for q,(e,h) in((-1,left),(1,right)):
-        s=(q*.56,0,1.30); ball(s,.27,m); cyl(s,e,r+.03,m,r); ball(e,r,m); e2,h2=V(e),V(h); cyl(e,h,r,m,r*.95); cyl(e2.lerp(h2,.55),e2.lerp(h2,.9),r*1.28,glove,r*1.4); ball(h,g,glove)
+        s=(q*.56,0,1.30); ball(s,.27,m); cyl(s,e,r+.03,m,r); ball(e,r,m); e2,h2=V(e),V(h); cyl(e,h,r,m,r*.95); cyl(e2.lerp(h2,.55),e2.lerp(h2,.9),r*1.28,glove,r*1.4); ball(h,g*.92,'gaunt',(1,1.05,.9)); fist(h2,(h2-e2).normalized(),q,g); ell_(s,q)
+def fist(h,d,q,g):
+    side=d.cross(V((0,0,1))).normalized() if abs(d.z)<.95 else V((1,0,0)); up=side.cross(d).normalized()
+    for i in range(4):
+        c=h+d*g*.62+side*(i-1.5)*g*.50+up*g*.18; cyl(c,c-up*g*.75+d*g*.10,g*.27,'gaunt',g*.24,12); ball(c,g*.29,'gaunt')
+    cyl(h-side*q*g*.9,h-side*q*g*.55+d*g*.75-up*g*.3,g*.27,'gaunt',g*.22,12)
+def ell_(s,q):                                      # наплечник из трёх лам
+    if WHO in('saw','convict'): return
+    c=V(s)+V((q*.05,0,.03))
+    for i,(rr,dz) in enumerate(((.25,.03),(.285,-.09),(.30,-.21))): o=ball(c+V((q*.03*i,0,dz)),rr,'plate',(1.05,1.1,.60),(0,q*.55,0))
+def rags(m='coat',z=1.40,l=1.05,w=.70,a0=-1.75,a1=1.75):   # рваный плащ вокруг спины и боков
+    def f(u,v):
+        a=lerp(a0,a1,u)+math.pi; R=lerp(.50,w*1.18,v**.8)+.05*math.sin(u*31)*v; tear=(.20*abs(math.sin(u*19+1))+.13*abs(math.sin(u*47)))*(max(0,v-.78)/.22)
+        return (math.sin(a)*R*1.08,-math.cos(a)*R*.92+.05,z-l*v+tear)
+    sheet(f,m,90,36,.035)
 def cape(m,l=.95,w=.62,z=1.42):
     def f(u,v): x=(u-.5)*2*lerp(w*.8,w*1.28,v); return (x,.40+.30*v+.05*math.sin(u*14)*v-.16*(2*u-1)**2,z-l*v+(.07*abs(math.sin(u*13)))*(1 if v>.95 else 0))
     sheet(f,m)
@@ -104,7 +119,7 @@ def saw():
     sheet(eye,'dark',24,4,.04)
     for q in(-1,1): ball((q*.25,-.855,2.12),.06,'eye')
     c=V((0,.10,2.52)); cyl(c-V((.08,0,0)),c+V((.08,0,0)),.56,'steel',.56,48)
-    for i in range(12): t=i*math.tau/12; p=c+V((0,math.cos(t)*.55,math.sin(t)*.55)); cyl(p,p+V((0,math.cos(t+.7),math.sin(t+.7)))*.30,.17,'steel',.0,4)
+    for i in range(12): t=i*math.tau/12; p=c+V((0,math.cos(t)*.52,math.sin(t)*.52)); cyl(p,p+V((0,math.cos(t+.5),math.sin(t+.5)))*.34,.13,'steel',.0,20)
     for q in(-1,1): cyl(c+V((q*.05,0,0)),c+V((q*.12,0,0)),.17,'brass',.13)
 # ---- ядра
 def b_mine():
@@ -120,7 +135,8 @@ def b_saw():
     ball((0,0,.85),.60,'steel')
     for i in range(14): t=i*math.tau/14; p=V((math.cos(t)*.58,math.sin(t)*.58,.85)); d=V((math.cos(t+.6),math.sin(t+.6),0)); cyl(p,p+d*.32,.15,'steel',.0,4)
     tor((0,0,.85),.62,.07,'brass'); ball((0,0,1.36),.18,'brass',(1,1,.6))
-def flap(l=.62,w=.21):
+if not WHO.startswith('b_'): rags(l=.98 if WHO!='ringer' else 1.2,w=.72)
+def flap(l=.62,w=.19):
     def f(u,v): x=(u-.5)*2*lerp(w,w*1.25,v); return (x,-.50-.10*v+.03*math.sin(u*9),.98-l*v+(.06*abs(math.sin(u*9)) if v>.94 else 0))
     sheet(f,'team')
 globals()[WHO]()
@@ -134,9 +150,9 @@ if not WHO.startswith('b_'):                          # суше и стройн
     for o,me,M,mm in L:
         P=[M@v.co for v in me.vertices]; zc=(min(p.z for p in P)+max(p.z for p in P))/2
         for v,p in zip(me.vertices,P):
-            if zc>=(1.40 if WHO=='ringer' and mm in('bronze','brass') else 1.62): h=Matrix.Rotation(math.radians(-24),3,'X')@V((p.x*.76,p.y*.76,(p.z-1.85)*.77)); q=V((h.x,h.y+.02,h.z+2.10))
+            if zc>=(1.40 if WHO=='ringer' and mm in('bronze','brass') else 1.62): h=Matrix.Rotation(math.radians(-20),3,'X')@V((p.x*.71,p.y*.71,(p.z-1.85)*.72)); q=V((h.x,h.y-.17,h.z+2.02))
             else:
-                z=p.z; k=lerp(1.0,.78,min(1,z/.8)) if z<.8 else .78+.22*min(1,(z-.8)/.5); q=V((p.x*k,p.y*k,z if z<.35 else .35+(z-.35)*1.95 if z<.72 else z+.35))
+                z=p.z; k=lerp(1.0,.78,min(1,z/.8)) if z<.8 else .78+.30*min(1,(z-.8)/.5); q=V((p.x*k,p.y*k,z if z<.35 else .35+(z-.35)*1.95 if z<.72 else z+.35))
             q.y-=max(0,min(q.z,1.8)-1.0)*.12; v.co=q
         o.modifiers.clear(); o.data=me; o.matrix_world=Matrix.Identity(4)
 root=bpy.data.objects.new('root',None); bpy.context.collection.objects.link(root); bpy.context.view_layer.update()
@@ -148,8 +164,9 @@ for i,(o,m) in enumerate(made):
 root.rotation_euler=(0,0,math.radians(YAW))
 W=4.4; TH=math.radians(46); D=30; ZM=1.55
 cam=bpy.data.cameras.new('c'); cam.type='ORTHO'; cam.ortho_scale=W; co=bpy.data.objects.new('c',cam); co.location=(0,-D*math.cos(TH),ZM+D*math.sin(TH)); co.rotation_euler=(math.pi/2-TH,0,0); bpy.context.collection.objects.link(co); sc.camera=co
-w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,1,1,1); w.node_tree.nodes['Background'].inputs[1].default_value=.42
-l=bpy.data.lights.new('s','SUN'); l.energy=2.9; l.angle=.05; s=bpy.data.objects.new('s',l); s.rotation_euler=V((.62,.42,-.72)).to_track_quat('-Z','Y').to_euler(); bpy.context.collection.objects.link(s)
+w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,1,1,1); w.node_tree.nodes['Background'].inputs[1].default_value=.11
+l=bpy.data.lights.new('s','SUN'); l.energy=3.3; l.angle=.05; s=bpy.data.objects.new('s',l); s.rotation_euler=V((.70,.46,-.58)).to_track_quat('-Z','Y').to_euler(); bpy.context.collection.objects.link(s)
+l2=bpy.data.lights.new('s2','SUN'); l2.energy=.9; l2.angle=.05; s2=bpy.data.objects.new('s2',l2); s2.rotation_euler=V((-.92,-.25,-.30)).to_track_quat('-Z','Y').to_euler(); bpy.context.collection.objects.link(s2)
 r=sc.render; r.engine='CYCLES'; sc.cycles.max_bounces=2; r.film_transparent=True; r.resolution_x=r.resolution_y=1100; r.image_settings.color_mode='RGBA'
 clay=bpy.data.materials.new('clay'); clay.use_nodes=True; b=clay.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(.8,.8,.8,1); b.inputs['Roughness'].default_value=.5
 dm=bpy.data.materials.new('d'); dm.use_nodes=True; t=dm.node_tree; t.nodes.clear(); e=t.nodes.new('ShaderNodeEmission'); y=t.nodes.new('ShaderNodeOutputMaterial'); g=t.nodes.new('ShaderNodeCameraData'); mr=t.nodes.new('ShaderNodeMapRange'); mr.inputs['From Min'].default_value=D+3; mr.inputs['From Max'].default_value=D-3; t.links.new(g.outputs['View Z Depth'],mr.inputs[0]); t.links.new(mr.outputs[0],e.inputs[0]); t.links.new(e.outputs[0],y.inputs[0])
