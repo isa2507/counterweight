@@ -132,7 +132,9 @@ static func spare() -> bool:
 
 ## Всё для арены заранее, под экраном загрузки: первый бой начинается без заминки.
 static func prepare(arena: int) -> Array[Texture2D]:
-	return [sheet("rich/pol_%d" % arena), sheet("rich/ab_%d" % arena), sheet("rich/kit_%d" % arena)]
+	var out: Array[Texture2D] = [sheet("rich/pol_%d" % arena), sheet("rich/ab_%d" % arena), sheet("rich/kit_%d" % arena)]
+	if PC: for n: String in ["rich/trick", "poster/tricks", "rich/smoke"]: out.append(sheet(n))      # способности: первая не должна ждать диска
+	return out
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("120f11"))

@@ -154,6 +154,10 @@ func thing(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WH
 func icon(l: CanvasItem, kind: int, at: Vector2, half: float, col: Color) -> void:
 	l.draw_texture_rect_region(icons, Rect2(at.x - half, at.y - half, half * 2, half * 2), Rect2(kind % 4 * ICON + 2, kind / 4 * ICON + 2, ICON - 4, ICON - 4), col)
 
+## Треугольник без нового буфера на видеокарте.
+func _tri(l: Node2D, a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
+	l.draw_primitive(PackedVector2Array([a, b, c]), PackedColorArray([col, col, col]), PackedVector2Array())
+
 ## Молния: ломаная в чёрном контуре, новая тридцать раз в секунду. Отрезками, без новых буферов.
 func bolt(l: Node2D, a: Vector2, b: Vector2, amp: float, w: float, a_: float, key: int, col := VOLT, step := 0.30) -> void:
 	rng.seed = key * 7919 + beat * 104729
@@ -369,9 +373,9 @@ func _comet(l: Node2D, at: Vector2, a: float, far: float) -> void:
 	var d := Vector2.from_angle(a)
 	var w := d.orthogonal() * 0.24
 	l.draw_set_transform(Vector2.ZERO)
-	l.draw_colored_polygon(PackedVector2Array([at + w * 1.25, at - w * 1.25, at - d * far * 1.08]), Color(INK, 0.8))
-	l.draw_colored_polygon(PackedVector2Array([at + w, at - w, at - d * far]), VOLT)
-	l.draw_colored_polygon(PackedVector2Array([at + w * 0.5, at - w * 0.5, at - d * far * 0.6]), Color.WHITE)
+	_tri(l, at + w * 1.25, at - w * 1.25, at - d * far * 1.08, Color(INK, 0.8))
+	_tri(l, at + w, at - w, at - d * far, VOLT)
+	_tri(l, at + w * 0.5, at - w * 0.5, at - d * far * 0.6, Color.WHITE)
 
 func _twins(l: Node2D, at: Vector2, r: float, a: float) -> void:      # две дуги гонятся друг за другом
 	for n in 2:
@@ -424,8 +428,8 @@ func _spark(l: Node2D, f: Dictionary) -> void:
 			var a := 1.0 - k
 			var d := Vector2.from_angle(f.a)
 			var w := d.orthogonal() * 0.34 * a
-			l.draw_colored_polygon(PackedVector2Array([f.p + w * 1.7, f.p + d * 6.5, f.p - w * 1.7]), Color(VOLT, 0.55 * a))
-			l.draw_colored_polygon(PackedVector2Array([f.p + w, f.p + d * 6.0, f.p - w]), Color(1, 1, 1, a))
+			_tri(l, f.p + w * 1.7, f.p + d * 6.5, f.p - w * 1.7, Color(VOLT, 0.55 * a))
+			_tri(l, f.p + w, f.p + d * 6.0, f.p - w, Color(1, 1, 1, a))
 			thing(l, GLASS, f.p, v.clock * 1.4, 0.92 + 0.35 * k, Color(1.5, 1.5, 1.5, a))
 		"star":
 			v.put(l, WeightView.BURST, f.p, f.a, 0.8 + 0.5 * k, Color(VOLT, 1.0 - k))
@@ -446,17 +450,16 @@ func clouds(l: Node2D) -> void:
 			continue
 		for n in 3:                                  # три оттиска один над другим: клубы ползут навстречу
 			var g := v.clock * (0.8 + 0.3 * n) + n * 2.1
-			var r := [2.30, 2.12, 1.55][n] * grow * (1.0 + 0.035 * sin(g * 1.7)) * (1.0 + 0.25 * (1.0 - a)) as float
+			var r := [2.02, 1.86, 1.36][n] * grow * (1.0 + 0.035 * sin(g * 1.7)) * (1.0 + 0.25 * (1.0 - a)) as float
 			l.draw_set_transform(m[2] + Vector2(cos(g), sin(g * 0.8)) * 0.10 + [Vector2(0.10, 0.12), Vector2.ZERO, Vector2(-0.18, -0.16)][n], sin(g * 0.6) * 0.10 + [0.35, 0.0, -0.45][n])
 			l.draw_texture_rect(cloud, Rect2(-r, -r, r * 2, r * 2), false, Color(0.72 + 0.14 * n, 0.74 + 0.13 * n, 0.76 + 0.12 * n, a))
 		l.draw_set_transform(Vector2.ZERO)
-	if haze > 0.0:                                   # сам в дыму: дальше полутора клеток всё в пелене
+	if haze > 0.0:                                   # сам в дыму: стены видно сквозь пелену, бойцов дальше полутора клеток нет совсем
 		var at := v.pos(v.me)
-		for n in 5: WeightView.arc(l, at, 1.75 + n * 0.30, 0, TAU, Color(FOG[0].darkened(0.25), (0.14 + 0.13 * n) * haze), 0.30, 48)
-		WeightView.arc(l, at, 17.1, 0, TAU, Color(FOG[0].darkened(0.25), 0.76 * haze), 28.0, 64)
-		for n in 9:                                   # края клубов вокруг
-			var g := n * TAU / 9 + 0.2 * sin(v.clock * 0.6 + n)
-			var c := at + Vector2.from_angle(g) * (2.55 + 0.12 * sin(v.clock + n * 2.0))
-			WeightView.arc(l, c, 0.72, g + PI - 1.1, g + PI + 1.1, Color(INK, 0.55 * haze), 0.05, 10)
-			WeightView.arc(l, c, 0.58, g + PI - 0.8, g + PI + 0.6, Color(INK, 0.35 * haze), 0.04, 8)
-	l.draw_set_transform(Vector2.ZERO)
+		WeightView.arc(l, at, 17.3, 0, TAU, Color(FOG[0].darkened(0.42), 0.50 * haze), 28.0, 64)
+		for n in 13:                                  # вокруг стоят те же гравированные клубы
+			var g := n * TAU / 13 + 0.10 * sin(v.clock * 0.5 + n)
+			var r := (1.05 + 0.18 * sin(n * 2.4)) * (1.0 + 0.05 * sin(v.clock * 1.3 + n * 1.9))
+			l.draw_set_transform(at + Vector2.from_angle(g) * (3.02 + 0.16 * sin(n * 4.1 + v.clock * 0.7)), n * 2.3 + 0.12 * sin(v.clock * 0.8 + n))
+			l.draw_texture_rect(cloud, Rect2(-r, -r, r * 2, r * 2), false, Color(0.62, 0.64, 0.67, 0.86 * haze))
+		l.draw_set_transform(Vector2.ZERO)

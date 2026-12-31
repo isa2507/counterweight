@@ -1,12 +1,13 @@
 extends SceneTree
 ## Каждый тик боя: ядро в руках числится ровно за одним бойцом. godot --headless -s tests/weight_hold.gd -- <с боя> <по бой>
 ## 0.. телефон, 500.. телефон на большом поле, 1000.. и 1500.. то же на компьютере, 2000.. дуэль на компьютере
+## 3000.. и 3500.. компьютер, у каждого своя способность почти без перерыва
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
 	var bad := 0
 	var n := 0
 	for m in range(int(a[0]), int(a[1])):
-		var z := Weight.new({"seed": m, "arena": m % 5, "big": int(m % 1000 >= 500), "desktop": m >= 1000, "duel_mode": m >= 2000})
+		var z := Weight.new({"seed": m, "arena": m % 5, "big": int(m % 1000 >= 500), "desktop": m >= 1000, "duel_mode": m >= 2000 and m < 3000, "tricks": range(8).map(func(i: int) -> int: return (m + i * 3) % 11 if m >= 3000 else -1), "trick_uses": 99, "trick_wait": 90})
 		var bots := []
 		var who := range(8)
 		seed(m)
