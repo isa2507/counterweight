@@ -395,9 +395,9 @@ func over(l: Node2D) -> void:
 				for n in 5:
 					var g := n * TAU / 5 + beat * 0.7
 					bolt(l, at + Vector2.from_angle(g) * lerpf(1.9, 0.9, k), at + Vector2.from_angle(g + 0.4) * 0.45, 0.14, 0.05, 0.9, n + p.id * 10)
-			if p.trick == Trick.FIRE: _flame(l, 4, v.ball(p.id), v.clock * 5.0, 0.35 + 0.35 * k)
+			if p.trick == Trick.FIRE: _flame(l, 4, v.aloft(p.id), v.clock * 5.0, 0.35 + 0.35 * k)
 			if p.trick == Trick.ZAP:
-				_wire(l, at, v.ball(p.id), k)
+				_wire(l, at, v.aloft(p.id), k)
 				for n in 3: bolt(l, at + Vector2.from_angle(n * 2.1 + beat) * 0.9, at + Vector2.from_angle(n * 2.1 + beat + 1.4) * 0.6, 0.14, 0.05, 1.0, n + p.id * 10 + 330)
 		if p.burn > 0: WeightView.arc(l, at, 0.98, -PI / 2, -PI / 2 + TAU * p.burn / float(Trick.BURN_T), WeightView.hot(2), 0.07, 24)
 		if p.armed > 0: _loaded(l, p, at)
@@ -407,7 +407,7 @@ func over(l: Node2D) -> void:
 				bolt(l, at + Vector2.from_angle(g) * 0.55, at + Vector2.from_angle(g + 2.0) * 0.55, 0.14, 0.045, minf(1.0, shock[p.id] * 4.0), n + p.id * 10 + 50)
 	for c in s.cores:
 		if c.state != Weight.FLY or c.trick < 0: continue
-		var at := v.ball(c.id)
+		var at := v.aloft(c.id)
 		if c.trick == Trick.FIRE:
 			_blaze(l, at, c.ang * TAU / Weight.N, 1.6, 0.56)
 			v.piece(l, WeightView.M_BALL + v.balls[c.id], at, v.clock * 11.0, 0.92, Color(1.0, 0.55, 0.32))
@@ -420,7 +420,7 @@ func over(l: Node2D) -> void:
 	for q: Dictionary in s.tricks:                      # цепь под током: молния от хозяина до ядра
 		if int(q.k) != Trick.ZAP: continue
 		var a := v.pos(q.by)
-		var b := v.ball(q.by)
+		var b := v.aloft(q.by)
 		var on := clampf((Trick.ZAP_T - q.t) / 5.0, 0.25, 1.0)
 		l.draw_line(a, b, Color(INK, 0.55), 0.84 * on)
 		l.draw_line(a, b, TIDE.lightened(0.18), 0.62 * on)
@@ -497,7 +497,7 @@ func _loaded(l: Node2D, p: Weight.Player, at: Vector2) -> void:
 			for n in 3:
 				var g := v.clock * 3.0 + n * TAU / 3
 				bolt(l, at + Vector2.from_angle(g) * 0.88, at + Vector2.from_angle(g + 1.1) * 0.88, 0.13, 0.055, a, n + p.id * 10 + 20)
-		Trick.FIRE: _blaze(l, v.ball(p.id), v.clock * 2.0, 0.9 * a, 0.5)
+		Trick.FIRE: _blaze(l, v.aloft(p.id), v.clock * 2.0, 0.9 * a, 0.5)
 		Trick.TRIPLE:
 			for n: int in [-1, 1]:
 				var b := v.clock * 3.4 + n * PI / 2
