@@ -1253,15 +1253,17 @@ func _react() -> void:
 					_buzz(20 * e.power)
 					duck = 0.5
 					if sim is Ring: hud.pop("Отбил!" if sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born else "Сшибка")
-					elif e.get("spent", false): hud.pop("Пробил!" if e.win == ME else "Защиты нет: пробили")
 					elif e.win == ME:
 						hud.pop("Пробил!")
-						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше, но ослаб")
+						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше" + (". Обод на ядре соберётся через %d секунды" % (int(sim.rules.rim) / 60) if sim.pc else ", но ослаб"))
 					elif e.win >= 0:
 						hud.pop("Пробили!")
 						_nudge("pierced", "Чужой удар сильнее, такой не сбить. Уходи рывком")
-					elif e.get("late", -1) == ME and p.bare == 0: hud.pop("Отбил!" if p.wear < 2 else "Защита трещит!")
-					elif sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born and p.bare == 0: hud.pop("Отбил!")
+					else:
+						if sim.pc or sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born: hud.pop("Отбил!")
+						if sim.pc: _nudge("rim", "Обод на ядре раскололся. %d секунды ядро ничего не отобьёт: закрывайся щитом" % (int(sim.rules.rim) / 60))
+			"rim":                                     # обод собрался: снова можно отбить
+				if e.p == ME: _sound("ready", -13, 1.25)
 			"boom":
 				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)
 				_sound("smash", -3.0, 0.8)
@@ -1439,6 +1441,11 @@ func _react() -> void:
 					else: _nudge("whiff", "Промах. Сбрось цепь командой «К ядру»")
 				elif sim.near(p, sim.players[e.p].x, sim.players[e.p].y, 60000) and hud.active:
 					_nudge("prize", "Пока враг на цепи, твой удар сильнее на 1")
+			"tire":                                    # отозвал смертельный: удара не вышло, усталость осталась
+				if e.p == ME:
+					_sound("pant", -4)
+					hud.pop("Не отдышался")
+					_nudge("recall", "Отозвал смертельный удар: ядро вернулось, но сил на новый пока нет")
 			"burst": _sound("blast", v - 3, 1.25)
 			"forge":
 				_sound("perfect", v - 2, 0.7)

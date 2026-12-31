@@ -42,9 +42,19 @@ func shot(a := 0) -> Callable: return func(t: int) -> Array: return [0, 0, int(t
 
 func _initialize() -> void: _run.call_deferred()
 func _run() -> void:
-	common(); bank(); hook(); triple(); swap(); mirror(); wall(); pulse(); snare(); decoy(); link(); fire(); zap(); at_once(); plans(); tape()
+	common(); bank(); hook(); triple(); swap(); mirror(); wall(); pulse(); snare(); decoy(); link(); fire(); zap(); at_once(); speeds(); plans(); tape()
 	print("ИТОГ: " + ("всё прошло" if bad == 0 else "ошибок %d" % bad))
 	quit(mini(bad, 1))
+
+## Особый бросок и отражённое ядро летят ровно с той скоростью, по которой целятся боты.
+func speeds() -> void:
+	for kind: int in Trick.FLY_:
+		var s := field(kind)
+		run(s, 30, {0: shot()})
+		var was := s.cores[0].x
+		run(s, 4)
+		var got := (s.cores[0].x - was) / 4
+		ok("%s летит как обещано" % Trick.NAMES[kind], s.cores[0].state == Weight.FLY and absi(got - Weight.per(Trick.FLY_[kind])) < 12, [got, Weight.per(Trick.FLY_[kind])])
 
 func common() -> void:
 	var s := field(Trick.DECOY)

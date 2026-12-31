@@ -396,6 +396,12 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	else:
 		_spr(ball, at, 47, 0.0, Color(1, 1, 1, 0.22) if away else (Color.WHITE if can else dim))
 		if away: _spr(WeightView.CHEVRON, at, 34, PI, BONE if can else dim)
+	if int(sim.rules.rim) > 0:                       # обод на ядре: одна пластина, та же, что нарисована вокруг него
+		var r := Rect2(at + Vector2(-21, R - 5.0), Vector2(42, 7))
+		var got := 1.0 - core.rim / float(sim.rules.rim)
+		on_.draw_rect(r.grow(2.5), INK)
+		on_.draw_rect(r, Color("4a4143"))
+		if got > 0.02: on_.draw_rect(Rect2(r.position, Vector2(r.size.x * got, r.size.y)), WeightView.STEEL if got >= 1.0 else WeightView.SPLINTER)
 	# рывок
 	at.x += step
 	can = sim.can_dash(p)

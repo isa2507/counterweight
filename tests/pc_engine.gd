@@ -46,6 +46,19 @@ func shot(s: Weight, power: int, soon: int, from := 0) -> Weight.Core:
 	c.y = p.y + Weight.si(from) * way / Weight.ONE
 	return c
 
+## Моё ядро уже летит направо с силой power.
+func mine(s: Weight, power: int) -> void:
+	var c := s.cores[0]
+	c.power = power
+	c.heat = s.rules.steps[power - 1]
+	c.state = Weight.FLY
+	c.by = 0
+	c.left = 200000
+	c.ang = 0
+	c.x = s.players[0].x
+	c.y = s.players[0].y
+	s._speed(c, s.rules.fly[power - 1])
+
 func _init() -> void:
 	legs()
 	hands()
@@ -301,26 +314,51 @@ func guard() -> void:
 		if w[2]:
 			for t in 30: s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
 			ok("отбросило клетку-полторы, а не через поле", foe.x - from > 7000 and foe.x - from < 20000, foe.x - from)
-	# отбив ядром о ядро: та же прочность, что у щита
-	for wear in [0, 2, -1]:
+	# отбив ядром о ядро: заряжено, не слабее и обод цел; иначе насквозь. [моя сила, чужая, мой обод, чужой, отбил, попали в меня]
+	for q: Array in [[1, 1, 0, 0, false, true], [1, 2, 0, 0, true, true], [2, 1, 0, 0, true, false], [2, 2, 0, 0, true, false], [2, 2, 200, 0, true, false], [2, 2, 200, 200, false, true],
+		[2, 1, 200, 0, false, true], [2, 3, 0, 0, true, true], [3, 2, 0, 0, true, false], [3, 3, 0, 0, true, false]]:
 		s = make()
 		p = s.players[0]
-		foe = s.players[1]
-		c = shot(s, 1, 30)
-		c.born = s.tick - 20
-		if wear < 0:
-			p.bare = 200
-			p.grab_cd = 200
-		else:
-			p.wear = wear
-			p.wear_t = 200
-		s.step([[0, 0, 1, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
-		ev = []
-		for t in 60:
-			s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
-			ev.append_array(s.events)
-		var hurt := has(ev, "hit") > 0
-		ok("отбил ядром, сбито пластин %d" % wear, has(ev, "clash") == 1 and hurt == (wear < 0) and has(ev, "unshield") == int(wear == 2), [has(ev, "clash"), has(ev, "hit"), has(ev, "unshield"), p.wear, p.bare])
+		s.players[1].safe = 999                      # считаем только удар по мне
+		shot(s, q[1], 30)
+		s.cores[1].rim = q[3]
+		mine(s, q[0])
+		s.cores[0].rim = q[2]
+		ev = go(s, 60, Vector2i.ZERO)
+		ok("ядро в ядро %s" % [q], (has(ev, "clash") == 1) == q[4] and (has(ev, "hit") > 0) == q[5] and p.wear == 0, [has(ev, "clash"), has(ev, "hit"), p.wear])
+		if q == [3, 2, 0, 0, true, false]:
+			ok("пробил и летит дальше с полной силой", s.cores[0].state in [Weight.FLY, Weight.LIE] and ev.filter(func(v: Dictionary) -> bool: return v.e == "whiff").is_empty(), s.cores[0].state)
+			ok("обод раскололся у обоих", s.cores[0].rim > 0 and s.cores[1].rim > 0, [s.cores[0].rim, s.cores[1].rim])
+			go(s, int(s.rules.rim), Vector2i.ZERO)
+			ok("за четыре секунды обод собрался", s.cores[0].rim == 0 and s.cores[1].rim == 0, [s.cores[0].rim, s.cores[1].rim])
+	s = make()                                       # пролетели рядом, не коснувшись
+	shot(s, 2, 30)
+	mine(s, 2)
+	s.cores[0].y += 7000
+	ok("рядом - не отбил", has(go(s, 40, Vector2i.ZERO), "clash") == 0, 0)
+	# отозвал смертельный с полдороги: ядро бьёт назад, но усталость остаётся
+	for q: Array in [[3, true], [2, false]]:
+		s = make()
+		p = s.players[0]
+		s.players[1].y += 60000
+		mine(s, q[0])
+		s.cores[0].full = true
+		s.cores[0].cast = q[0]
+		go(s, 10, Vector2i.ZERO)
+		p.recover = 0
+		ev = go(s, 3, Vector2i.ZERO, 1)
+		ok("отозвал бросок силы %d" % q[0], has(ev, "back") == 1 and (p.tired > 0) == q[1] and has(ev, "tire") == int(q[1]), [has(ev, "back"), p.tired])
+	# сбросил замах, когда в тебя уже летит: это не ложный замах, щит стоит полную цену
+	for near_ in [false, true]:
+		s = make()
+		p = s.players[0]
+		go(s, 14, Vector2i.ZERO, 1)
+		if near_:
+			shot(s, 1, 24)
+			s.cores[1].y += 5500
+		ev = go(s, 2, Vector2i.ZERO, 1, 0, 1)
+		ev.append_array(go(s, 12, Vector2i.ZERO))
+		ok("обман, ядро летит: %s" % near_, has(ev, "feint") == int(not near_), [has(ev, "feint"), has(ev, "idle"), p.grab_cd])
 	# перехват нарочно трудный: поздно, и курсор точно на ядре
 	for q: Array in [[1, 5, 0, true], [1, 9, 0, false], [2, 9, 0, false], [1, 3, 400, false], [3, 2, 0, true], [3, 7, 0, false]]:
 		s = make()

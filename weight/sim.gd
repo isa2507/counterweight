@@ -55,6 +55,7 @@ const RULES := {
 	"tap": 8,                  # отпустил раньше и не тянул: бросок сам ищет ближайшего, без упреждения. Дольше - передумал
 	"back": 800,               # рывок кнопкой: бьёт всех на пути
 	"drag": 480,               # возврат сам собой: безвреден
+	"rim": 0,                  # обод на ядре: отбил - раскололся, столько тиков собирается; 0 - обода нет, отбивают без счёта (телефон)
 	"clash": 9000,             # с такого расстояния ядра сталкиваются: равные летят назад, сильное сбивает слабое и летит дальше
 	"snap": 1100,              # с такой скоростью цепь возвращает ядро после сшибки
 	"dash": 11,                # рывок: столько тиков летишь, и ядра проходят сквозь тебя
@@ -142,6 +143,7 @@ const DESKTOP := {
 	"guard_max": 3, "guard_mend": 240,                 # прочность блока: третий удар выбивает щит; четыре секунды без ударов - деление вернулось
 	"guard_cost": [1, 2, 3], "catch_cost": [1, 2, 3],      # чего стоит принять и чего стоит поймать
 	"catch_open": [0, 24, 40], "crack": 48, "crack_cd": 240,      # поймал сильное или смертельное - шатает; щит выбит - шатает дольше, и четыре секунды без него
+	"rim": 240,                # ядром о ядро отбивают только заряженным, касаясь на самом деле, и раз в четыре секунды: потом ядра летят насквозь
 	"guard_idle": 60,          # поднял щит зря, никто не ударил: секунду без блока. На этом держится ложный замах
 	"fake": 14,                # сбросил свой замах правой кнопкой и сразу отпустил её: это обман, щит за него не расплачивается
 	"bash": [4, 15500, 2300, 18, 30],                  # толчок щитом: замах, достаёт (от середины до середины), скорость, сколько шатает врага, сколько открыт сам, если мимо
@@ -484,6 +486,7 @@ class Core:
 	var warm_total := 0
 	var born := 0             # на каком тике брошено: кто бросил вторым, тот отбивал
 	var watched := 0          # кого это ядро уже пролетело насквозь, по биту на бойца
+	var rim := 0              # обод расколот: столько тиков ещё собирается, а пока ядро ничего не отбивает
 	var snap := false         # цепь возвращает быстро
 	var trait_ := -1          # перековка, с которой брошено: HEAT взорвётся, CHAIN отскочит лишний раз
 	var counter := false      # поймано точно: ответ без замаха
@@ -491,6 +494,7 @@ class Core:
 	var cast := 1             # с какой силой брошено
 	var big := false          # ядро великана: крупнее, тяжелее, медленнее
 	var trick := -1           # брошено способностью
+	var pace := 0             # своя скорость полёта: у особых бросков и отражённых зеркалом; 0 - по силе
 	var scored := false       # уже во что-то попало
 	var hurt := []            # кого уже задел этим возвратом
 	var broke := 0
@@ -1169,7 +1173,7 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.down = held
 	if rules.block and inp[4] > 0 and p.core == p.id:      # поднял блок - замах брошен, даже если кнопку удара отпустил в тот же миг
 		_cancel(p, "guard")
-		p.fake = tick
+		p.fake = tick if incoming(p, 40) < 0 else -99      # в тебя уже летит ядро - это не обман, а попытка поймать: цена обычная
 		p.want = 0
 		held = false
 		loose = false
@@ -1534,7 +1538,12 @@ func yank_targets(c: Core) -> Array[int]:
 
 func _yank(p: Player, c: Core) -> void:
 	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id], Trick.SWAP)      # отозвал рокировку раньше времени: тоже промах
+	if pc and c.state == FLY and c.full and not c.scored and c.cast == 3 and int(rules.tire) > 0:      # отозвал смертельный с полдороги: цепь свободна, но силы ушли
+		p.tired = rules.tire
+		p.whiffs += 1
+		events.append({"e": "tire", "p": p.id, "x": p.x, "y": p.y})
 	c.trick = -1
+	c.pace = 0
 	c.state = BACK
 	c.power = 1
 	c.watched = 0
@@ -1686,7 +1695,8 @@ func _throw(p: Player, slip: bool) -> void:
 	c.born = tick
 	c.trick = -1
 	if p.armed > 0 and c.id == p.id: Trick.load_(self, p, c)
-	_speed(c, int(Trick.FLY_[c.trick] if c.trick >= 0 else rules.fly[c.power - 1]) * heft(c) / 100)
+	c.pace = int(Trick.FLY_.get(c.trick, 0))
+	_speed(c, int(c.pace if c.pace > 0 else rules.fly[c.power - 1]) * heft(c) / 100)
 	var counter_ := c.counter
 	c.counter = false
 	if pc: p.recover = int(rules.counter_recover) if counter_ else int(rules.throw_recover[c.power - 1])
@@ -1896,10 +1906,16 @@ func urge(p: Player) -> int:
 ## Ядро великана летит медленнее и задевает шире.
 func heft(c: Core) -> int: return int(rules.titan[1]) if c.big else 100
 
+## Скорость ядра в полёте до поправок на тумбу и на ядро великана.
+func speed_of(c: Core) -> int: return c.pace if c.pace > 0 else int(rules.fly[clampi(level(c.heat), 1, 3) - 1])
+
 func girth(c: Core) -> int: return int(rules.titan[4]) if c.big else CR
 
 func _core(c: Core) -> void:
 	var own := players[c.id]
+	if c.rim > 0:
+		c.rim -= 1
+		if c.rim == 0 and own.alive: events.append({"e": "rim", "p": c.id, "x": c.x, "y": c.y})
 	match c.state:
 		HOME:
 			c.big = own.titan > 0
@@ -1978,7 +1994,7 @@ func _light(i: int, fuse: int, by: int) -> void:
 
 ## Удар о ящик съедает единицу силы, о колонну или борт - один отскок, котёл поджигается.
 func _fly(c: Core) -> void:
-	var v: int = per(rules.fly[clampi(level(c.heat), 1, 3) - 1]) * (rules.kick if c.posts > 0 else 100) / 100 * heft(c) / 100
+	var v: int = per(speed_of(c)) * (rules.kick if c.posts > 0 else 100) / 100 * heft(c) / 100
 	var d := mini(v, c.left)
 	var dx := co(c.ang) * d / ONE
 	var dy := si(c.ang) * d / ONE
@@ -2129,9 +2145,13 @@ func _return(c: Core, p: Player) -> void:
 	c.x += c.vx
 	c.y += c.vy
 
-## Ядро в ядро на лету. Равные отлетают к хозяевам. Раскрученное сильнее сбивает слабое и летит дальше, став на ступень слабее.
-## Третья сила в третью - взрыв.
+## Отобьёт ли ядро другое: заряжено, не слабее и обод цел. Лёгкое не отбивает ничего.
+func parries(c: Core, other: Core) -> bool: return c.rim == 0 and c.weight() >= 2 and c.weight() >= other.weight()
+
+## Ядро в ядро на лету. Равные отлетают к хозяевам, раскрученное сильнее сбивает слабое и летит дальше.
+## Третья сила в третью - взрыв. С ободом (компьютер) отбивает только parries(), иначе ядра пролетают насквозь.
 func _clash() -> void:
+	var rims := int(rules.rim) > 0
 	for i in PLAYERS:
 		for j in range(i + 1, PLAYERS):
 			var a := cores[i]
@@ -2139,29 +2159,23 @@ func _clash() -> void:
 			if not a.hits() or not b.hits() or a.by == b.by: continue
 			var dx := b.x - a.x
 			var dy := b.y - a.y
-			if dx * dx + dy * dy >= int(rules.clash) * int(rules.clash): continue
+			var reach_: int = girth(a) + girth(b) if rims else int(rules.clash)
+			if dx * dx + dy * dy >= reach_ * reach_: continue
+			if rims and not parries(a, b) and not parries(b, a): continue
 			var x := (a.x + b.x) / 2
 			var y := (a.y + b.y) / 2
 			var best: Core = null if a.weight() == b.weight() else (a if a.weight() > b.weight() else b)
-			# Отбивает тот, кто бросил позже. На компьютере отбив стоит той же прочности, что и блок; кончилась - чужое ядро не остановить.
-			var late := b if b.born > a.born else a
-			var other := a if late == b else b
-			var pays: bool = int(rules.guard_max) > 0 and best != late and late.born != other.born and (best != null or late.weight() < 3)
-			var spent := pays and players[late.by].bare > 0
-			if spent: best = other
-			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1, "late": late.by if pays else -1, "spent": spent})
-			for c: Core in [a, b]: players[c.by].rallies += 1
-			if spent:
-				_snap(late)
-				continue
-			if pays: _strain(players[late.by], int(rules.guard_cost[mini(3, other.weight()) - 1]), other.by)
+			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1})
+			for c: Core in [a, b]:
+				players[c.by].rallies += 1
+				if rims and c.rim == 0: c.rim = int(rules.rim)
 			if best == null and a.weight() >= 3:
 				_boom(a, b, x, y)
 				continue
 			for c: Core in [a, b]:
 				if c != best: _snap(c)
 			if best != null:
-				best.power = maxi(1, best.power - 1)
+				if not rims: best.power = maxi(1, best.power - 1)
 				best.scored = true
 
 ## Ящики вокруг сносит, бойцов раскидывает, ядра остывают. Не ранит.

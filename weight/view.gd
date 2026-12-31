@@ -61,6 +61,7 @@ const SPILL := Color("161415")
 var rings := []
 var jets := []                   # взрывы котлов: крест из струй
 var flash := [0.0, 0.0, 0.0, 0.0]
+var shine_ := [0.0, 0.0, 0.0, 0.0]       # обод на ядре только что сомкнулся
 var ebb := []                    # здоровье на полоске: сорванное деление белеет и тает
 var parry := []                  # щит только что принял удар: вздрагивает
 var jabs := {}                   # толчок щитом: сколько его ещё видно
@@ -199,10 +200,10 @@ func start(s: Weight) -> void:
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	ebb.clear(); parry.clear()
-	flash.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear(); turned.clear(); leg.clear()
+	flash.clear(); shine_.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear(); turned.clear(); leg.clear()
 	gaze = Vector2.INF
 	for i in s.PLAYERS:
-		for a: Array in [flash, tumble, whirl, step_, parry]: a.append(0.0)
+		for a: Array in [flash, shine_, tumble, whirl, step_, parry]: a.append(0.0)
 		ebb.append(float(s.players[i].hp))
 		tumble_way.append(1.0)
 		jolt.append({})
@@ -492,6 +493,7 @@ func _react() -> void:                           # громко звучит т�
 			"clash":                                   # чем сильнее ядра, тем громче сшибка
 				var n: int = e.power if e.p == me or e.q == me else 1      # чужая сшибка - короткий лязг
 				if e.win >= 0: _ring(at, 2.3, TEAM[e.win], 0.42)      # чьё ядро пробило
+				if int(sim.rules.rim) > 0: _shards(at, 9, STEEL, Vector2.from_angle(randf() * TAU))      # обода раскололись
 				_spray(at, 14 + 8 * n, 8.0 + 3.0 * n, BONE)
 				_spray(at, 7 * n, 6.0 + 2.0 * n, hot(n))
 				_ring(at, 1.8 + 0.8 * n, BONE, 0.28 + 0.08 * n)
@@ -502,6 +504,7 @@ func _react() -> void:                           # громко звучит т�
 				if e.p == me or e.q == me:                 # твоя сшибка: дёргает и тебя
 					punch = maxf(punch, 0.025 + 0.012 * n)
 					punch_at = at
+			"rim": shine_[e.p] = 1.0
 			"whiff":                                   # полный бросок в пустоту: ядро вбилось, цепь дёрнула хозяина
 				_scar(at, 1.2, CRATER)
 				_smoke(at, 3, 0.9)
@@ -713,6 +716,7 @@ func _process(dt: float) -> void:
 	shake = maxf(0, shake - dt * (0.25 + shake * 3.0))
 	for i in sim.PLAYERS:
 		flash[i] = maxf(0, flash[i] - dt * 5.0)
+		shine_[i] = maxf(0, shine_[i] - dt * 3.0)
 		parry[i] = maxf(0, parry[i] - dt * 6.0)
 		if jabs.has(i): jabs[i] = maxf(0.0, jabs[i] - dt * 5.0)
 		ebb[i] = move_toward(ebb[i], sim.players[i].hp, dt * (3.2 if flash[i] <= 0.0 else 0.0)) if ebb[i] > sim.players[i].hp else float(sim.players[i].hp)
@@ -878,7 +882,7 @@ func offscreen_threat(p:Weight.Player,visible:Rect2,soon:=110)->int:
 		if visible.has_point(on_screen(ball(i))):continue
 		if c.state==Weight.BACK:return i
 		var way:=sim.path(c.x,c.y,c.ang,c.power,c.left,c.bounces,c.posts,c.trait_)
-		var speed:=Weight.per(sim.rules.fly[sim.level(c.heat)-1])
+		var speed:=Weight.per(sim.speed_of(c))
 		if c.posts>0:speed=speed*int(sim.rules.kick)/100
 		if _contact(sim,c.by,way,maxi(1,speed),0,p.id,c.posts>0)==p.id:return i
 		# A heat-forged core can hit with its final radius even against cover.
@@ -1168,7 +1172,7 @@ func _lanes(l: Node2D) -> void:
 		if c.state != Weight.FLY: continue
 		var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, c.trait_)
 		if c.trait_ == Weight.HEAT:
-			var speed := Weight.per(sim.rules.fly[sim.level(c.heat) - 1])
+			var speed := Weight.per(sim.speed_of(c))
 			if c.posts > 0: speed = speed * int(sim.rules.kick) / 100
 			_contact(sim, c.by, way, speed, 0, -1, c.posts > 0)
 		way.pts[0] = ball(c.id) * Weight.U
@@ -1535,6 +1539,18 @@ func _core(l: Node2D, i: int) -> void:
 		return
 	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 
+## Обод на ядре: цел - ядро ещё может отбить чужое. Раскололся - собирается по кругу, и пока не сомкнётся, ядра летят насквозь.
+func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
+	var r := 0.47 * _bulk(c) * (Weight.CR + 1200) / 4200.0
+	l.draw_set_transform(Vector2.ZERO)
+	if c.rim == 0:
+		var k: float = shine_[c.id]
+		arc(l, at, r, 0, TAU, Color("161415"), 0.13, 20)
+		arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.07 + 0.05 * k, 20)
+		return
+	var part := 1.0 - c.rim / float(sim.rules.rim)
+	if part > 0.03: arc(l, at, r, -PI / 2, -PI / 2 + TAU * part, SPLINTER, 0.045, maxi(3, int(20 * part)))
+
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее
 
 func _heat(l: Node2D, i: int) -> void:
@@ -1551,6 +1567,7 @@ func _heat(l: Node2D, i: int) -> void:
 		put(l, CRACKS, at, 0, big, Color(hot(c.warm_lv), 0.65 + 0.3 * pulse(20.0)))
 		put(l, RIM, at, 0, 1.03 * big, hot(c.warm_lv))
 	else: put(l, RIM, at, 0, 1.03 * big, Color(TEAM[i].darkened(0.3), 0.8 if own.alive else 0.25))
+	if int(sim.rules.rim) > 0 and own.alive and not c.big: _hoop_of(l, c, at)
 	if own.forge > 0 and own.alive and c.state != Weight.HOLD: put(l, DIAL, at, -clock * 1.3, 0.62, Color(TINT[own.forge], 0.8))
 	if c.state == Weight.HOLD:                       # три деления вокруг бойца: сколько уже накрутил
 		var p := sim.players[c.by]

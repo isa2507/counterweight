@@ -175,7 +175,19 @@ func guard() -> void:
 	var b := bot(s)
 	ok("раскалённое ядро в упор слабым броском не сбивает", not b._counter(s, p, c))
 	fly(s, c, p.x + 40000, p.y, 1)
-	ok("слабое издалека может сбить", b._counter(s, p, c) and b.press)
+	ok("лёгким замахом не отбивает", not b._counter(s, p, c))
+	var own := s.cores[0]
+	own.state = Weight.HOLD
+	own.wound = 60
+	own.heat = s.rules.steps[1]
+	p.core = 0
+	ok("заряженным отбивает", b._counter(s, p, c))
+	own.rim = 100
+	ok("без обода не пробует", not b._counter(s, p, c))
+	own.rim = 0
+	own.state = Weight.HOME
+	own.heat = 0
+	p.core = -1
 	var way := b._aside(s, p, c, Vector2(c.vx, c.vy))
 	ok("уходит в сторону от линии", absf(way.y) > 0.6, way)
 	s.cells[s.cell(p.x + 10000, p.y)] = Weight.PILLAR

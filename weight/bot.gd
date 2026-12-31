@@ -555,6 +555,7 @@ func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> bool:
 		if p.core == me or p.core < 0:
 			heat_ += wind_left*int(sim.rules.heat)*int(sim.rules.heat_up[p.up[Weight.HEAT]])*sim.heat_rate()/10000
 		if not sim.holds(sim.level(heat_),c.power): return false
+		if int(sim.rules.rim) > 0 and (own.rim > 0 or sim.level(heat_) < 2 or sim.level(heat_) < c.weight()): return false      # лёгким и без обода не отбить
 		if p.core >= 0: press = wind_left>0
 		elif own.state==Weight.HOME and quick==0 and not p.down: press = true
 		else: return false
@@ -1378,12 +1379,12 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		if c.state == Weight.FLY and entry * v.length() > c.left: continue
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
-			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill * (1.0 if int(sim.rules.guard_max) == 0 else 0.0 if p.bare > 0 else [1.0, 0.75, 0.30][clampi(p.wear, 0, 2)] as float) + parry_      # с ядром в руках уйти трудно: опытный отбивает
+			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else 0.55) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
 			duck[c.id] = rng.randf() < 0.15 + 0.6 * skill
 			if pc and sim.rules.block:                  # блок: от лёгкого почти всегда, сильный его пробьёт; перехват в последний миг удаётся опытному
 				# Щит треснул - бережёт его и уходит ногами. Ловят редко, и чем сильнее удар, тем реже.
 				var spare := 1.0 if int(sim.rules.guard_max) == 0 else [1.0, 0.70, 0.30][clampi(p.wear, 0, 2)] as float
-				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.10, 0.62, skill) + brave_, 0.05, 0.95) * spare * float([1.0, 0.6, 1.2][clampi(c.power, 1, 3) - 1])
+				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.10, 0.78, skill) + brave_, 0.05, 0.95) * spare * float([1.0, 0.6, 1.2][clampi(c.power, 1, 3) - 1])
 				var keen := rng.randf() < clampf(lerpf(-0.10, 0.18, skill) + brave_ * 0.5, 0.0, 0.6) * float([1.0, 0.6, 0.3][clampi(c.power, 1, 3) - 1])
 				guard_lead[c.id] = clampi(roundi(rng.randfn(3.5, 1.6) if keen else rng.randfn(17.0, 5.0)), 1, 30)
 				guard_miss[c.id] = roundi(rng.randfn(0.0, lerpf(420.0, 90.0, skill)))
