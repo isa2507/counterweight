@@ -20,7 +20,8 @@ var t := 0
 var parts: Array = []              # {cells, at: когда бьёт, rect, way, done}
 var flips := false                 # второе за матч событие повёрнуто: поезд идёт сверху вниз
 
-func _init(s: Weight, kind_: int, second: bool) -> void:
+func _init(s: Weight = null, kind_ := 0, second := false) -> void:
+	if s == null: return                           # пустое: повтор боя заполнит его снимком
 	kind = kind_
 	flips = second
 	match kind:

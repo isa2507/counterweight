@@ -8,7 +8,7 @@ func ok(what: String, yes: bool, info: Variant = "") -> void:
 
 ## Отпечаток всего состояния боя: все поля боя, бойцов и ядер.
 func mark(tape: WeightReplay, s: Weight) -> int:
-	var data: Array = [tape._dump(s, tape.sim_fields)]
+	var data: Array = [tape._dump(s, tape.sim_fields).map(func(v: Variant) -> Variant: return tape._dump(v, tape._fields(v)) if v is Object else v)]
 	for p in s.players: data.append(tape._dump(p, tape.player_fields))
 	for c in s.cores: data.append(tape._dump(c, tape.core_fields))
 	return hash(var_to_bytes(data))
@@ -16,6 +16,8 @@ func mark(tape: WeightReplay, s: Weight) -> int:
 func _initialize() -> void: _run.call_deferred()
 func _run() -> void:
 	for arena in [0, 3, 4]: exact(arena)
+	for arena in [2, 3]: exact(arena, {"big": 2, "giant": [400, 14, 1, 420], "omens": [30, 60]})
+	ok("самый длинный бой помещается в запись", WeightReplay.LIMIT >= (int(Weight.HUGE.limit) + 60) * 60)
 	packed()
 	advice()
 	await marks()
@@ -25,8 +27,8 @@ func _run() -> void:
 	quit(mini(bad, 1))
 
 ## Восемь ботов, 900 тиков: повтор совпадает на каждой секунде, перемотка в любое место даёт то же самое.
-func exact(arena: int) -> void:
-	var s := Weight.new({"desktop": true, "big": 1, "arena": arena, "seed": 198 + arena, "spawn_shift": Weight.spawn_shift(198 + arena)})
+func exact(arena: int, more := {}) -> void:
+	var s := Weight.new({"desktop": true, "big": 1, "arena": arena, "seed": 198 + arena, "spawn_shift": Weight.spawn_shift(198 + arena)}.merged(more, true))
 	var tape := WeightReplay.new(s, ["Ты", "1", "2", "3", "4", "5", "6", "7"])
 	var bots: Array[WeightBot] = []
 	for p in s.players: bots.append(WeightBot.new(p.id, 200 + p.id, 0.75))

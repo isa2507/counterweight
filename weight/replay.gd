@@ -2,9 +2,9 @@ class_name WeightReplay
 extends RefCounted
 ## Local single-match review. Only actual per-tick commands enter this tape;
 ## replay never re-runs bots, saves progress or modifies the live simulation.
-## 5 bytes per player per simulation tick; at 145s and 8 players ≈348 KB.
+## 5 bytes per player per simulation tick; at 330s and 8 players ≈790 KB.
 const STRIDE := 5
-const LIMIT := 60*240
+const LIMIT := 60*420
 # In-memory exact states every six seconds. Playback still uses original input;
 # checkpointing prevents a long match from taking seconds to jump near its end.
 const CHECKPOINT := 6*60
@@ -98,6 +98,11 @@ func _fields(o:Object,exclude:Array=[])->PackedStringArray:
 func _copy(v:Variant)->Variant:
 	match typeof(v):
 		TYPE_ARRAY,TYPE_DICTIONARY:return v.duplicate(true)
+		TYPE_OBJECT:                               # великан и событие арены: своя копия, иначе живой бой испортит снимок
+			if v==null:return null
+			var twin:Object=v.get_script().new()
+			for k in _fields(v):twin.set(k,_copy(v.get(k)))
+			return twin
 		TYPE_PACKED_BYTE_ARRAY,TYPE_PACKED_INT32_ARRAY,TYPE_PACKED_INT64_ARRAY,TYPE_PACKED_FLOAT32_ARRAY,TYPE_PACKED_FLOAT64_ARRAY,TYPE_PACKED_STRING_ARRAY,TYPE_PACKED_VECTOR2_ARRAY,TYPE_PACKED_VECTOR3_ARRAY,TYPE_PACKED_COLOR_ARRAY:return v.duplicate()
 	return v
 

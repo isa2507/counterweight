@@ -47,7 +47,8 @@ var rage := false             # половина брони сбита: бьёт
 var again := false            # это уже второй удар кулаком
 var sums := PackedInt32Array()   # кто сколько снял
 
-func _init(s: Weight) -> void:
+func _init(s: Weight = null) -> void:
+	if s == null: return                           # пустой: повтор боя заполнит его снимком
 	var m := s.mid(s.HUB)
 	x = m.x
 	y = m.y
