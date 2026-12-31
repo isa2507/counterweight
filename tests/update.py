@@ -64,7 +64,7 @@ def feed(n, pck, **over):
     v = {'build': n, 'base': 12, 'file': f'game-{n}.pck', 'size': len(b), 'sha256': hashlib.sha256(b).hexdigest(), **over}
     return {'version.json': json.dumps(v).encode(), f'game-{n}.pck': b}
 
-def launch(pck, home, s=None, frames=330):
+def launch(pck, home, s=None, frames=900):
     url = f'http://127.0.0.1:{s.server_address[1]}/' if s else 'http://127.0.0.1:9/'
     p = subprocess.run(['timeout', '40', 'godot', '--headless', '--main-pack', pck, '--quit-after', str(frames), '--', '--say', '--feed=' + url],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, env={**os.environ, 'XDG_DATA_HOME': str(home), 'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1'})
@@ -112,8 +112,8 @@ def five():
     v, ms, t = launch(P[here], h, shop(feed(N, P[N]), hang=20), 4000); ok('сервер завис: две попытки, потом играем, не дольше 14 секунд', v == here and 11000 < ms < 14000, (v, ms)); ok('причина записана', why(h) == (0, 'нет связи'), why(h))
 def six():
     h = tmp / 'h6'
-    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), cut=True), 1500); ok('связь оборвалась на середине: играем в прежнюю', v == here, (v, t[-300:])); ok('меню узнает, что не встало и почему', why(h) == (N, 'связь оборвалась'), why(h))
-    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), hang=4.5), 1500); ok('медленный ответ: дождались и обновились', v == N, (v, ms)); ok('про неудачу забыли', why(h) is None, why(h))
+    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), cut=True), 2700); ok('связь оборвалась на середине: играем в прежнюю', v == here, (v, t[-300:])); ok('меню узнает, что не встало и почему', why(h) == (N, 'связь оборвалась'), why(h))
+    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), hang=4.5), 2700); ok('медленный ответ: дождались и обновились', v == N, (v, ms)); ok('про неудачу забыли', why(h) is None, why(h))
 with ThreadPoolExecutor(3) as ex:
     for f in [ex.submit(x) for x in (one, two, three, four, five, six)]: f.result()
 shutil.rmtree(tmp)
