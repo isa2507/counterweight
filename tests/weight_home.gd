@@ -174,7 +174,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await tap("part_%d" % p)
 		if not layout("looks"): return
 		await reach()
-		for i in [9, 5, 5, 8, 8][p]:
+		for i in [9, 5, 5, 8, 8, 11][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
 			layout("looks")
@@ -212,7 +212,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	await tap("back")
 	if not layout("looks"): return
 	await tap("back")
-	for what: String in game.ladder.lots() if book == TOP else ([] as Array[String]):      # самые длинные названия
+	for what: String in game.ladder.lots() + game.ladder.crafts() if book == TOP else ([] as Array[String]):      # самые длинные названия
 		menu.loot = what
 		menu.loot_t = 3.0
 		menu.open("chest")
@@ -304,7 +304,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		check(menu.master == (n == 4), "мастерская после %d нажатий" % (n + 1))
 	if await tap("lab") and layout("lab"):
 		await reach()
-		for k: String in ["league", "arena", "forge", "ring", "god", "meter"]:
+		for k: String in ["league", "arena", "forge", "ring", "god", "meter", "trick", "rest", "foes"]:
 			await tap("lab_%s_1" % k)
 			await tap("lab_%s_2" % k)
 			layout("lab")

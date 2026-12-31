@@ -1,7 +1,7 @@
 # Знаки одиннадцати способностей одной краской, как в signs.py: белым по прозрачному, цвет даёт игра.      icons.py
 import os, math, numpy as np
 from PIL import Image, ImageDraw
-OUT=os.path.dirname(os.path.abspath(__file__))+'/../../../assets/weight/poster/'; C=256; COLS=4; B=1200; Q=B/300
+OUT=os.path.dirname(os.path.abspath(__file__))+'/../../../assets/weight/poster/'; C=384; COLS=4; B=1200; Q=B/300
 P=lambda pts:[(150*Q+x*Q,150*Q+y*Q) for x,y in pts]
 def pg(d,pts,f=255): d.polygon(P(pts),fill=f)
 def ln(d,pts,w,f=255):

@@ -60,3 +60,16 @@ def bubbles(s,n,seed):
  return add(s,*out_)
 save("lava",add(1.6,(0,1.2*slide(.8,120,36,5)),(0,.7*breath(1.3,220,2600,.10)),(.05,.7*bubbles(1.5,26,5))),.74)
 save("alarm",add(1.5,(0,.8*impact(.7,311,4.5,partials)),(.24,.8*impact(.7,311,4.5,partials)),(.48,1.0*impact(1.0,233,3.6,partials)),(0,.5*slide(.4,90,46,9))),.62)
+# способности: ток, заряд, челюсти капкана, зеркало, рокировка, цепь
+def spark(s,n,seed):
+ r=np.random.default_rng(seed);return add(s,*[(float(a),float(r.uniform(.3,1))*noise(float(r.uniform(.006,.022)),1500,12000,160)) for a in np.sort(r.beta(1.1,2.6,n))*(s-.05)])
+def buzz(s,f,fall):
+ t=time(s);ph=2*np.pi*f*t;return (np.sign(np.sin(ph))*.5+np.sin(ph*3.01)*.3+np.sin(ph*7.03)*.2)*np.exp(-t*fall)*(.75+.25*np.sign(np.sin(2*np.pi*31*t)))
+save("zap",add(.85,(0,1.2*noise(.05,900,12000,70)),(0,.9*slide(.4,240,46,9)),(0,.55*buzz(.55,98,7)),(.01,.95*spark(.8,46,31))),.76)
+save("charge",add(.42,(0,.35*np.flip(buzz(.36,147,6))),(0,.7*np.flip(spark(.38,18,8))),(.33,.5*impact(.09,1180,40,partials))),.50)
+save("jaw",add(.55,(0,.8*noise(.03,1200,9000,120)),(.045,1.3*noise(.06,500,7000,60)),(.045,1.0*impact(.45,318,11,partials)),(.05,.8*slide(.2,170,60,20)),(.085,.5*impact(.35,547,15,partials))),.80)
+save("glass",add(1.0,(0,.5*noise(.02,3000,13000,160)),(0,.8*impact(.95,1318,5,[(1,1,1,0),(2.01,.45,1.3,1),(2.98,.35,1.7,2),(4.43,.2,2.4,.5)])),(.03,.5*impact(.8,1976,7,[(1,1,1,0),(2.4,.3,1.6,1)])),(0,.6*slide(.2,260,90,18))),.62)
+def sweep(s,f0,f1):
+ t=time(s);x=t/s;return np.sin(2*np.pi*np.cumsum(f0*(f1/f0)**x)/R)*np.sin(np.pi*x)**1.2
+save("swap",add(.55,(0,.7*sweep(.24,180,900)),(.20,.7*sweep(.26,900,160)),(0,.5*breath(.45,500,5200,.5)),(.23,.7*noise(.04,1200,9000,90)),(.23,.6*slide(.25,160,52,13))),.70)
+save("rattle",add(.75,*[(k*.052+(k%3)*.007,(1-.055*k)*add(.13,(0,.6*impact(.12,820+(k*137)%410,34,partials)),(0,.5*noise(.03,1500,8000,110)))) for k in range(12)]),.55)

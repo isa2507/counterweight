@@ -68,7 +68,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -94,6 +94,7 @@ func _ready() -> void:
 	if WeightView.PC: hud.easel = WeightDesk.new(hud)
 	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
 	hud.pause.connect(_pause)
+	hud.other.connect(_swap_trick)
 	hud.menu.go.connect(_go)
 	hud.menu.preferences_changed.connect(_preferences_changed)
 	_preferences_changed("startup")
@@ -399,6 +400,7 @@ func start(m: int, edge := false) -> void:
 		bots.append(b)
 	for t in int(opt.get("skip", "0")):
 		sim.step(bots.map(func(b): return b.think(sim)))
+	_arm(m)
 	view.tactical = hud.desk
 	view.clean = hud.clean or m < 0
 	view.start(sim)
@@ -457,6 +459,39 @@ func start(m: int, edge := false) -> void:
 ## Измеритель кадров живёт на странице: игра только говорит ему, когда бой начался и кончился и что сейчас произошло.
 func _watch(on: int) -> void:
 	if hud.page != null and hud.page.cwFight != null: hud.page.cwFight(on, "%s, арена %d" % ["Выбей с арены" if knock else "главный бой", int(sim.rules.arena)] if sim!=null else "меню")
+
+## Кто с какой способностью. Мой выбор - из профиля, у соперников по лиге: чем выше, тем чаще.
+func _arm(m: int) -> void:
+	if not sim.pc or m < 1: return
+	var lab: Dictionary = hud.menu.lab
+	var got := []
+	got.resize(sim.PLAYERS)
+	got.fill(-1)
+	got[ME] = lab.trick - 1 if m == 3 else ladder.trick if ladder.has_trick(ladder.trick) else -1
+	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(ladder.duels.feat())}[m]
+	var who := range(1, sim.PLAYERS).filter(func(i: int) -> bool: return rivals[i - 1] >= 0 or m == 3 and lab.foes == 2)
+	who.shuffle()
+	for i: int in who.slice(0, many): got[i] = WeightLadder.RIVALS[rivals[i - 1]].feats.pick_random() if rivals[i - 1] >= 0 else randi() % Trick.NAMES.size()
+	if opt.has("trick"): got[ME] = int(opt.trick)
+	sim.rules.tricks = got
+	if m == 3 and lab.rest == 0:                       # без перерыва: пробуй сколько хочешь
+		sim.rules.trick_uses = 999
+		sim.rules.trick_wait = 20
+	for p in sim.players:
+		p.trick = got[p.id]
+		p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
+
+## Мастерская: сменить свою способность прямо в бою.
+func _swap_trick(step: int) -> void:
+	if mode != 3 or not sim.pc or paused: return
+	var p := sim.players[ME]
+	if p.armed > 0 or p.casting > 0 or p.mirror > 0: return
+	p.trick = posmod(p.trick + 1 + step, Trick.NAMES.size() + 1) - 1
+	p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
+	p.trick_cd = 0
+	hud.menu.lab.trick = p.trick + 1
+	hud.pop(Trick.NAMES[p.trick] if p.trick >= 0 else "Без способности")
+	_sound("press", -6, 1.2)
 
 ## Мастерская: сразу собранный боец. Перековка на весь бой, чтобы успеть её рассмотреть.
 func _outfit(p: Weight.Player, build: int) -> void:
@@ -520,7 +555,7 @@ func _human() -> Array:
 		var way := (sim as Ring).shore(p)
 		if s.normalized().dot(way) < 0.5: s = way
 	leap_hold = 18 if h[4] else maxi(0, leap_hold - 1)      # нажал чуть раньше, чем вылетел за край: засчитать
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(h[5])]
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(h[5]), int(h.size() > 6 and h[6])]
 
 func _process(_dt: float) -> void:
 	_beat()
@@ -826,6 +861,15 @@ func _teach() -> void:
 			_sound("perfect",-6)
 		if hud.desk: hud.set_lesson(mini(5,count),5,"Точный перехват" if count<5 else "Тренажёр пройден","Курсор на ядро. Кольцо сжалось до двойного белого: жми ПКМ." if count<5 else "5 точных из %d попыток. Esc → заново или в меню."%maxi(5,p.tries),"%d / 5"%mini(5,count))
 		return
+	if mode == 3 and sim.pc and sim.tick == 40:        # мастерская: всё пробуется в одном бою
+		nudge = "Клавиша F: способность. Tab: следующая, Shift+Tab: предыдущая" if not hud.gamepad_mode else "X: способность. Крестовина вправо и влево: другая"
+		nudge_t = 420
+	elif p.trick >= 0 and sim.tick == 130 and mode in [1, 2, 4]:      # своя способность: раз-другой напомнить, что она делает
+		_nudge("mine%d" % p.trick, "Клавиша F: %s. %s" % [Trick.NAMES[p.trick].to_lower(), Trick.SAY[p.trick]])
+	if mode == 4 and nudge_t > 0:                      # в дуэли подсказка нужна только про способности
+		nudge_t -= 1
+		hud.hint = nudge
+		return
 	if mode == 4:
 		# Не закрываем сцену подсказками во время поединка.
 		hud.tip = ""
@@ -927,6 +971,19 @@ const OMENS := {Happening.LAVA: ["Выплеск лавы", "Красные кл
 	Happening.CRANE: ["Кран бросает груз", "На красные клетки упадут контейнеры"], Happening.ICE: ["Лёд трещит", "Красные клетки провалятся. Ядра над дырами летают"]}
 
 ## Большое слышно всем, но издалека тише.
+const FOE := [
+	"Рикошет: ядро отскочит от стен до трёх раз. Смотри на дорожку, а не на врага",
+	"Гарпун летит прямо. Спасает рывок или блок лицом к врагу",
+	"Тройной бросок: три лёгких ядра веером. Их держит блок",
+	"Рокировка: попадёт, и вы поменяетесь местами. Не стой у края и ловушек",
+	"Зеркало: сейчас не бросай, ядро вернётся в тебя. Погаснет, и враг секунду открыт",
+	"Железная стена стоит 4 секунды, ядра от неё отскакивают. Обойди",
+	"Импульс: кольцо оттолкнёт тебя и твоё ядро. Рывок проходит сквозь него",
+	"Враг ставит капкан. Запомни место: там застрянешь на секунду",
+	"Обманка: один из двух ненастоящий, у него нет ядра",
+	"Связка: 4 секунды не разойтись. Дерись или тяни врага в ловушку",
+	"Дымовая завеса: 3 секунды врага внутри не видно. Отойди или бей наугад"]
+
 func _far(e: Dictionary, vol: float) -> float:
 	var p := sim.players[ME]
 	return vol - (clampf((Vector2(e.x - p.x, e.y - p.y).length() / Weight.U - 5.0) * 1.1, 0.0, 14.0) if p.alive else 7.0)
@@ -1200,6 +1257,61 @@ func _react() -> void:
 					_buzz(90)
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Сильный удар встретил сильный: взрыв. Сносит ящики и раскидывает всех, но не ранит" if sim.rules.block else "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
+			"trick":                                   # применил способность: замах или заряд
+				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.SMOKE: "steam", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
+				if e.p == ME and Trick.loads(e.kind): hud.pop("Бросай!", Show.VOLT)
+				elif e.p != ME and p.alive and sim.near(p, e.x, e.y, 90000) and not Trick.hidden(sim, p, e.x, e.y): _nudge("foe%d" % e.kind, FOE[e.kind])
+			"trick_go":
+				match int(e.kind):
+					Trick.PULSE: _sound("zap", v if mine else _far(e, -5))
+					Trick.HOOK, Trick.LINK: _sound("throw", v - 3 if mine else _far(e, -9), 1.3)
+					Trick.SNARE: _sound("clank", v - 8 if mine else _far(e, -16), 1.3)
+					Trick.SMOKE: _sound("hiss", v - 2 if mine else _far(e, -7), 0.7)
+			"trick_miss":
+				_sound("snap", v - 3 if mine else _far(e, -12), 0.8)
+				if e.p == ME: hud.pop("Мимо! Открыт")
+			"trick_ready": if e.p == ME: _sound("ready", -5, 1.25)
+			"trick_off":
+				if e.p == ME:
+					_sound("hiss", -8, 1.3)
+					hud.pop("Заряд пропал")
+			"slab":
+				_sound("quake", v - 4, 1.4)
+				_sound("clank", v - 3, 0.6)
+			"slab_off": _sound("clank", -14, 0.75)
+			"dart_off": _sound("clank", v - 5, 1.35)
+			"caught":
+				_sound("hook", v, 0.85)
+				_sound("rattle", v - 2, 0.9)
+				if mine: _buzz(45)
+				if e.p == ME: hud.pop("На связке!" if e.kind == Trick.LINK else "Зацепили!")
+				elif e.by == ME: hud.pop("Связал!" if e.kind == Trick.LINK else "Поймал!", Show.VOLT)
+			"link_off": _sound("snap", -10, 0.9)
+			"chip_off": _sound("bounce", -16, 1.2)
+			"shoved":
+				if e.p == ME:
+					hud.pop("Отбросило")
+					_buzz(40)
+			"snared":
+				_sound("jaw", v)
+				if mine: _buzz(50)
+				if e.p == ME: hud.pop("Капкан!")
+				elif e.by == ME: hud.pop("Попался!", Show.VOLT)
+			"decoy_off":
+				_sound("hiss", v - 7, 1.2)
+				if e.by == ME and e.p != ME: hud.pop("Это обманка!")
+				elif e.p == ME and e.by > 0: hud.pop("Купился!", Show.VOLT)
+			"mirror":
+				_sound("glass", v + 1)
+				if mine: duck = 0.6
+				if e.p == ME:
+					hud.pop("Отразил!", Show.VOLT)
+					_buzz(50)
+				elif e.q == ME: hud.pop("Зеркало! Летит назад")
+			"swap":
+				_sound("swap", v)
+				if e.p == ME: hud.pop("Рокировка!", Show.VOLT)
+				elif e.q == ME: hud.pop("Поменяли местами")
 			"grab": if mine: _sound("grab", -6, 1.5)
 			"guard":                                   # блок удержал лёгкий удар
 				_sound("shield", v - 1, randf_range(1.05, 1.2))

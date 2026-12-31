@@ -35,7 +35,7 @@ var match_stats: Dictionary = {} # точные числа из симуляци
 const OPTIONS := ["sfx_on","music_on","assist","calm","tips"]
 const VOLUME_LEVELS := [25,50,75,100]
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
-const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","pick","power"]
+const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","pick","power","master"]
 var sfx_on := true
 var music_on := true
 var assist := true
@@ -81,6 +81,7 @@ func _apply_prefs_config(data: ConfigFile) -> void:
 	fullscreen=_valid_pref_bool(data.get_value("menu","fullscreen",false),false)
 	pick=_valid_pref_int(data.get_value("menu","pick",ALL),ALL,range(MODES.size()))
 	power=_valid_pref_int(data.get_value("menu","power",1),1,range(POWER.size()))
+	master=_valid_pref_bool(data.get_value("menu","master",false),false)      # мастерскую открывают один раз
 
 func _settings_data(write: bool) -> void:
 	var web := OS.has_feature("web")
@@ -173,8 +174,8 @@ var ink := INK
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
 var newer := 0                   # вышла версия новее, встанет при следующем запуске
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
-const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3}
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "rest": 0, "foes": 1}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
+const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 12, "rest": 2, "foes": 3}
 const BUILD := ["Пустой", "Таран", "Взрыв", "Рикошет", "Все усиления"]
 var bell: Callable                    # звук: имя, громкость, высота
 
@@ -432,7 +433,9 @@ func _tap(what: String) -> void:
 	elif what.begins_with("page_"): page_ = clampi(n, 0, 2)
 	elif what == "version":
 		knocks += 1
-		if knocks >= 5: master = true
+		if knocks >= 5 and not master:
+			master = true
+			_commit_pref("master")
 	elif what.begins_with("lab_") and what != "lab_out":                     # мастерская: выбор по кругу
 		var k := what.get_slice("_", 1)
 		lab[k] = posmod(lab[k] + (1 if n == 1 else -1), LAB[k])
@@ -491,6 +494,9 @@ func _tap(what: String) -> void:
 			t = 3.8                                      # итог уже показан: второй раз не празднуем
 			rang = int(won.get("rank_to",-1)) if int(won.get("rank_to",-1)) > int(won.get("rank_from",-1)) else -1
 			up_at = 0.0
+		elif screen in ["looks", "league"] and league_return == "lab":
+			league_return = "home"
+			open("lab")
 		elif screen == "settings" and settings_return == "pause":
 			settings_return = "home"
 			open("pause")
@@ -502,7 +508,7 @@ func _tap(what: String) -> void:
 
 ## Из итога боя в доспехи и лиги ходят и обратно возвращаются в итог.
 func _came() -> void:
-	if screen == "result": league_return = "result"
+	if screen in ["result", "lab"]: league_return = screen
 	elif not screen in ["looks", "league", "chest"]: league_return = "home"
 
 ## Сундук отдаёт вещь сразу и записывает её; то, что видно дальше, только показ.
@@ -924,8 +930,8 @@ func _modes() -> void:
 			DRILL: page.sign_(self, WeightPoster.TICK, at, 66, c)
 
 # ---------- доспехи ----------
-const PART := ["helm", "suit", "core", "metal", "cloth"]
-const PART_SAY := ["ШЛЕМ", "ДОСПЕХ", "ЯДРО", "МЕТАЛЛ", "НАКИДКА"]
+const PART := ["helm", "suit", "core", "metal", "cloth", "trick"]
+const PART_SAY := ["ШЛЕМ", "ДОСПЕХ", "ЯДРО", "МЕТАЛЛ", "НАКИДКА", "СПОСОБНОСТЬ"]
 
 func _name(kind: int, i: int) -> String:
 	match kind:
@@ -933,9 +939,10 @@ func _name(kind: int, i: int) -> String:
 		1: return WeightSkins.SUITS[i]
 		2: return WeightLadder.CORES[i]
 		3: return WeightLadder.METALS[i]
+		5: return Trick.NAMES[i]
 	return WeightSkins.CLOTHS[i]
 
-func _size(kind: int) -> int: return [WeightLadder.RIVALS.size() + 1, WeightSkins.SUITS.size(), WeightLadder.CORES.size(), WeightLadder.METALS.size(), WeightSkins.CLOTHS.size()][kind]
+func _size(kind: int) -> int: return [WeightLadder.RIVALS.size() + 1, WeightSkins.SUITS.size(), WeightLadder.CORES.size(), WeightLadder.METALS.size(), WeightSkins.CLOTHS.size(), Trick.NAMES.size()][kind]
 
 func _have(kind: int, i: int) -> bool: return ladder.call("has_" + PART[kind], i)
 
@@ -965,16 +972,19 @@ func _looks() -> void:
 	var chest := ladder.chests > 0
 	var y0 := 224.0
 	var y1 := (BY if chest else size.y - 48.0) - 8.0
-	var cols: int = [5, 5, 5, 4, 8][part]
+	var cols: int = [5, 5, 5, 4, 8, 4][part]
 	var rows := ceili(count / float(cols))
 	var cw := (X1 - X0) / cols
-	var ch := minf((y1 - y0) / rows, [230.0, 440.0, 270.0, 230.0, 400.0][part])
+	var ch := minf((y1 - y0) / rows, [230.0, 440.0, 270.0, 230.0, 400.0, 230.0][part])
 	for i in count:
 		var action := "wear_%d" % i
 		var r := Rect2(X0 + (i % cols) * cw, y0 + (i / cols) * ch, cw - 4, ch - 4)
 		areas.append([r, action])
 		if _hovered(action): seen = i
 		_item(i, r, i == worn, _hover_amount(action))
+	if part == 5:
+		_feats(tabs, worn, seen)
+		return
 	page.wear[PART[part]] = seen
 	var note := "Надето"
 	if not _have(part, seen):
@@ -987,12 +997,35 @@ func _looks() -> void:
 	_tabs(tabs, "part_%d" % part)
 	_text(DELA, Vector2(X0, 157), _name(part, seen).to_upper(), 42, pal.big, 1, X1 - X0 - 150)
 	_text(SOFIA, Vector2(X0, 197), note, 22, ink, 1, X1 - X0 - 150)
-	_above(Vector2(X1 - 60, 148), page.wear)
+	_above(Vector2(X1 - 52, 173), page.wear)
 	_sections("looks")
 	if chest: _buttons(["ОТКРЫТЬ СУНДУК", "chest", true])
 	else:
 		var left := ladder.lots().size()
 		_text(SOFIA, Vector2(X0, size.y - 30), "Собрано всё, что бывает в сундуках" if left == 0 else "Доспехи, накидки и краски металла лежат в сундуках за победу. Осталось собрать %d" % left, 21, ink, 1, X1 - X0)
+
+## Способность берут в бой одну. Что она делает, написано и у той, которой ещё нет.
+func _feats(tabs: Array, worn: int, seen: int) -> void:
+	_tabs(tabs, "part_%d" % part)
+	var wide := X1 - X0 - 150
+	if seen >= 0:
+		_text(DELA, Vector2(X0, 152), Trick.NAMES[seen].to_upper(), 40, pal.big, 1, wide)
+		draw_multiline_string(SOFIA, Vector2(X0, 190), Trick.SAY[seen], HORIZONTAL_ALIGNMENT_LEFT, wide, 20, 2, ink)
+		draw_circle(Vector2(X1 - 52, 173), 48, INK, true, -1.0, true)
+		_mark(seen, Vector2(X1 - 52, 173), 46, Color.WHITE)
+	else:
+		_text(DELA, Vector2(X0, 152), "ПОКА БЕЗ СПОСОБНОСТИ", 40, pal.big, 1, wide)
+		draw_multiline_string(SOFIA, Vector2(X0, 190), "Одна на бой, клавиша F, три раза с перерывом 20 секунд. Без неё тоже побеждают: она не сильнее сильного удара", HORIZONTAL_ALIGNMENT_LEFT, wide, 20, 2, ink)
+	_sections("looks")
+	if ladder.chests > 0: _buttons(["ОТКРЫТЬ СУНДУК", "chest", true])
+	else:
+		var got := range(Trick.NAMES.size()).filter(ladder.has_trick).size()
+		_text(SOFIA, Vector2(X0, size.y - 30), "Собраны все способности" if got == Trick.NAMES.size() else "Способность лежит в одном сундуке за победу из двенадцати, чистая удача. Собрано %d из %d" % [got, Trick.NAMES.size()], 21, ink, 1, X1 - X0)
+
+func _mark(n: int, at: Vector2, half: float, col: Color) -> void:
+	var tex := WeightView.sheet("poster/tricks")
+	var z := tex.get_width() / 4.0
+	draw_texture_rect_region(tex, Rect2(at.x - half, at.y - half, half * 2, half * 2), Rect2(n % 4 * z + 2, n / 4 * z + 2, z - 4, z - 4), col)
 
 func _item(i: int, r: Rect2, worn: bool, k: float) -> void:
 	var have := _have(part, i)
@@ -1013,6 +1046,10 @@ func _item(i: int, r: Rect2, worn: bool, k: float) -> void:
 		2: page.piece(self, "balls", i, box.grow(-4), metal * fade)
 		3: page.piece(self, "helms", ladder.helm, box.grow_individual(-8, -2, -8, -2), WeightView.INKS[i] * fade)
 		4: page.piece(self, "cloths", i, box.grow(-3), fade)
+		5:
+			var half := minf(box.size.x, box.size.y) / 2.0
+			draw_circle(box.get_center(), half, Color(INK, 1.0 if have else 0.35), true, -1.0, true)
+			_mark(i, box.get_center(), half * 0.96, Color(1, 1, 1, 1.0 if have else 0.75))
 	var c := Vector2(r.get_center().x, r.end.y - tag * 1.5)
 	var s := _name(part, i) if i > 0 or part > 0 else "Свой"
 	if worn:
@@ -1024,13 +1061,14 @@ func _item(i: int, r: Rect2, worn: bool, k: float) -> void:
 
 ## Тот же боец сверху, каким его видно в бою.
 func _above(at: Vector2, kit: Dictionary) -> void:
-	var z := 88.0
+	var k := 0.83
+	var z := 88.0 * k
 	var tint: Color = WeightView.INKS[kit.metal]
-	draw_circle(at, 58, Color("46363a") if ink == INK else Color("3b353a"), true, -1.0, true)
-	var ball_at := at + Vector2(34, 26)
-	_cell(WeightView.M_CLOTH[kit.cloth], at + Vector2(-24, 0), z * 0.80, PI, WeightView.TEAM[0])
-	draw_line(at + Vector2(6, 12), ball_at, INK, 7.0, true)
-	draw_line(at + Vector2(6, 12), ball_at, BONE, 3.4, true)
+	draw_circle(at, 58 * k, Color("46363a") if ink == INK else Color("3b353a"), true, -1.0, true)
+	var ball_at := at + Vector2(34, 26) * k
+	_cell(WeightView.M_CLOTH[kit.cloth], at + Vector2(-24, 0) * k, z * 0.80, PI, WeightView.TEAM[0])
+	draw_line(at + Vector2(6, 12) * k, ball_at, INK, 6.0, true)
+	draw_line(at + Vector2(6, 12) * k, ball_at, BONE, 2.8, true)
 	_cell(WeightView.M_SUIT[kit.suit], at, z, 0.0, tint)
 	_cell(WeightView.M_HELM + kit.helm, at, z, 0.0, tint)
 	_cell(WeightView.M_BALL + kit.core, ball_at, z * 0.62, 0.0, tint)
@@ -1059,15 +1097,20 @@ func _chest() -> void:
 		return
 	_text(SOFIA, Vector2(X0, 45), "ИЗ СУНДУКА", 23, ink, 1)
 	var big := _big_lines(Array(WeightSkins.title(loot).to_upper().split(" ")), 88.0, 118.0, pal.big)
-	_text(SOFIA, Vector2(X0, big[0] + 34), WeightSkins.KINDS[kind] + (". " + WeightSkins.SUIT_SAY[n] if kind == "suit" else ""), 25, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, big[0] + 34), WeightSkins.KINDS[kind] + (". " + WeightSkins.SUIT_SAY[n] if kind == "suit" else ". " + Trick.SAY[n] if kind == "trick" else ""), 25, ink, 1, X1 - X0)
 	var y: float = big[0] + 60.0
 	page.piece(self, "chests", 1, Rect2(X0, y, (X1 - X0) * 0.62, BY - y - 16))
 	if kind == "cloth": page.piece(self, "cloths", n, Rect2(X0 + (X1 - X0) * 0.70, y, (X1 - X0) * 0.24, BY - y - 20))
+	elif kind == "trick":
+		var c := Vector2(X0 + (X1 - X0) * 0.81, (y + BY - 16) / 2.0)
+		var r := minf((BY - y - 20) / 2.0, (X1 - X0) * 0.18)
+		draw_circle(c, r, INK, true, -1.0, true)
+		_mark(n, c, r * 0.96, Color.WHITE)
 	elif kind == "metal": page.piece(self, "helms", ladder.helm, Rect2(X0 + (X1 - X0) * 0.64, y, (X1 - X0) * 0.36, BY - y - 20), WeightView.INKS[n])
 	else:
 		var z := (BY - y - 16) / 1430.0
 		page.fighter(self, page.wear, Vector2(X0 + (X1 - X0) * 0.82 - 500.0 * z, y), z, 0, Vector2.ZERO, false)
-	_buttons(["НАДЕТЬ", "chest_wear"] if not worn else ["ДАЛЬШЕ", "back"], ["ЕЩЁ %d" % ladder.chests, "chest", true] if ladder.chests > 0 else [])
+	_buttons(["ВЗЯТЬ В БОЙ" if kind == "trick" else "НАДЕТЬ", "chest_wear"] if not worn else ["ДАЛЬШЕ", "back"], ["ЕЩЁ %d" % ladder.chests, "chest", true] if ladder.chests > 0 else [])
 
 # ---------- лиги ----------
 func _league() -> void:
@@ -1384,11 +1427,12 @@ func _exit() -> void:
 ## Мастерская: всё открыто, очки и рекорды игрока не меняются.
 func _lab() -> void:
 	_lay(_paper_of(lab.arena))
-	_nav([["МЕНЮ ЛИГИ", "home"]], "", ["ВЫЙТИ", "lab_out"])
+	_nav([["МЕНЮ ЛИГИ", "home"], ["ДОСПЕХИ", "looks"]], "", ["ВЫЙТИ", "lab_out"])
 	_text(DELA, Vector2(X0, 104), "МАСТЕРСКАЯ", 44, pal.big, 1)
-	_text(SOFIA, Vector2(X0, 142), "Открыто всё. Твой настоящий ранг не меняется", 22, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, 142), "Открыты все скины и способности. Твой настоящий ранг не меняется", 22, ink, 1, X1 - X0)
 	var rows := [["Лига", WeightLadder.LEAGUES[lab.league], "league"], ["Арена", WeightLadder.ARENAS[lab.arena], "arena"], ["Боец на старте", BUILD[lab.forge], "forge"],
 		["Бой", ["8 бойцов", "Выбей с арены", "4 бойца и стены"][lab.ring], "ring"], ["Бессмертие", "Включено" if lab.god else "Выключено", "god"], ["Счётчик кадров", "Включён" if lab.meter else "Выключен", "meter"]]
+	if WeightView.PC: rows.append_array([["Твоя способность", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
 	var h := minf((BY - 180.0) / rows.size(), 76.0)
 	for i in rows.size(): _stepper(168.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
 	_buttons(["В БОЙ", "play_lab"])

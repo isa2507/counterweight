@@ -83,18 +83,39 @@ func _init() -> void:
 	ok("поражение без сундука, победа с сундуком", not l.result(2, [], -1).chest and l.chests == 0 and l.result(1, [], -1).chest and l.chests == 1)
 	ok("закрытую вещь не надеть", not l.has_suit(1) and not l.has_cloth(1) and not l.has_metal(5) and l.has_suit(0) and l.has_cloth(0))
 	var got := []
-	for n in 20:
-		l.grant()
+	var empty := 0
+	for n in 6000:                                   # каждая победа приносит сундук или ничего, пустых не бывает
+		if not l.grant(): continue
 		var what := l.open_chest()
-		if what != "": got.append(what)
-	ok("повторов нет, собирается всё, потом сундуков не дают", got.size() == 14 and got.all(func(w: String) -> bool: return got.count(w) == 1) and l.chests == 0 and not l.grant() and l.open_chest() == "", got)
+		if what == "": empty += 1
+		else: got.append(what)
+	while l.chests > 0: got.append(l.open_chest())
+	ok("повторов нет, собирается всё, потом сундуков не дают", got.size() == 14 + WeightSkins.crafts().size() and got.all(func(w: String) -> bool: return got.count(w) == 1) and empty == 0 and l.chests == 0 and l.sure == 0 and l.lots().is_empty() and l.crafts().is_empty() and not l.grant() and l.open_chest() == "", got)
+	if WeightView.PC:                                # способность: одна победа из двенадцати, без гарантии
+		seed(5)
+		var hits := 0
+		var wins_ := 0
+		for n in 400:
+			var one := fresh()
+			for m in 20:
+				wins_ += 1
+				if one.grant() and WeightSkins.kind(one.open_chest()) == "trick": hits += 1
+		ok("способность приходит в среднем раз в двенадцать побед, и после всех вещей тоже", absf(hits / float(wins_) * 12.0 - 1.0) < 0.10, hits / float(wins_) * 12.0)
+		var bare := fresh()
+		bare.trick = 4
+		var back_ := fresh()
+		ok("чужую способность из порченой записи не взять, свою запись помнит", back_.unpack(bare.pack()) and back_.trick == -1 and not back_.has_trick(4) and not back_.has_trick(-1))
+		bare.skins = ["trick_4"]
+		ok("выбранная способность переживает запись", back_.unpack(bare.pack()) and back_.trick == 4 and back_.has_trick(4))
+		ok("у каждого соперника две свои способности, и все одиннадцать где-то встретятся", WeightLadder.RIVALS.all(func(r: Dictionary) -> bool: return r.feats.size() == 2 and r.feats[0] != r.feats[1]) and range(11).all(func(k: int) -> bool: return WeightLadder.RIVALS.any(func(r: Dictionary) -> bool: return r.feats.has(k))))
 	l = fresh()
 	for n in 40: l.grant()
-	ok("невскрытых сундуков не больше, чем вещей в них", l.chests == 14)
+	ok("невскрытых сундуков не больше, чем того, что в них лежит", l.chests - l.sure == 14 and l.sure <= WeightSkins.crafts().size())
 	l.open_chest()
 	l.wear(l.skins[0])
 	var twin := fresh()
-	ok("сундуки, вещи и надетое переживают запись", twin.unpack(l.pack()) and twin.chests == 13 and twin.skins == l.skins and [twin.suit, twin.cloth, twin.metal] == [l.suit, l.cloth, l.metal])
+	ok("сундуки, вещи и надетое переживают запись", twin.unpack(l.pack()) and twin.chests == l.chests and twin.sure == l.sure and twin.trick == l.trick and twin.skins == l.skins and [twin.suit, twin.cloth, twin.metal] == [l.suit, l.cloth, l.metal])
+	twin = fresh()
 	ok("чужая вещь из порченой записи не надевается, незнакомая не теряется", twin.unpack('{"points":5,"suit":3,"cloth":9,"metal":7,"skins":["wing_4",7,null],"chests":999}') and [twin.suit, twin.cloth, twin.metal] == [0, 0, 0] and twin.skins == ["wing_4"] and twin.chests == 14 and JSON.parse_string(twin.pack()).skins == ["wing_4"], [twin.suit, twin.cloth, twin.metal, twin.skins, twin.chests])
 	var fair := true
 	for n in 300:

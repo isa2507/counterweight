@@ -58,6 +58,8 @@ var grab_id := NOBODY
 var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
+var feat := false                # нажал способность
+signal other(step: int)          # мастерская: другая способность
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
 var dash := false                # нажал «Рывок»
 var dash_id := NOBODY
@@ -182,6 +184,7 @@ func reset() -> void:
 	joy_trigger_held=gamepad_mode and joy_id in Input.get_connected_joypads() and Input.get_joy_axis(joy_id,JOY_AXIS_TRIGGER_RIGHT)>0.35
 	grab = false
 	leap = false
+	feat = false
 	leap_id = NOBODY
 	dash = false
 	dash_id = NOBODY
@@ -202,20 +205,22 @@ func hands() -> Array:
 		var releasing := desk_release_pending and far
 		if releasing: h = false
 		pull = desk_release_dir if desk_release_pending and (releasing or not fire_down) else (joy_dir if gamepad_mode else _desk_direction(mouse))
-		var way := [int(h), pull, false, int(grab or _warding()), int(leap), int(dash)]
+		var way := [int(h), pull, false, int(grab or _warding()), int(leap), int(dash), int(feat)]
 		if not h: desk_release_pending = false
 		far = h
 		tap = releasing and fire_down
 		grab = false
 		leap = false
 		dash = false
+		feat = false
 		if not h: pull = Vector2.ZERO
 		return way
-	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab or _warding()), int(leap), int(dash)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab or _warding()), int(leap), int(dash), int(feat)]
 	tap = false
 	grab = false
 	leap = false
 	dash = false
+	feat = false
 	if fire_id == NOBODY and not h:
 		pull = Vector2.ZERO
 		far = false
@@ -316,6 +321,8 @@ func _desk(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_SPACE, KEY_SHIFT: dash = true
 			KEY_E: leap = true
+			KEY_F: feat = true
+			KEY_TAB: other.emit(-1 if e.shift_pressed else 1)
 			KEY_Q:
 				ward = true
 				_ward(fire_id == MOUSE)
@@ -353,7 +360,7 @@ func _switch_gamepad(on:bool,id:int=-1) -> void:
 	tap=false
 	far=false
 	desk_release_pending=false
-	grab=false;dash=false;leap=false;ward=false
+	grab=false;dash=false;leap=false;feat=false;ward=false
 	stick=Vector2.ZERO
 	trail.clear()
 	if on:
@@ -416,6 +423,9 @@ func _joy(e:InputEvent) -> void:
 		match e.button_index:
 			JOY_BUTTON_A:dash=true
 			JOY_BUTTON_LEFT_SHOULDER:leap=true
+			JOY_BUTTON_X:feat=true
+			JOY_BUTTON_DPAD_RIGHT:other.emit(1)
+			JOY_BUTTON_DPAD_LEFT:other.emit(-1)
 			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
 				if joy_fire or e.button_index==JOY_BUTTON_RIGHT_SHOULDER:_ward(joy_fire)
 			JOY_BUTTON_Y:
@@ -644,7 +654,7 @@ const SAY := [["Зажми БРОСОК, тяни палец в сторону �
 	["Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди", "Целься чуть впереди бегущего"], ["коротко нажми БРОСОК", "щёлкни левой кнопкой"], ["веди стик вбок", "беги вбок"], ["веди стик", "беги"],
 	["нажми «К ядру»", "нажми E"], ["жми «К ЯДРУ»", "жми E"], ["РЫВОК:", "РЫВОК, пробел:"], ["ОТБОР:", "ОТБОР, правая кнопка:"], ["Нажми паузу", "Нажми Esc"]]
 func _pad_keys(t:String)->String:
-	for q in [["ЛКМ","RT"],["ПКМ","RB"],["V —","Y —"],["Пробел","A"],["пробел","A"],["нажми E","нажми LB"],["нажми Esc","нажми Start"],["Esc","Start"],["курсором","правым стиком"],["курсор","правый стик"],["левую кнопку мыши","RT"],["правая кнопка","RB"]]:t=t.replace(q[0],q[1])
+	for q in [["ЛКМ","RT"],["ПКМ","RB"],["V —","Y —"],["Пробел","A"],["пробел","A"],["нажми E","нажми LB"],["Клавиша F","Кнопка X"],["Нажми F","Нажми X"],["нажми Esc","нажми Start"],["Esc","Start"],["курсором","правым стиком"],["курсор","правый стик"],["левую кнопку мыши","RT"],["правая кнопка","RB"]]:t=t.replace(q[0],q[1])
 	return t
 func _keys(t: String) -> String:
 	if desk: for q: Array in SAY: t = t.replace(q[0], q[1])

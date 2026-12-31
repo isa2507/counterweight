@@ -3,6 +3,7 @@ extends RefCounted
 ## Способности на поле: только рисунок, правила лежат в weight/trick.gd.
 ## Всё холодное и костяное: жаркие цвета остаются за ударом.
 
+const ICON := 384                      # клетка листа со знаками
 const U := float(Weight.U)
 const VOLT := Color("8ff2ee")
 const TIDE := Color("2f8f96")
@@ -151,7 +152,7 @@ func thing(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WH
 	l.draw_set_transform(Vector2.ZERO)
 
 func icon(l: CanvasItem, kind: int, at: Vector2, half: float, col: Color) -> void:
-	l.draw_texture_rect_region(icons, Rect2(at.x - half, at.y - half, half * 2, half * 2), Rect2(kind % 4 * 256 + 2, kind / 4 * 256 + 2, 252, 252), col)
+	l.draw_texture_rect_region(icons, Rect2(at.x - half, at.y - half, half * 2, half * 2), Rect2(kind % 4 * ICON + 2, kind / 4 * ICON + 2, ICON - 4, ICON - 4), col)
 
 ## Молния: ломаная в чёрном контуре, новая тридцать раз в секунду. Отрезками, без новых буферов.
 func bolt(l: Node2D, a: Vector2, b: Vector2, amp: float, w: float, a_: float, key: int, col := VOLT, step := 0.30) -> void:

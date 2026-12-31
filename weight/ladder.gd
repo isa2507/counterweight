@@ -27,19 +27,21 @@ const EARLY := [30, 18, 12, 8, 5, 3, 1, 0]        # на первых двух �
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
 const KILL := 5                       # за каждого выбитого: охотиться выгоднее, чем прятаться
 const REVENGE := 8
+const LUCK := 12                      # способность лежит в одном сундуке из стольких, чистая удача
+const FEATS := [0, 1, 2, 3, 3]        # сколько из трёх соперников лестницы выходят со способностью, по лигам
 const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
 const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить его шлем
 
-## Соперники. Шлем 0 - твой. style - прибавки к характеру бота, сила у всех по рангу.
+## Соперники. Шлем 0 - твой. feats - две его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
 const RIVALS := [
-	{"name": "Решётка", "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
-	{"name": "Колокол", "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
-	{"name": "Клин", "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
-	{"name": "Вентиль", "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
-	{"name": "Шип", "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
-	{"name": "Шестерня", "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
-	{"name": "Наковальня", "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
-	{"name": "Якорь", "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
+	{"name": "Решётка", "feats": [Trick.WALL, Trick.SNARE], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
+	{"name": "Колокол", "feats": [Trick.SMOKE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
+	{"name": "Клин", "feats": [Trick.HOOK, Trick.LINK], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
+	{"name": "Вентиль", "feats": [Trick.BANK, Trick.DECOY], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
+	{"name": "Шип", "feats": [Trick.TRIPLE, Trick.PULSE], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
+	{"name": "Шестерня", "feats": [Trick.SWAP, Trick.DECOY], "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
+	{"name": "Наковальня", "feats": [Trick.SNARE, Trick.HOOK], "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
+	{"name": "Якорь", "feats": [Trick.MIRROR, Trick.WALL], "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
 ]
 
 var points := 0
@@ -62,9 +64,11 @@ var count := 0                        # растёт с каждым сохра�
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1                        # всегда арена своей лиги
 var suit := 0
+var trick := -1                       # выбранная способность, -1 нет
 var cloth := 0
 var skins := []                       # что выпало из сундуков, строками: WeightSkins
 var chests := 0                       # ещё не открытые сундуки
+var sure := 0                         # из них те, где точно способность: вещи кончились раньше
 var hearth := false                   # «Сердце горна» было открыто всем до версии 20: открытое не отнимаем
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
@@ -89,6 +93,7 @@ func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
 func has_metal(i: int) -> bool: return i == 0 or (_opened("metal", i) if i < WeightSkins.FIRST_INK else has_skin("metal", i))
 func has_suit(i: int) -> bool: return i == 0 or has_skin("suit", i)
 func has_cloth(i: int) -> bool: return i == 0 or has_skin("cloth", i)
+func has_trick(i: int) -> bool: return i >= 0 and has_skin("trick", i)
 func has_skin(kind: String, i: int) -> bool: return all or skins.has(WeightSkins.id(kind, i))
 func has_helm(i: int) -> bool: return i == 0 or all or taken[i - 1] >= TROPHY
 func has_arena(i: int) -> bool: return i == HOME[0] or _opened("arena", i) or i == 2 and shop or i == 0 and hearth
@@ -158,21 +163,31 @@ func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionar
 	return {"chest": won, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
 
 # ---------- сундуки ----------
-## Чего ещё нет у игрока.
+## Чего ещё нет у игрока: вещи и отдельно способности.
 func lots() -> Array[String]: return WeightSkins.pool().filter(func(w: String) -> bool: return not skins.has(w))
+func crafts() -> Array[String]: return WeightSkins.crafts().filter(func(w: String) -> bool: return not skins.has(w))
 
-## Сундук за победу. Когда собрано всё, сундуков больше нет: пустых не бывает.
+## Сундук за победу. Пустых не бывает: когда вещи собраны, приходит только тот сундук, где лежит способность.
 func grant() -> bool:
-	if chests >= lots().size(): return false
+	if chests - sure < lots().size():
+		chests += 1
+		return true
+	if crafts().size() <= sure or randi() % LUCK > 0: return false
 	chests += 1
+	sure += 1
 	return true
 
 ## Что лежало в сундуке. Повторов не бывает.
 func open_chest() -> String:
-	var from := lots()
-	if chests < 1 or from.is_empty(): return ""
+	var things := lots()
+	var arts := crafts()
+	var what := ""
+	if chests > sure and not things.is_empty(): what = arts.pick_random() if arts.size() > sure and randi() % LUCK == 0 else things.pick_random()
+	elif sure > 0 and not arts.is_empty():
+		what = arts.pick_random()
+		sure -= 1
+	if what == "": return ""
 	chests -= 1
-	var what: String = from.pick_random()
 	skins.append(what)
 	save()
 	return what
@@ -196,7 +211,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure"]
 
 func pack() -> String:
 	var d := {}
@@ -253,7 +268,10 @@ func unpack(t: String) -> bool:
 	if not has_suit(suit): suit = 0
 	if not has_cloth(cloth): cloth = 0
 	if metal >= WeightSkins.FIRST_INK and not has_metal(metal): metal = 0
-	chests = clampi(chests, 0, lots().size())
+	if not has_trick(trick): trick = -1
+	sure = clampi(sure, 0, crafts().size())
+	chests = clampi(chests, 0, lots().size() + sure)
+	sure = mini(sure, chests)
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	for i in taken.size():
 		taken[i]=maxi(0,taken[i])

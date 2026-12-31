@@ -9,7 +9,7 @@ const DIM := Color("c3b6a8")
 const EMBER := Color("ff8a5c")
 const COLD := Color("9be7ef")
 const CELL := 192.0                    # клетка листа лиц
-const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
+const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E", "F"], ["RT", "A", "RB", "LB", "X"]]
 const SAYS := ["Удар", "Рывок", "Блок", "К ядру"]
 const SAYS_RING := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT, "event": WeightView.RIFT}      # чем выбит; остальное - ядром
@@ -23,7 +23,7 @@ var cross: Array[ImageTexture] = []
 var cross_px := 0
 var tone := -2                         # какой курсор сейчас: -1 обычная стрелка, 0..3 сила
 var feed := []                         # кто кого выбил
-var deny := [0.0, 0.0, 0.0, 0.0]       # какие гнёзда дёргаются: нажато рано
+var deny := [0.0, 0.0, 0.0, 0.0, 0.0]       # какие гнёзда дёргаются: нажато рано
 var plate: GradientTexture2D           # мягкая тень под строкой
 var shade: GradientTexture2D           # и под верхним рядом
 var high := Control.new()              # лица и часы
@@ -67,13 +67,14 @@ func tried(what: Array, p: Weight.Player) -> bool:
 	var sim := h.sim
 	var soon := int(sim.rules.buffer)
 	var out := false
-	for n in [1, 2, 3]:
-		if not what[[0, 5, 3, 4][n]]: continue
+	for n in [1, 2, 3, 4]:
+		if n == 4 and p.trick < 0 or what.size() <= [0, 5, 3, 4, 6][n] or not what[[0, 5, 3, 4, 6][n]]: continue
 		var late := false
 		match n:
 			1: late = maxi(p.dash_cd, p.open) > soon or p.tied > soon
 			2: late = maxi(p.grab_cd, p.open) > soon
 			3: late = not sim.can_pull(p) and not p.hook and p.pull == 0 and (p.pull_cd > soon or sim.cores[0].state == Weight.HOME)
+			4: late = p.uses <= 0 or p.trick_cd > soon or p.armed > 0 or p.trick == Trick.WALL and not Trick.can(sim, p)
 		if late and p.alive:
 			deny[n] = 1.0
 			out = true
@@ -91,12 +92,12 @@ func tick(dt: float) -> void:
 		var s := h.pad.size
 		var wide := 480.0 if _two() else 330.0 if h.sim.PLAYERS > 4 else 200.0
 		high.modulate.a = move_toward(high.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - wide, 0, wide * 2, 66)) else 1.0, dt * 6.0)
-		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 165, s.y - 96, 330, 96)) else 1.0, dt * 6.0)
+		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 205, s.y - 96, 410, 96)) else 1.0, dt * 6.0)
 		high.queue_redraw()
 		low.queue_redraw()
 	veil = maxf(0.0, veil - dt * 3.6)
 	for q: Dictionary in feed: q.t += dt
-	for n in 4: deny[n] = maxf(0.0, deny[n] - dt * 4.0)
+	for n in 5: deny[n] = maxf(0.0, deny[n] - dt * 4.0)
 	feed = feed.filter(func(q: Dictionary) -> bool: return q.t < 4.5)
 
 ## Под кнопками живой боец или опасное ядро.
@@ -335,6 +336,23 @@ func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: i
 		_disc(q, 5.0, INK)
 		_disc(q, 3.4, BONE if forged else WeightView.TINT[kind])
 
+## Способность: точки сверху - сколько раз осталось, дуга - перерыв. Первые секунды боя написано, что это.
+func _feat(at: Vector2, p: Weight.Player) -> void:
+	var sim := h.sim
+	var can := Trick.can(sim, p)
+	var live := p.armed > 0 or p.casting > 0 or p.mirror > 0
+	_socket(at, 4, can or live, 1.0 - p.trick_cd / float(sim.rules.trick_wait) if p.uses > 0 else 0.0, false, -1, p)
+	h.view.magic.icon(on_, p.trick, at, R - 1.0, Color.WHITE if can or live else Color(0.42, 0.40, 0.44))
+	if p.armed > 0:                                    # заряжен: сколько ещё ждёт
+		WeightView.arc(on_, at, R + 6.0, 0.0, TAU, INK, 7.0, 30)
+		WeightView.arc(on_, at, R + 6.0, -PI / 2, -PI / 2 + TAU * p.armed / float(Trick.ARMED), Show.VOLT, 5.0, 30)
+	var most := int(sim.rules.trick_uses)
+	if most <= 5: for k in most:
+		var q := at + Vector2.from_angle(-PI / 2 + (k - (most - 1) / 2.0) * 0.40) * (R + 11.0)
+		_disc(q, 5.5, INK)
+		_disc(q, 3.8, Show.VOLT if k < p.uses else Color(DIM, 0.45))
+	if sim.tick < 600 or h.novice: _text(h.bold, at + Vector2(0, -R - 25), Trick.NAMES[p.trick], 13, BONE, 0, 6)
+
 func _shy(n: int) -> float: return sin(deny[n] * 22.0) * 6.0 * deny[n]
 
 func _actions(p: Weight.Player, s: Vector2) -> void:
@@ -343,7 +361,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	var hold := p.core >= 0
 	var y := s.y - 52.0
 	var step := 78.0
-	var x := s.x / 2 - step * 1.5
+	var x := s.x / 2 - step * (1.5 if p.trick < 0 else 2.0)
 	var dim := Color(0.42, 0.40, 0.44)
 	# бросок: в гнезде твоё ядро. Улетело - гнездо пустое и ждёт
 	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
@@ -397,6 +415,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	can = sim.can_pull(p) or p.hook or p.pull > 0
 	_socket(at, 3, can, 1.0 - p.pull_cd / float(sim.rules.pull_cd), falling and can, Weight.CHAIN, p)
 	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)
+	if p.trick >= 0: _feat(Vector2(x + step * 4 + _shy(4), y), p)
 	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), (SAYS if sim.rules.block else SAYS_RING)[n], 13, BONE, 0, 6)
 
 ## Прицел для геймпада: у него нет курсора.
