@@ -14,6 +14,7 @@ var duel_round := 0
 var duel_stats := {}
 var duel_last := ""
 var duel_rival := 0
+var lied := -999                       # когда показал ложный замах: купится ли кто
 var recording: WeightReplay
 var last_replay: WeightReplay
 var replay_viewer: WeightReplayViewer
@@ -310,6 +311,7 @@ func _duel_over() -> void:
 	duel_round = 0
 
 func start(m: int, edge := false) -> void:
+	lied = -999
 	recording = null
 	last_replay = null
 	hud.menu.replay_ready = false
@@ -402,6 +404,7 @@ func start(m: int, edge := false) -> void:
 			for k: String in WeightLadder.RIVALS[rivals[i - 1]].style: b.set(k, WeightLadder.RIVALS[rivals[i - 1]].style[k])
 			b._mood()
 		b.calm = m == 0
+		b.honest = m == 0
 		bots.append(b)
 	for t in int(opt.get("skip", "0")):
 		sim.step(bots.map(func(b): return b.think(sim)))
@@ -1247,13 +1250,15 @@ func _react() -> void:
 					_buzz(20 * e.power)
 					duck = 0.5
 					if sim is Ring: hud.pop("Отбил!" if sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born else "Сшибка")
+					elif e.get("spent", false): hud.pop("Пробил!" if e.win == ME else "Защиты нет: пробили")
 					elif e.win == ME:
 						hud.pop("Пробил!")
 						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше, но ослаб")
 					elif e.win >= 0:
 						hud.pop("Пробили!")
 						_nudge("pierced", "Чужой удар сильнее, такой не сбить. Уходи рывком")
-					elif sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born: hud.pop("Отбил!")
+					elif e.get("late", -1) == ME and p.bare == 0: hud.pop("Отбил!" if p.wear < 2 else "Защита трещит!")
+					elif sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born and p.bare == 0: hud.pop("Отбил!")
 			"boom":
 				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)
 				_sound("smash", -3.0, 0.8)
@@ -1322,21 +1327,48 @@ func _react() -> void:
 				_sound("shield", v - 1, randf_range(1.05, 1.2))
 				_sound("clank", v - 6, 1.3)
 				if e.p == ME:
-					hud.pop("Блок!" if p.wear < 2 else "Щит трещит!", WeightDesk.COLD)
+					hud.pop("Блок!" if p.wear < 2 else "Защита трещит!", WeightDesk.COLD)
 					_buzz(20)
 				elif e.q == ME:
 					hud.pop("Заблокировал")
 					_nudge("blocked", "Блок держит три лёгких удара. Зажми ЛКМ: сильный пройдёт сквозь него")
+			"bash":
+				_sound("clank", v - 1, 0.62)
+				_sound("yank", v - 6, 1.6)
+				if e.p == ME:
+					_buzz(30)
+					if e.hit.is_empty(): hud.pop("Мимо")
+			"bashed":
+				_sound("smash", v - 3, 1.35)
+				if e.by == ME:
+					hud.pop("Сбил замах!" if e.broke else "Толчок!")
+					_nudge("bash", "Толчок сбивает чужой замах и пластину защиты. Врага шатает: сразу бей")
+				elif e.p == ME:
+					_buzz(50)
+					hud.pop("Толкнули щитом")
+					_nudge("bashed", "Щит поднят, а рядом враг? Нажми ЛКМ, не отпуская ПКМ: толкнёшь его первым")
+			"feint":
+				if e.p == ME:
+					lied = sim.tick
+					_sound("yank", -9, 1.9)
+					hud.pop("Обман")
+			"idle":                                    # щит поднимали зря
+				if e.p == ME: _nudge("idle", "Поднял щит, а удара не было: секунду без блока. Поднимай, когда ядро уже летит")
+				elif sim.tick - lied < 80 and sim.near(p, sim.players[e.p].x, sim.players[e.p].y, 60000):
+					lied = -999
+					_sound("perfect", -8, 1.2)
+					hud.pop("Купился! Бей")
+					_nudge("lie", "Ложный замах сработал: соперник поднял щит зря и секунду не сможет блокировать")
 			"unshield":
 				_sound("ruin", v - 2, 1.25)
 				_sound("glass", v - 5, 0.8)
 				if e.p == ME:
 					_buzz(80)
-					hud.pop("Щит выбит!", WeightDesk.COLD)
-					_nudge("unshield", "Щит держит три удара, сильный сбивает сразу две пластины. Четыре секунды без блока: уходи рывком")
+					hud.pop("Защита выбита!", WeightDesk.COLD)
+					_nudge("unshield", "Защита держит три удара, щитом или ядром. Сильный сбивает сразу две пластины. Четыре секунды ничего не отбить: уходи рывком")
 				elif e.by == ME:
-					hud.pop("Щит выбит! Бей")
-					_nudge("unshield_foe", "Соперник открыт: его шатает и четыре секунды нет блока. Самое время для сильного удара")
+					hud.pop("Защита выбита! Бей")
+					_nudge("unshield_foe", "Соперник открыт: его шатает, и четыре секунды он ничего не отобьёт. Самое время для сильного удара")
 			"stir": _sound("press", v - 8 if sim.near(p, e.x, e.y, 70000) else -30.0, 0.8)      # под ногами щёлкнуло: сейчас ударит
 			"mending": if e.p == ME: _sound("clank", -12, 1.5 + 0.1 * (p.mend / 30))
 			"mended":

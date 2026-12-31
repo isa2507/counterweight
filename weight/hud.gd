@@ -55,6 +55,7 @@ var joy_fire := false
 var joy_trigger_held := false
 var grab := false
 var grab_id := NOBODY
+var shove := false                     # толчок щитом: нажат удар, пока щит поднят
 var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
@@ -196,6 +197,7 @@ func hands() -> Array:
 	if gamepad_mode:_sample_joy_dir()
 	if void_:
 		void_ = false
+		shove = false
 		return [0, Vector2.ZERO, true, 0, 0, 0]
 	var fire_down := joy_fire if gamepad_mode else fire_id != NOBODY
 	var h := fire_down or tap
@@ -205,7 +207,7 @@ func hands() -> Array:
 		var releasing := desk_release_pending and far
 		if releasing: h = false
 		pull = desk_release_dir if desk_release_pending and (releasing or not fire_down) else (joy_dir if gamepad_mode else _desk_direction(mouse))
-		var way := [int(h), pull, false, int(grab or _warding()), int(leap), int(dash), int(feat)]
+		var way := [int(h), pull, false, _guarding(), int(leap), int(dash), int(feat)]
 		if not h: desk_release_pending = false
 		far = h
 		tap = releasing and fire_down
@@ -215,7 +217,7 @@ func hands() -> Array:
 		feat = false
 		if not h: pull = Vector2.ZERO
 		return way
-	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab or _warding()), int(leap), int(dash), int(feat)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, _guarding(), int(leap), int(dash), int(feat)]
 	tap = false
 	grab = false
 	leap = false
@@ -225,6 +227,12 @@ func hands() -> Array:
 		pull = Vector2.ZERO
 		far = false
 	return out
+
+## 0 - щит опущен, 1 - поднят, 2 - толчок.
+func _guarding() -> int:
+	var n := 2 if shove and _warding() else int(grab or _warding())
+	shove = false
+	return n
 
 func _warding() -> bool: return desk and ward and sim != null and sim.rules.block
 
@@ -305,9 +313,10 @@ func _desk(e: InputEvent) -> void:
 				pause.emit()
 				return
 			if e.pressed:
+				_desk_direction(e.position)
+				if _shove(): return
 				fire_id = MOUSE
 				tap = true
-				_desk_direction(e.position)
 				ward = false                       # какая кнопка нажата последней, та и главная
 			elif fire_id == MOUSE:
 				fire_id = NOBODY
@@ -326,6 +335,12 @@ func _desk(e: InputEvent) -> void:
 			KEY_Q:
 				ward = true
 				_ward(fire_id == MOUSE)
+
+## Удар, пока щит поднят, - толчок щитом. Щит при этом остаётся в руках, отпускать его не надо.
+func _shove() -> bool:
+	if not _warding() or sim.players[0].grab == 0: return false
+	shove = true
+	return true
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
@@ -408,8 +423,8 @@ func _joy(e:InputEvent) -> void:
 			JOY_AXIS_TRIGGER_RIGHT:
 				if not joy_trigger_held and e.axis_value>0.55:
 					joy_trigger_held=true
-					joy_fire=true
-					tap=true
+					joy_fire=not _shove()
+					tap=joy_fire
 				elif joy_trigger_held and e.axis_value<0.35:
 					joy_trigger_held=false
 					if joy_fire:

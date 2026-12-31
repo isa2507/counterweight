@@ -77,7 +77,7 @@ func _match(m: int) -> void:
 			if hold > 0 and me.core >= 0 and had == me.core and aim >= 0 and not me.late and me.aim != aim: fail("прицел не слушается", z, m, "%d вместо %d" % [me.aim, aim])
 			if loose and not busy and had == 0 and not (z.rules.block and inp[0][4] > 0) and was >= 0 and z.cores[0].wound > int(z.rules.wind):
 				var t: Array = z.events.filter(func(e): return e.e == "throw" and e.p == 0)
-				var hurt: bool = z.events.any(func(e): return e.e == "hit" and e.p == 0)
+				var hurt: bool = z.events.any(func(e): return e.e in ["hit", "bashed"] and e.p == 0)      # толчок щитом тоже сбивает замах
 				if t.is_empty() and not hurt and z.pc and (dashed or me.dash > 0 or me.open > 0) and me.late:
 					owe = z.tick + maxi(me.dash, me.open) + 2
 					owe_a = aim

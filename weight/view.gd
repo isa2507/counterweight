@@ -63,6 +63,7 @@ var jets := []                   # взрывы котлов: крест из с
 var flash := [0.0, 0.0, 0.0, 0.0]
 var ebb := []                    # здоровье на полоске: сорванное деление белеет и тает
 var parry := []                  # щит только что принял удар: вздрагивает
+var jabs := {}                   # толчок щитом: сколько его ещё видно
 var jolt := [{}, {}, {}, {}]     # удар: сбитый на миг вязнет в точке удара, кадр при этом идёт
 var tumble := [0.0, 0.0, 0.0, 0.0]   # кувырок сбитого
 var tumble_way := [1.0, 1.0, 1.0, 1.0]
@@ -207,6 +208,7 @@ func start(s: Weight) -> void:
 		jolt.append({})
 		turned.append(s.players[i].face * TAU / Weight.N)
 		leg.append(Vector2.ZERO)
+	jabs.clear()
 	stamps.clear(); bursts.clear(); cuts.clear(); junk.clear(); scuffs.clear(); quakes.clear()
 	kick = Vector2.ZERO; kick_v = Vector2.ZERO; punch = 0.0; dim = 0.0
 	trails.clear()
@@ -590,6 +592,24 @@ func _react() -> void:                           # громко звучит т�
 				_spray(on + way * 0.72, 12, 8.0, BONE, way)
 				_ring(on + way * 0.72, 0.95, STEEL, 0.22)
 				if e.p == me or e.q == me: kick_v -= way * 1.4
+			"bash":                                    # толчок щитом: щит вылетает вперёд и рубит воздух дугой
+				var on: Vector2 = cur[e.p]
+				var way := Vector2.from_angle(e.a * TAU / Weight.N)
+				jabs[e.p] = 1.0
+				_spray(on + way * 1.0, 10 if e.hit.is_empty() else 22, 9.0, BONE, way)
+				if e.p == me: kick_v += way * (1.0 if e.hit.is_empty() else 2.4)
+			"bashed":
+				var on: Vector2 = cur[e.p]
+				var way: Vector2 = (on - cur[e.by]).normalized()
+				_ring(on - way * 0.35, 1.7, BONE, 0.24)
+				_ring(on - way * 0.35, 1.0, STEEL, 0.18)
+				_shards(on, 7 if e.broke else 4, STEEL, way)
+				cuts.append({"p": on - way * 0.45, "a": way.angle() + PI / 2, "s": 1.7, "w": 0.28, "t": 0.0, "life": 0.17, "c": BONE})
+				flash[e.p] = 0.7
+				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": way, "k": 1.4, "hold": 0.05}
+				shake = maxf(shake, 0.13 if e.p == me or e.by == me else 0.0)
+			"feint":                                   # обман: ядро гаснет облачком, замаха не было
+				_smoke(on_side(e.p), 2, 0.5)
 			"unshield":                                # щит выбит: три пластины летят в стороны, боец открыт
 				var on: Vector2 = cur[e.p]
 				var turn := sim.players[e.p].face * TAU / Weight.N
@@ -691,6 +711,7 @@ func _process(dt: float) -> void:
 	for i in sim.PLAYERS:
 		flash[i] = maxf(0, flash[i] - dt * 5.0)
 		parry[i] = maxf(0, parry[i] - dt * 6.0)
+		if jabs.has(i): jabs[i] = maxf(0.0, jabs[i] - dt * 5.0)
 		ebb[i] = move_toward(ebb[i], sim.players[i].hp, dt * (3.2 if flash[i] <= 0.0 else 0.0)) if ebb[i] > sim.players[i].hp else float(sim.players[i].hp)
 		if not jolt[i].is_empty():
 			jolt[i].t += dt
@@ -1389,7 +1410,8 @@ func _paint_signs(l: Node2D) -> void:
 		if magic.veiled[p.id]: continue
 		if sim.rules.block:
 			if p.alive and p.tired > 0 and p.tied == 0: _winded(l, p)
-			if p.alive and p.grab > 0: _aegis(l, p)
+			if p.alive and jabs.get(p.id, 0.0) > 0.0: _jab(l, p)
+			elif p.alive and p.grab > 0: _aegis(l, p)
 			elif p.alive and p.open > 0:                  # блок пробит: пошатывается
 				for n in 3: put(l, SPARK, pos(p.id) + Vector2.from_angle(clock * 5.0 + n * TAU / 3) * 0.78, clock * 5.0 + n * TAU / 3 + PI / 2, 0.42, Color(BONE, 0.9))
 			if p.alive and p.mend > 0:                     # чинится: зелёный круг замыкается
@@ -1414,13 +1436,26 @@ const WEARY := Color("9aa7b4")
 
 const STEEL := Color("bcd6e2")
 const SPLINTER := Color("7d8f99")
+## Чуть впереди бойца, там, куда он смотрит.
+func on_side(i: int) -> Vector2: return cur[i] + Vector2.from_angle(turned[i]) * 0.6
+
+## Толчок: щит летит вперёд целиком и возвращается за пятую секунды.
+func _jab(l: Node2D, p: Weight.Player) -> void:
+	var k: float = jabs[p.id]
+	var a := (gaze.angle() if p.id == me and gaze.is_finite() else turned[p.id]) as float
+	var half := float(sim.rules.grab_cone) * TAU / Weight.N
+	var r := 0.78 + 0.62 * sin(PI * clampf(1.0 - k, 0.0, 1.0))
+	l.draw_set_transform(Vector2.ZERO)
+	arc(l, pos(p.id), r, a - half * 0.92, a + half * 0.92, Color("161415"), 0.30, 12)
+	arc(l, pos(p.id), r, a - half * 0.88, a + half * 0.88, Color.WHITE if k > 0.45 else STEEL, 0.22 * (0.4 + 0.6 * k), 12)
+
 ## Щит блока: дуга ровно той ширины, с которой он держит. Первый миг белая и шире: сейчас ядро останется в руках.
 func _aegis(l: Node2D, p: Weight.Player) -> void:
 	var at := pos(p.id)
 	var a := (gaze.angle() if p.id == me and gaze.is_finite() else turned[p.id]) as float
 	var half := float(sim.rules.grab_cone) * TAU / Weight.N
 	var now := p.grab > int(sim.rules.grab) - int(sim.rules.catch_ticks[0])
-	var r: float = 0.74 + 0.05 * parry[p.id]
+	var r: float = 0.74 + 0.05 * parry[p.id] - (0.14 if p.punch > 0 else 0.0)      # перед толчком щит отводят назад
 	var most: int = maxi(1, sim.rules.guard_max)
 	var left := most - p.wear
 	l.draw_set_transform(Vector2.ZERO)
@@ -1613,6 +1648,7 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	piece(l, M_CLOTH[cloths[p.id]], at + Vector2(-0.10, 0).rotated(rot) + Vector2(0.33 * (0.55 + 0.45 * wind), 0).rotated(back), back + PI, BIG * man * 1.12, cloth, Vector2(0.55 + 0.45 * wind, 1.0 - 0.10 * wind + 0.03 * sin(clock * 7.0 + p.id)))
 	var fists := [Vector2(0.46 + walk * 0.10, 0.27), Vector2(0.46 - walk * 0.10, -0.27)]
 	if spin: fists = [Vector2(0.56, 0.10), Vector2(0.47, -0.13)]
+	elif jabs.get(p.id, 0.0) > 0.0: fists = [Vector2(0.62 + 0.18 * sin(PI * (1.0 - jabs[p.id])), 0.20), Vector2(0.62 + 0.18 * sin(PI * (1.0 - jabs[p.id])), -0.20)]
 	elif p.grab > 0: fists = [Vector2(0.62, 0.20), Vector2(0.62, -0.20)]
 	for k in 2:
 		var f: Vector2 = fists[k]

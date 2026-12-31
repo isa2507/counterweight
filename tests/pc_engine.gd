@@ -268,6 +268,59 @@ func guard() -> void:
 	ok("пластина возвращается не раньше четырёх секунд", p.wear == 2, p.wear)
 	go(s, 2)
 	ok("и возвращается по одной", p.wear == 1, p.wear)
+	# пустая стойка, ложный замах и толчок
+	stand = false
+	s = make()
+	p = s.players[0]
+	go(s, 20, Vector2i.ZERO, 0, 0, 1)
+	ok("поднял щит зря: секунду без блока", p.grab == 0 and p.grab_cd > 40 and p.grab_cd <= int(s.rules.guard_idle), [p.grab, p.grab_cd])
+	s = make()
+	p = s.players[0]
+	go(s, 20, Vector2i.ZERO, 1, 0)
+	ev = go(s, 12, Vector2i.ZERO, 0, 0, 1)
+	ok("ложный замах: ядро дома, щит не расплачивается", s.cores[0].state == Weight.HOME and has(ev, "feint") == 1 and p.grab == 0 and p.grab_cd < 9 and p.open == 0, [s.cores[0].state, has(ev, "feint"), p.grab_cd])
+	go(s, 10, Vector2i.ZERO, 1, 0)
+	ok("и сразу можно замахнуться снова", p.core == 0, p.core)
+	stand = true
+	var foe := s.players[1]
+	for w: Array in [[12000, 0, 1], [12000, Q, 0], [19000, 0, 0]]:
+		s = make()
+		p = s.players[0]
+		foe = s.players[1]
+		foe.x = p.x + Weight.co(w[1]) * w[0] / Weight.ONE
+		foe.y = p.y + Weight.si(w[1]) * w[0] / Weight.ONE
+		var from := foe.x
+		for t in 20: s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 1, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+		var was := foe.core
+		s.step([[0, 0, 0, 0, 1, 0, 0], [0, 0, 1, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+		ev = []
+		for t in 6:
+			s.step([[0, 0, 0, 0, 2, 0, 0], [0, 0, 1, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+			ev.append_array(s.events)
+		ok("толчок: враг в %d, сбоку на %d - %s" % [w[0], w[1], "достал" if w[2] else "мимо"], was == 1 and has(ev, "bash") == 1 and ev.filter(func(v: Dictionary) -> bool: return v.e == "bashed" and v.p == 1).size() == w[2] and (foe.core < 0) == (w[2] == 1) and (p.open > 0) == (w[2] == 0) and foe.hp == s.rules.hp and foe.wear == w[2], [was, has(ev, "bash"), ev.filter(func(v: Dictionary) -> bool: return v.e == "bashed" and v.p == 1).size(), foe.core, p.open, foe.wear])
+		if w[2]:
+			for t in 30: s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+			ok("отбросило клетку-полторы, а не через поле", foe.x - from > 7000 and foe.x - from < 20000, foe.x - from)
+	# отбив ядром о ядро: та же прочность, что у щита
+	for wear in [0, 2, -1]:
+		s = make()
+		p = s.players[0]
+		foe = s.players[1]
+		c = shot(s, 1, 30)
+		c.born = s.tick - 20
+		if wear < 0:
+			p.bare = 200
+			p.grab_cd = 200
+		else:
+			p.wear = wear
+			p.wear_t = 200
+		s.step([[0, 0, 1, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+		ev = []
+		for t in 60:
+			s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
+			ev.append_array(s.events)
+		var hurt := has(ev, "hit") > 0
+		ok("отбил ядром, сбито пластин %d" % wear, has(ev, "clash") == 1 and hurt == (wear < 0) and has(ev, "unshield") == int(wear == 2), [has(ev, "clash"), has(ev, "hit"), has(ev, "unshield"), p.wear, p.bare])
 	# перехват нарочно трудный: поздно, и курсор точно на ядре
 	for q: Array in [[1, 5, 0, true], [1, 9, 0, false], [2, 9, 0, false], [1, 3, 400, false], [3, 2, 0, true], [3, 7, 0, false]]:
 		s = make()

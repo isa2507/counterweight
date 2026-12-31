@@ -55,6 +55,7 @@ var picks := true             # для замеров: собирает ли у�
 var grabs := true
 var calm := false             # разминка: бродит и не нападает
 var heavy := false            # учебный соперник бьёт сильно: учим уходить рывком
+var honest := false           # в обучении ни толчков, ни обмана
 var tutor := false            # разминка: иногда бросает в игрока слабо, чтобы он учился отбору
 # PC: наблюдения, а не знание будущего ввода. Ошибка и время перехвата выбраны один раз для каждого видимого броска.
 var pc := false
@@ -191,6 +192,16 @@ func think(sim: Weight) -> Array:
 				guard_till = sim.tick + 20
 				aim = Weight.angle(sim.giant.x - p.x, sim.giant.y - p.y)
 	if sim.rules.block and p.grab > 0 and sim.tick < guard_till: grab = 1
+	if pc and not honest and int(sim.rules.bash[1]) > 0 and foe != null and dash == 0 and p.dash == 0 and p.open == 0 and p.fall == 0 and p.casting == 0:
+		var said := _shield_play(sim, p, foe, c)
+		if said > 0:
+			grab = said
+			press = false
+			jump = false
+			aim = Weight.angle(foe.x - p.x, foe.y - p.y)
+	if sim.tick < lie_till and p.core == me:            # ложный замах: сбросил правой кнопкой и сразу отпустил её
+		grab = 1
+		press = false
 	var trick := false
 	if not sim.tricks.is_empty() and dash == 0 and grab == 0:
 		var slip := _slip(sim, p)
@@ -215,6 +226,29 @@ func think(sim: Weight) -> Array:
 	if pc and p.core < 0 and not press and grab == 0 and p.grab == 0: eyes = _look(sim, p, foe, go)
 	if trick and not Trick.loads(p.trick) or p.casting > 0: eyes = trick_aim
 	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash, int(trick)]
+
+# ---------- щит: толчок и обман ----------
+var lie_till := 0             # показывает ложный замах
+
+## 0 - ничего, 1 - поднять щит, 2 - толкнуть. Толкает вплотную, а на чужой замах иногда поднимает щит зря: на это его и ловят.
+func _shield_play(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core) -> int:
+	var close := sim.near(p, foe.x, foe.y, int(sim.rules.bash[1]) - 1500) and foe.safe == 0 and foe.dash == 0 and foe.fall == 0
+	var soon := _impact(p, c, Weight.CR + Weight.PR) if c != null and c.hits() else -1.0
+	if p.grab > 0:
+		if close and p.punch == 0 and (soon < 0.0 or soon > 8.0) and _once("b%d" % (sim.tick + p.grab), 0.20 + 0.55 * skill): return 2
+		return 0
+	if p.grab_cd > 0 or p.bare > 0 or p.core >= 0 or p.pull > 0 or p.hook or c != null: return 0
+	if close and (foe.core >= 0 or foe.grab > 0) and _once("i%d" % (sim.tick / 24), 0.08 + 0.34 * skill):
+		guard_till = sim.tick + 12
+		return 1
+	var q := sim.cores[foe.id]
+	if foe.core != foe.id or q.wound < react or p.wear > 1 or not sim.near(p, foe.x, foe.y, 42000): return 0
+	if absi(Weight.turn(Weight.angle(p.x - foe.x, p.y - foe.y) - foe.way())) > 170: return 0
+	if _once("w%d:%d" % [foe.id, sim.tick - q.wound], lerpf(0.32, 0.12, skill)):
+		if q.wound > react + 2: return 0                 # на один замах поднимает щит один раз
+		guard_till = sim.tick + rng.randi_range(16, 44)
+		return 1
+	return 0
 
 # ---------- способности ----------
 var trick_at := 0             # раньше этого о своей способности не думает
@@ -895,6 +929,8 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		else: steady = 0
 		if pc and p.tired > 40 and want == 3: want = 2      # не отдышался: смертельного сейчас не будет
 		if p.armed > 0: want = 1                            # способность не требует замаха
+		if pc and p.core == me and p.armed == 0 and foe != null and not honest and int(sim.rules.bash[1]) > 0 and sim.cores[me].wound == 14 and foe.core < 0 and foe.bare == 0 and p.grab_cd == 0 and sim.near(p, foe.x, foe.y, 42000) and rng.randf() < 0.04 + 0.20 * skill:
+			lie_till = sim.tick + 3
 		var lv := sim.level(sim.cores[p.core].heat)
 		var prize := foe != null and sim.players.any(func(q): return q.id != me and q.alive and _remaining(sim,_state(sim,q),STIED) > 8 and _remaining(sim,_state(sim,q),SSAFE) == 0 and absi(Weight.turn(Weight.angle(q.x - p.x, q.y - p.y) - aim)) < 160)
 		var close := foe != null and sim.near(p, foe.x, foe.y, 24000)
@@ -1326,7 +1362,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 		if c.state == Weight.FLY and entry * v.length() > c.left: continue
 		if not seen.has(c.id):
 			seen[c.id] = sim.tick
-			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
+			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill * (1.0 if int(sim.rules.guard_max) == 0 else 0.0 if p.bare > 0 else [1.0, 0.75, 0.30][clampi(p.wear, 0, 2)] as float) + parry_      # с ядром в руках уйти трудно: опытный отбивает
 			duck[c.id] = rng.randf() < 0.15 + 0.6 * skill
 			if pc and sim.rules.block:                  # блок: от лёгкого почти всегда, сильный его пробьёт; перехват в последний миг удаётся опытному
 				# Щит треснул - бережёт его и уходит ногами. Ловят редко, и чем сильнее удар, тем реже.

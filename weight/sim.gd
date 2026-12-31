@@ -70,6 +70,7 @@ const RULES := {
 	"grab_reach": 1500,
 	"grab_cone": 540,          # и прийти спереди: в пределах 47 градусов от взгляда
 	"grab_cd": 150,
+	"guard_idle": 150, "bash": [0, 0, 0, 0, 0],      # толчок щитом и цена пустой стойки: только на компьютере
 	"guard_max": 0,      # прочность блока есть только на компьютере
 	"open": 36,                # промахнулся отбором - стоишь открытый
 	"keep": 150,               # сколько можно держать отобранное
@@ -141,6 +142,9 @@ const DESKTOP := {
 	"guard_max": 3, "guard_mend": 240,                 # прочность блока: третий удар выбивает щит; четыре секунды без ударов - деление вернулось
 	"guard_cost": [1, 2, 3], "catch_cost": [1, 2, 3],      # чего стоит принять и чего стоит поймать
 	"catch_open": [0, 24, 40], "crack": 48, "crack_cd": 240,      # поймал сильное или смертельное - шатает; щит выбит - шатает дольше, и четыре секунды без него
+	"guard_idle": 60,          # поднял щит зря, никто не ударил: секунду без блока. На этом держится ложный замах
+	"fake": 14,                # сбросил свой замах правой кнопкой и сразу отпустил её: это обман, щит за него не расплачивается
+	"bash": [4, 15500, 2300, 18, 30],                  # толчок щитом: замах, достаёт (от середины до середины), скорость, сколько шатает врага, сколько открыт сам, если мимо
 	"open": 34, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
 	"throw_recover": [4, 15, 24], "counter_recover": 4, "recover_walk": 90,      # после броска рука занята: новый замах и возврат чуть подождут, ноги и рывок свободны
 	"buffer": 10,              # нажал раньше срока - нажатие ждёт столько тиков и срабатывает в первый возможный
@@ -372,6 +376,9 @@ class Player:
 	var wear := 0             # сколько делений прочности блока сбито
 	var wear_t := 0           # до возвращения одного
 	var bare := 0             # щит выбит: столько ещё без блока
+	var grab_all := 1         # из скольких тиков эта пауза блока: для дуги на кнопке
+	var fake := -99           # когда сбросил замах правой кнопкой
+	var punch := 0            # толчок щитом: столько до удара
 	var open := 0
 	var side := false         # ядро пришло в окно, но сбоку
 	var struck := -99
@@ -1160,6 +1167,7 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.down = held
 	if rules.block and inp[4] > 0 and p.core == p.id:      # поднял блок - замах брошен, даже если кнопку удара отпустил в тот же миг
 		_cancel(p, "guard")
+		p.fake = tick
 		p.want = 0
 		held = false
 		loose = false
@@ -1198,7 +1206,11 @@ func _fighter(p: Player, inp: Array) -> void:
 	if inp[4] > 0 and p.dash == 0:
 		if p.core == p.id and p.grab_cd == 0: _cancel(p, "guard")         # бросил замах ради блока
 		_grab(p)
-	elif p.grab > 0 and p.grab <= int(rules.grab) - int(rules.precision_ticks): _lower(p)      # отпустил: стойка опускается, но не раньше, чем кончится миг перехвата
+	elif p.grab > 0 and p.punch == 0 and p.grab <= int(rules.grab) - int(rules.precision_ticks): _idle(p)      # отпустил: стойка опускается, но не раньше, чем кончится миг перехвата
+	if inp[4] == 2 and p.grab > 0 and p.punch == 0: p.punch = rules.bash[0]
+	if p.punch > 0:
+		p.punch -= 1
+		if p.punch == 0 and p.grab > 0: _bash(p)
 	var v: int = per(rules.walk) * int(rules.run_up[p.up[SPEED]]) / 100
 	var pace: int = 100 if p.core < 0 else rules.carry if p.core != p.id or cores[p.core].heat < int(rules.steps[1]) else mini(rules.carry, rules.carry_full)      # помехи не перемножаются: действует самая сильная
 	if p.tied > 0: pace = mini(pace, int(rules.tied))
@@ -1699,7 +1711,49 @@ func _grab(p: Player) -> void:
 
 func _lower(p: Player) -> void:
 	p.grab = 0
+	p.punch = 0
 	p.grab_cd = rules.grab_cd
+	p.grab_all = p.grab_cd
+
+## Стойка опустилась, а никто не ударил: щит поднимется не скоро. Обманщик за свой ложный замах не платит.
+func _idle(p: Player) -> void:
+	_lower(p)
+	var lie := tick - p.fake <= int(rules.fake)
+	p.grab_cd = 8 if lie else int(rules.guard_idle)
+	p.grab_all = p.grab_cd
+	events.append({"e": "feint" if lie else "idle", "p": p.id, "x": p.x, "y": p.y})
+
+## Толчок щитом. Урона нет: отбрасывает, сбивает замах и пластину щита. Никого не достал - сам открыт.
+func _bash(p: Player) -> void:
+	_lower(p)
+	var hit := []
+	var seen := false
+	for n in PLAYERS:
+		var q := players[_nth(n)]
+		if q.id == p.id or not q.alive or q.fall > 0 or not near(q, p.x, p.y, int(rules.bash[1])): continue
+		var dx := q.x - p.x
+		var dy := q.y - p.y
+		if absi(turn(angle(dx, dy) - p.face)) > int(rules.grab_cone) or cast(p.x, p.y, dx, dy).x <= T1: continue
+		seen = true
+		if q.dash > 0 or q.safe > 0: continue
+		var d := maxi(1, root(dx * dx + dy * dy))
+		q.kx = dx * int(rules.bash[2]) / d
+		q.ky = dy * int(rules.bash[2]) / d
+		q.pull = 0
+		q.hook = false
+		q.casting = 0
+		q.shover = p.id
+		q.shoved = tick
+		var broke := q.core == q.id
+		if broke: _cancel(q, "bash")
+		if q.grab > 0: _lower(q)
+		if q.bare == 0: _strain(q, 1, p.id)
+		q.open = maxi(q.open, int(rules.bash[3]))
+		hit.append(q.id)
+		events.append({"e": "bashed", "p": q.id, "by": p.id, "x": q.x, "y": q.y, "broke": broke})
+	if seen: p.recover = maxi(p.recover, 10)
+	else: p.open = maxi(p.open, int(rules.bash[4]))
+	events.append({"e": "bash", "p": p.id, "x": p.x, "y": p.y, "a": p.face, "hit": hit})
 
 ## Ядро пришло в стойку не в первый миг. Лёгкое отскакивает и лежит, хозяин на время без него; сильное пробивает: снимает одно и сбивает с ног, смертельное снимает три.
 ## Блок: лёгкий удар держит целиком, сквозь сильный проходит 1, а смертельный оставляет одно деление. Если оно и было последним, блок не спасёт.
@@ -1716,11 +1770,12 @@ func _guard(p: Player, c: Core) -> void:
 		events.append({"e": "guard", "p": p.id, "q": c.by, "x": c.x, "y": c.y})
 	_lower(p)
 	p.grab_cd = rules.grab_cd if c.weight() > 1 else 10
+	p.grab_all = p.grab_cd
 	if p.alive: _strain(p, int(rules.guard_cost[c.power - 1]) if int(rules.guard_max) > 0 else 0, c.by)
 	c.scored = true
 	_land(c, int(rules.lie_full))
 
-## Блок не вечен: каждый принятый удар сбивает деление прочности, последнее выбивает щит.
+## Защита не вечна: каждый удар, принятый на щит или отбитый ядром, сбивает деление прочности, последнее выбивает её целиком.
 func _strain(p: Player, n: int, by: int) -> void:
 	if int(rules.guard_max) == 0 or n == 0: return
 	p.wear += n
@@ -1731,6 +1786,7 @@ func _strain(p: Player, n: int, by: int) -> void:
 	p.open = maxi(p.open, int(rules.crack))
 	p.grab_cd = int(rules.crack_cd)
 	p.bare = p.grab_cd
+	p.grab_all = p.grab_cd
 	events.append({"e": "unshield", "p": p.id, "by": by, "x": p.x, "y": p.y})
 
 ## Мышью смотрят прямо на летящее ядро, на телефоне - навстречу его полёту.
@@ -1777,7 +1833,7 @@ func _window() -> void:
 		p.grab -= 1
 		if p.grab > 0 or not p.alive: continue
 		if rules.block:                                # устал держать
-			_lower(p)
+			_idle(p)
 			continue
 		p.open = rules.open
 		p.grab_cd = rules.grab_cd
@@ -2085,8 +2141,18 @@ func _clash() -> void:
 			var x := (a.x + b.x) / 2
 			var y := (a.y + b.y) / 2
 			var best: Core = null if a.weight() == b.weight() else (a if a.weight() > b.weight() else b)
-			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1})
+			# Отбивает тот, кто бросил позже. На компьютере отбив стоит той же прочности, что и блок; кончилась - чужое ядро не остановить.
+			var late := b if b.born > a.born else a
+			var other := a if late == b else b
+			var pays: bool = int(rules.guard_max) > 0 and best != late and late.born != other.born and (best != null or late.weight() < 3)
+			var spent := pays and players[late.by].bare > 0
+			if spent: best = other
+			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1, "late": late.by if pays else -1, "spent": spent})
 			for c: Core in [a, b]: players[c.by].rallies += 1
+			if spent:
+				_snap(late)
+				continue
+			if pays: _strain(players[late.by], int(rules.guard_cost[mini(3, other.weight()) - 1]), other.by)
 			if best == null and a.weight() >= 3:
 				_boom(a, b, x, y)
 				continue

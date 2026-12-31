@@ -406,7 +406,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	# блок держат зажатым; во втором режиме это перехват
 	at.x += step - _shy(1) + _shy(2)
 	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
-	_socket(at, 2, can, 1.0 - (p.bare / float(sim.rules.crack_cd) if p.bare > 0 else p.grab_cd / float(sim.rules.grab_cd)), h.urge == 3, Weight.SHIELD, p)
+	_socket(at, 2, can, 1.0 - p.grab_cd / float(maxi(p.grab_all, 1)), h.urge == 3, Weight.SHIELD, p)
 	var cold := Color.WHITE if can else dim
 	_spr(WeightView.SHIELD if sim.rules.block else WeightView.GRATE, at, 44, 0.0, cold)
 	if sim.rules.block and p.grab > 0: WeightView.hoop(on_, h.atlas, at, R + 1.0, WeightView.STEEL, true)

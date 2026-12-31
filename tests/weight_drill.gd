@@ -28,6 +28,7 @@ func _initialize() -> void:
 			b.grabs = g.lesson == last
 			for i in 4: inp.append((b if i == 0 else g.bots[i]).think(z))
 			b.dashes = false                           # рывок, блок и сбивание делает сам урок
+			b.honest = true
 			if z.rules.block: _pupil(g.lesson, z, me, inp)
 			elif g.lesson == g.LAST: inp[0][2] = 0      # ждёт урока: сам не нападает
 			elif g.lesson == g.DODGE:                    # стоит; увидел бросок и, когда ядро рядом, рванулся вбок
