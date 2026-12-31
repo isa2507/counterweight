@@ -192,6 +192,7 @@ func _ready() -> void:
 
 func open(s: String) -> void:
 	screen = s
+	if s != "school": _drop_school()
 	trial = -1
 	visible = true
 	leaving = ""
@@ -211,6 +212,7 @@ func open(s: String) -> void:
 
 func close() -> void:
 	screen = ""
+	_drop_school()
 	visible = false
 
 func _at() -> Vector2: return Vector2.INF if glass and down == "" else get_local_mouse_position()
@@ -408,6 +410,16 @@ func _tap(what: String) -> void:
 		return
 	var tail := what.get_slice("_", what.get_slice_count("_") - 1)
 	var n := int(tail)
+	if what.begins_with("topic_") or what.begins_with("chapter_"):
+		if school == null: return
+		var all := school.all()
+		for i in all.size():
+			if what.begins_with("topic_") and i == n or what.begins_with("chapter_") and all[i].part == n:
+				topic = i
+				school.show_(all[i])
+				queue_redraw()
+				return
+		return
 	if what.begins_with("mode_"):
 		pick = clampi(n, 0, MODES.size() - 1)
 		_commit_pref("pick")
@@ -755,6 +767,7 @@ func _draw() -> void:
 		"result": _result()
 		"exit": _exit()
 		"lab": _lab()
+		"school": _school()
 	if not paused: _spine()
 	if leaving != "": _pour()
 	page.queue_redraw()
@@ -1419,6 +1432,70 @@ func _result_plain() -> void:
 		_text(SOFIA, at + Vector2(0, h * 0.78), rows[n][1], 22, ink, 1, w - 20)
 	if mode == 3 and hud.meter != "": _text(SOFIA, Vector2(X0, BY - 26), hud.meter, 20, ink, 1, X1 - X0)
 	else: _tip(BY - 26)
+
+# ---------- туториал ----------
+var school: WeightSchool              # живой показ; есть, только пока открыта вкладка
+var topic := 0
+
+func _drop_school() -> void:
+	if school == null: return
+	school.glass.queue_free()
+	school.queue_free()
+	school = null
+
+## Слева приёмы, справа окно с настоящим боем: кнопки загораются, когда их жмут, подпись говорит, что происходит.
+func _school() -> void:
+	if school == null:
+		school = WeightSchool.new()
+		school.arena = ladder.arena
+		school.wear = {"helm": ladder.helm, "suit": ladder.suit, "core": ladder.core, "metal": ladder.metal, "cloth": ladder.cloth}
+		add_child(school)
+		add_child(school.glass)
+		school.turned_page.connect(queue_redraw)
+		school.show_(school.all()[topic])
+	page.hero = false
+	var all := school.all()
+	var on: Dictionary = all[topic]
+	_sections("school")
+	var tabs := []
+	for n in WeightSchool.CHAPTERS.size(): tabs.append([WeightSchool.CHAPTERS[n], "chapter_%d" % n])
+	_tabs(tabs, "chapter_%d" % on.part)
+	# список приёмов
+	var y := 136.0
+	for n in all.size():
+		var action := "topic_%d" % n
+		var r := Rect2(66, y, X0 - 66 - 30, 50)
+		areas.append([r, action])
+		var k := _hover_amount(action)
+		if n == topic: draw_rect(r, INK if ink == INK else BONE)
+		elif k > 0.0: draw_rect(Rect2(r.position.x + 18, r.end.y - 9, (r.size.x - 36) * k, 3), ink)
+		_text(DELA, Vector2(r.position.x + 18, r.get_center().y), all[n].name, 23, (BONE if ink == INK else INK) if n == topic else ink, 1, r.size.x - 36)
+		y += 54.0
+	# окно
+	var wide := X1 - X0
+	var win := Rect2(X0, 136, wide, roundf(wide * WeightSchool.HALF.y / WeightSchool.HALF.x))
+	school.fit(win, get_viewport_transform().get_scale().x)
+	draw_rect(Rect2(win.position - Vector2(4, 4), win.size + Vector2(8, 58)), INK)
+	var x := win.position.x + 14.0
+	var base := win.end.y + 27.0
+	for n in on.keys.size():
+		var w := _wide(BLACK, on.keys[n], 24) + 26.0
+		var down_: bool = school.pressed[n]
+		var chip := Rect2(x, base - 18.0 + 2.0 * float(down_), w, 36)
+		draw_rect(chip, RED if down_ else Color("3b353a"))
+		_text(BLACK, chip.get_center() + Vector2(0, 1), on.keys[n], 24, BONE if down_ else Color(BONE, 0.55), 0)
+		x += w + 8.0
+	_text(BLACK, Vector2(x + 12, base), school.caption(), 29, BONE, 1, win.end.x - x - 24)
+	# словами и числами
+	y = win.end.y + 84.0
+	draw_multiline_string(SOFIA, Vector2(X0, y), on.say, HORIZONTAL_ALIGNMENT_LEFT, wide, 23, 2, ink)
+	y += 44.0
+	var h: float = (size.y - 14.0 - y) / on.facts.size()
+	for f: Array in on.facts:
+		_rule(y, 1.6)
+		_text(BLACK, Vector2(X0, y + h / 2.0 + 1), f[0], 22, ink, 1, wide * 0.44)
+		_text(SOFIA, Vector2(X0 + wide * 0.46, y + h / 2.0 + 1), f[1], 22, ink, 1, wide * 0.54)
+		y += h
 
 func _exit() -> void:
 	var y: float = _big_lines(["ВЫЙТИ", "ИЗ ИГРЫ?"], 88.0, 128.0, pal.big)[0]
