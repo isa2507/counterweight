@@ -1504,6 +1504,8 @@ func yank_targets(c: Core) -> Array[int]:
 	return targets
 
 func _yank(p: Player, c: Core) -> void:
+	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id])      # отозвал рокировку раньше времени: тоже промах
+	c.trick = -1
 	c.state = BACK
 	c.power = 1
 	c.watched = 0
@@ -1655,7 +1657,7 @@ func _throw(p: Player, slip: bool) -> void:
 	c.born = tick
 	c.trick = -1
 	if p.armed > 0 and c.id == p.id: Trick.load_(self, p, c)
-	_speed(c, int(rules.fly[level(c.heat) - 1 if c.trick >= 0 else c.power - 1]) * heft(c) / 100)
+	_speed(c, int(rules.fly[Trick.FLY_[c.trick] if c.trick >= 0 else c.power - 1]) * heft(c) / 100)
 	var counter_ := c.counter
 	c.counter = false
 	if pc: p.recover = int(rules.counter_recover) if counter_ else int(rules.throw_recover[c.power - 1])
