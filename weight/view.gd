@@ -275,6 +275,8 @@ func at_cell(i: int) -> Vector2: return Vector2(i % sim.W + 0.5, i / sim.W + 0.5
 const POWER: Array[Color] = [Color("e2502c"), Color("ff9a35"), Color("fff3dc")]
 const FATAL := Color("ff2a18")       # смертельный удар: этот красный больше нигде не встречается
 static func hot(power: int) -> Color: return POWER[clampi(power, 1, 3) - 1]
+## Цвет дорожки и следа: смертельный удар красный, само ядро при этом белое от жара.
+func trace(power: int) -> Color: return FATAL if power == 3 and sim.rules.block else hot(power)
 
 # ---------- события ----------
 ## Удар чувствует вся картинка: рывок по ходу удара, наезд, волна по ящикам. Чужие удары втрое тише.
@@ -1115,8 +1117,8 @@ func _lanes(l: Node2D) -> void:
 					important = true
 					break
 		if sim.rules.block and not important: continue      # чужие стычки полос на пол не кладут
-		_blow(l, way.pts, c.trait_, hot(c.power), 0.20 if important else 0.10)
-		_lane(l, way.pts, hot(c.power), 0.36 if important else 0.095, false)
+		_blow(l, way.pts, c.trait_, trace(c.power), 0.20 if important else 0.10)
+		_lane(l, way.pts, trace(c.power), 0.36 if important else 0.095, false)
 	for p in sim.players:
 		if clean or p.core < 0 or not p.alive or (p.core != p.id and not p.down): continue
 		if p.id == me and p.aim < 0 and p.core == me: continue
@@ -1131,11 +1133,11 @@ func _lanes(l: Node2D) -> void:
 			if on >= 0 and way.pts.size() > 1:
 				aim_dir = (way.pts[-1] - way.pts[-2]).normalized()
 				aim_power = power
-			_blow(l, way.pts, sim.mark(p, power), hot(power), 0.24)
-			_lane(l, way.pts, hot(power), 0.54 if on >= 0 else 0.40, true)
+			_blow(l, way.pts, sim.mark(p, power), trace(power), 0.24)
+			_lane(l, way.pts, trace(power), 0.54 if on >= 0 else 0.40, true)
 			for i: int in way.crates:
-				if on < 0 or _along(way.pts, i): marks.append([i, hot(power), true])
-			if way.dent >= 0 and on < 0: marks.append([way.dent, hot(power), false])
+				if on < 0 or _along(way.pts, i): marks.append([i, trace(power), true])
+			if way.dent >= 0 and on < 0: marks.append([way.dent, trace(power), false])
 		else:
 			if sim.rules.block:
 				if p.core == p.id and sim.cores[p.core].heat > 500: _charge(l, p, to)
@@ -1670,7 +1672,7 @@ func _ribbon(l: Node2D, t: Array, at: Vector2) -> void:
 		strong = strong or t[k][1] > 1
 	if not strong and pts.size() > 7: pts.resize(7)
 	if pts.size() < 2: return
-	var col := hot(int(t[0][1]))
+	var col := trace(int(t[0][1]))
 	l.draw_set_transform(Vector2.ZERO)
 	for lay: Array in ([[0.42, Color("161415", 0.55)], [0.33, Color(POWER[1], 0.95)], [0.17, col]] if strong else [[0.10, Color(BONE, 0.55)]]):
 		for k in pts.size() - 1:
@@ -1770,7 +1772,7 @@ func _paint_marks(l: Node2D) -> void:
 	for q in sim.players:                            # кто сейчас целится: короткая стрелка от бойца
 		if q.id == me or not q.alive or q.core < 0 or sim.rules.block: continue
 		var way := Vector2.from_angle(q.way() * TAU / Weight.N)
-		put(l, CHEVRON, pos(q.id) + way * 0.98, way.angle(), 0.34, Color(hot(sim.level(sim.cores[q.core].heat)), 0.9))
+		put(l, CHEVRON, pos(q.id) + way * 0.98, way.angle(), 0.34, Color(trace(sim.level(sim.cores[q.core].heat)), 0.9))
 	l.draw_set_transform(Vector2.ZERO)
 	# Две скобы на тех, кого достанет ручной возврат.
 	var c := sim.cores[me]

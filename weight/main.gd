@@ -704,7 +704,7 @@ const PC_LESSONS := [
 	["К ядру","Брось ядро подальше и нажми E: цепь подтянет тебя к нему."],
 	["Попади в соперника","Целься чуть впереди бегущего. Лёгкий удар снимает 1 деление из 5, сильный 2."],
 	["Блок","Держи ПКМ и веди курсором на ядро: лёгкий удар отскочит."],
-	["Рывок","Сильный удар пробивает блок. Красная дорожка показывает, куда он придёт: уходи вбок и жми Пробел."],
+	["Рывок","Сильный удар проходит сквозь блок. Красная дорожка показывает, куда он придёт: уходи вбок и жми Пробел."],
 	["Перехват","Нажми ПКМ в последний миг: чужое ядро останется у тебя, бросай его обратно."],
 	["Теперь ты знаешь всё","Нажми Esc и выходи в бой."]
 ]
@@ -1143,7 +1143,7 @@ func _react() -> void:
 					_buzz(20)
 				elif e.q == ME:
 					hud.pop("Заблокировал")
-					_nudge("blocked", "Блок держит только лёгкие удары. Зажми ЛКМ: сильный удар его пробьёт")
+					_nudge("blocked", "Лёгкий удар блок держит целиком. Зажми ЛКМ: сильный пройдёт сквозь него")
 			"stir": _sound("press", v - 8 if sim.near(p, e.x, e.y, 70000) else -30.0, 0.8)      # под ногами щёлкнуло: сейчас ударит
 			"mending": if e.p == ME: _sound("clank", -12, 1.5 + 0.1 * (p.mend / 30))
 			"mended":
@@ -1233,14 +1233,16 @@ func _react() -> void:
 					continue
 				hud.struck(e.p, e.dmg)
 				if e.p == ME and not e.kill and not sim.forges.is_empty() and p.hp * 2 <= int(sim.rules.hp): _nudge("mend", "Броня на исходе. Изредка загорается плита с крестом, одна на всю арену: успей на неё первым")
-				if e.p == ME and e.how == "guard" and not e.kill: _nudge("broken", "Сильный удар блок не держит. Увидел красную дорожку: уходи")
+				if e.p == ME and e.how == "guard" and not e.kill:
+					if e.power == 3: _nudge("saved", "Блок спас от смертельного удара, но осталось одно деление. От следующего уходи рывком")
+					else: _nudge("broken", "Сильный удар проходит сквозь блок и снимает 1. Увидел красную дорожку: уходи")
 				if e.kill and hud.easel != null: hud.easel.fell(e.by, e.p, e.how)
 				if mine:
 					_buzz(35 * mini(e.dmg, 3))
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "guard": "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
-				elif e.p == ME and not e.kill: hud.pop(("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Блок пробит: -%d" % e.dmg if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
+					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "guard": "Удержал смертельный" if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
+				elif e.p == ME and not e.kill: hud.pop(("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)

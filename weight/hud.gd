@@ -720,7 +720,7 @@ func _edges(s: Vector2) -> void:
 	if i >= 0:
 		var at := view.on_screen(view.ball(i))
 		if not seen_.has_point(at):
-			_arrow(at,s,WeightView.hot(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
+			_arrow(at,s,view.trace(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
 			if desk:return # a real incoming core takes priority over nearby enemy direction
 	if desk and (p.hp * 2 <= int(sim.rules.hp) or p.hp < int(sim.rules.hp) and not sim.rules.plates.is_empty()) and not sim.forges.is_empty():      # побит, вокруг тихо: где горячая плита
 		var shop := -1
