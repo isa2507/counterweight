@@ -90,7 +90,7 @@ func tick(dt: float) -> void:
 	low.visible = on and h.active and h.sim.players[0].alive and not h.menu.visible
 	if on:
 		var s := h.pad.size
-		var wide := 480.0 if _two() else 330.0 if h.sim.PLAYERS > 4 else 200.0
+		var wide := 480.0 if _two() else 262.0 if h.sim.PLAYERS > 4 else 200.0
 		high.modulate.a = move_toward(high.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - wide, 0, wide * 2, 66)) else 1.0, dt * 6.0)
 		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 205, s.y - 96, 410, 96)) else 1.0, dt * 6.0)
 		high.queue_redraw()
@@ -168,15 +168,17 @@ func _clock(at: Vector2, sec: int) -> void: _text(h.bold, at, "%d:%02d" % [sec /
 func _strip(s: Vector2) -> void:
 	var n := h.sim.PLAYERS
 	var r := 19.0 if n > 4 else 25.0
-	var half := (n + 1) / 2
-	high.draw_rect(Rect2(s.x / 2 - 42, 8, 84, 34), INK)
-	_clock(Vector2(s.x / 2, 25), h.sim.tick / Weight.TPS)
-	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 52), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
+	var each := r * 2.0 + 11.0
+	var x := s.x / 2 - (96.0 + n * each) / 2.0             # часы и все головы одной полосой: два ряда по четыре читались как команды
+	high.draw_rect(Rect2(x, r - 3.0, 84, 34), INK)
+	_clock(Vector2(x + 42, 14.0 + r), h.sim.tick / Weight.TPS)
+	var said := h.tip
+	if said.begins_with("Осталось") and h.sim.tick < 900: said = "Каждый за себя"
+	var calm := (h.sim.giant == null or not h.sim.giant.alive()) and h.sim.coming() <= 0 and h.sim.omen == null
+	if said != "" and (calm or said.begins_with("Обвал")): _text(h.bold, Vector2(s.x / 2, 30.0 + r * 2.0), said, 18, EMBER if said.begins_with("Обвал") else BONE, 0, 6)
 	_boss(s)
 	_alarm(s)
-	for i in n:
-		var k := half - 1 - i if i < half else i - half
-		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой
+	for i in n: face(i, Vector2(x + 96.0 + each * (i + 0.5), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой, здесь только кто жив
 
 ## Голова великана с листа его частей.
 func _iron(at: Vector2, r: float, a := 1.0) -> void:
@@ -197,14 +199,14 @@ func _boss(s: Vector2) -> void:
 	var part := g.hp / float(g.most)
 	boss = maxf(part, boss - 0.006)
 	var w := minf(420.0, s.x * 0.36)
-	var bar := Rect2(s.x / 2 - w / 2 + 16.0, 70, w, 13)
+	var bar := Rect2(s.x / 2 - w / 2 + 16.0, 82, w, 13)
 	on_.draw_rect(bar.grow(4.0), Color(INK, 0.92))
 	on_.draw_rect(bar, Color("4a4043"))
 	on_.draw_rect(Rect2(bar.position, Vector2(w * boss, 13)), Color("fff6e6"))
 	on_.draw_rect(Rect2(bar.position, Vector2(w * part, 13)), Color("e2502c") if g.rage else Color("d9cdb4"))
 	for k in range(1, 10): on_.draw_rect(Rect2(bar.position + Vector2(w * k / 10.0 - 1.0, 0), Vector2(2, 13)), Color(INK, 0.95 if k == 5 else 0.35))
-	_iron(Vector2(bar.position.x - 18.0, 76), 17.0)
-	_text(h.bold, Vector2(bar.get_center().x, 94), "Железный великан", 14, BONE, 0, 6)
+	_iron(Vector2(bar.position.x - 18.0, 88), 17.0)
+	_text(h.bold, Vector2(bar.get_center().x, 106), "Железный великан", 14, BONE, 0, 6)
 
 ## До удара арены: большие секунды под часами, пока не бьёт.
 func _alarm(s: Vector2) -> void:
@@ -214,7 +216,7 @@ func _alarm(s: Vector2) -> void:
 	if left <= 0: return
 	var sec := ceili(left / 60.0)
 	var beat := 1.0 + 0.25 * pow(1.0 - (left % 60) / 60.0 if left % 60 > 0 else 0.0, 6)
-	on_.draw_set_transform(Vector2(s.x / 2, 72), 0, Vector2.ONE * 1.7 * beat)
+	on_.draw_set_transform(Vector2(s.x / 2, 86), 0, Vector2.ONE * 1.7 * beat)
 	_text(h.bold, Vector2.ZERO, str(sec), 26, Color("ff6a4a"), 0, 8)
 	on_.draw_set_transform(Vector2.ZERO)
 
@@ -289,7 +291,7 @@ func face(i: int, at: Vector2, r: float, pips := true) -> void:
 
 ## Кто кого выбил: лицо, чем, лицо. Держится четыре секунды.
 func _feed(s: Vector2) -> void:
-	var y := 78.0 if h.sim.giant == null else 104.0
+	var y := 78.0 if h.sim.giant == null else 116.0
 	for q: Dictionary in feed:
 		var a := minf(1.0, (4.5 - q.t) * 2.5)
 		var slide := 46.0 * pow(maxf(0.0, 1.0 - q.t / 0.16), 2)

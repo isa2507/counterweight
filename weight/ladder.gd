@@ -22,10 +22,11 @@ const CORES := ["Гладкое", "Ребристое", "Шипастое", "Ж�
 const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото", "Патина", "Воронёная сталь", "Побежалость"]      # с шестого - из сундука
 const ARENAS := ["Сердце горна", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
 const HOME := [1, 3, 2, 4, 0]                     # своя арена каждой лиги: бой за очки идёт только на ней
-const PRIZE := [30, 18, 11, 6, 2, -1, -4, -6]     # очки за место из восьми
-const EARLY := [30, 18, 12, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
+const PRIZE := [30, 14, 9, 5, 2, -1, -4, -6]      # очки за место из восьми
+const EARLY := [30, 16, 11, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
-const KILL := 5                       # за каждого выбитого: охотиться выгоднее, чем прятаться
+const KILL := 7                       # за каждого выбитого: четвёртое место с двумя выбитыми дороже второго без них
+const FOUGHT := 3                     # столько попаданий, чтобы очки за место засчитали: отсиживаться невыгодно
 const REVENGE := 8
 const LUCK := 12                      # способность лежит в одном сундуке из стольких, чистая удача
 const FEATS := [0, 1, 2, 3, 3]        # сколько из трёх соперников лестницы выходят со способностью, по лигам
@@ -136,7 +137,7 @@ func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionar
 	var rows := []
 	fights += 1
 	var prize: int = (EARLY if rank < 2 else PRIZE)[place - 1]
-	if not fought and rank >= 2 and prize > 0: rows.append(["%d-е место, но ни одного удара" % place, 0])      # отсиделся
+	if not fought and rank >= 2 and prize > 0: rows.append(["%d-е место, но почти без боя" % place, 0])      # отсиделся
 	else: rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
 	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])

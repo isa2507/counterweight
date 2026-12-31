@@ -193,11 +193,11 @@ func _burning(l: Node2D, p: Weight.Player, at: Vector2) -> void:
 	var f := int(v.clock * 12.0)
 	var grow := clampf((v.clock - float(burnt.get(p.id, -9.0))) / 0.18, 0.2, 1.0) * lerpf(1.25, 0.85, clampf(p.burn / float(Trick.BURN_T), 0.0, 1.0))
 	var wind := Vector2(-p.vx, -p.vy) / 900.0
-	for n in 9:
+	for n in 8:                                      # корни за краем бойца: сам он и его замах видны
 		rng.seed = (f + n * 3) * 104729 + n * 31
-		var g := n * TAU / 9.0 + rng.randf_range(-0.14, 0.14)
+		var g := n * TAU / 8.0 + rng.randf_range(-0.14, 0.14)
 		var out := (Vector2.from_angle(g) + wind).normalized()
-		_flame(l, (f + n * 3) % 4, at + Vector2.from_angle(g) * 0.34, out.angle(), rng.randf_range(0.90, 1.32) * grow * (1.0 + 0.4 * maxf(0.0, wind.dot(Vector2.from_angle(g)))), Color.WHITE, 1.0 if n % 2 == 0 else -1.0)
+		_flame(l, (f + n * 3) % 4, at + Vector2.from_angle(g) * 0.50, out.angle(), rng.randf_range(0.55, 0.85) * grow * (1.0 + 0.4 * maxf(0.0, wind.dot(Vector2.from_angle(g)))), Color.WHITE, 1.0 if n % 2 == 0 else -1.0)
 
 ## Треугольник без нового буфера на видеокарте.
 func _tri(l: Node2D, a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
@@ -409,7 +409,7 @@ func over(l: Node2D) -> void:
 		if c.state != Weight.FLY or c.trick < 0: continue
 		var at := v.ball(c.id)
 		if c.trick == Trick.FIRE:
-			_blaze(l, at, c.ang * TAU / Weight.N, 1.9, 0.62)
+			_blaze(l, at, c.ang * TAU / Weight.N, 1.6, 0.56)
 			v.piece(l, WeightView.M_BALL + v.balls[c.id], at, v.clock * 11.0, 0.92, Color(1.0, 0.55, 0.32))
 			l.draw_set_transform(Vector2.ZERO)
 			continue
@@ -538,7 +538,7 @@ func _spark(l: Node2D, f: Dictionary) -> void:
 			_tri(l, f.p + w, f.p + d * 6.0, f.p - w, Color(1, 1, 1, a))
 			thing(l, GLASS, f.p, v.clock * 1.4, 0.92 + 0.35 * k, Color(1.5, 1.5, 1.5, a))
 		"blaze":
-			_flame(l, 4, f.p, f.a + k * 0.5, lerpf(0.9, 1.9, 1.0 - pow(1.0 - k, 3.0)), Color(1, 1, 1, clampf((1.0 - k) * 2.2, 0.0, 1.0)))
+			_flame(l, 4, f.p, f.a + k * 0.5, lerpf(0.8, 1.35, 1.0 - pow(1.0 - k, 3.0)), Color(1, 1, 1, clampf((1.0 - k) * 2.2, 0.0, 1.0)))
 		"star6":                                       # ударило током: звезда и шесть разрядов
 			var a := minf(1.0, 2.2 * (1.0 - k))
 			v.put(l, WeightView.BURST, f.p, f.t * 3.0, 1.5 + 0.7 * k, Color(1, 1, 1, a))

@@ -3,13 +3,13 @@ import os, math, numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter as G, distance_transform_edt as E
 OUT=os.path.dirname(os.path.abspath(__file__))+'/../../../assets/weight/rich/fire.webp'; K=4
-INK,RED,ORA,YEL,HOT=[np.array(c,np.float32) for c in((24,20,21),(196,42,22),(242,112,28),(255,196,64),(255,246,214))]
+INK,RED,ORA,HOT=[np.array(c,np.float32) for c in((24,20,21),(206,48,24),(240,122,40),(239,230,216))]      # краски афиши: чернила, красный, рыжий, бумага
 def noise(n,s,seed): a=G(np.random.RandomState(seed).rand(n,n).astype(np.float32),s,mode='wrap'); return (a-a.mean())/a.std()
 def paint(v,flow,n,seed):                                # v - жар 0..1 (меньше нуля - пусто), flow - координата поперёк струи
     v=v+noise(n,7*K/4,seed)*.018; body=v>0; rgb=np.zeros((n,n,3),np.float32); rgb[:]=RED
-    for t,c in((.20,ORA),(.44,YEL),(.72,HOT)): rgb[v>t]=c
-    ph=np.abs((flow*9+noise(n,30,seed+1)*.10)%1-.5)*2      # штрих вдоль языка: густой у края, к сердцевине пропадает
-    rgb[body&(ph<np.clip((.40-v)*1.25,0,.55))]=INK
+    for t,c in((.24,ORA),(.62,HOT)): rgb[v>t]=c
+    ph=np.abs((flow*7+noise(n,30,seed+1)*.10)%1-.5)*2      # штрих вдоль языка: густой у края, к сердцевине пропадает
+    rgb[body&(ph<np.clip((.62-v)*.95,0,.50))]=INK
     e=E(body); rgb[body&(e<K*(2.3+.8*noise(n,26,seed+2)))]=INK
     return np.dstack([rgb,body*255.])
 def small(q,n):
