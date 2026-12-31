@@ -1,7 +1,7 @@
 class_name WeightPoster
 extends Control
-## Лист афиши за меню: цветная бумага лиги, боец из отдельных деталей и непропечатка поверх. Слова и кнопки рисует WeightMenu.
-## Детали лежат в assets/weight/poster, их места - в WeightParts. Всё печатает art/weight/print.
+## Лист афиши за меню: цветная бумага лиги, боец с ядром и непропечатка поверх. Слова и кнопки рисует WeightMenu.
+## Портреты и ядра печатает art/weight/heroes/make, бумагу и знаки - art/weight/print.
 
 const INK := Color("161415")
 const BONE := Color("ece2cb")
@@ -19,13 +19,13 @@ const PAPERS: Array[Dictionary] = [
 ]
 const NIGHT := 5
 const KRAFT := 6
-## Лист signs: девять голов силуэтом, девять их же лиц, дальше по одному.
-enum { HEAD = 0, FACE = 9, CUP = 18, CUP_LINE, LINK, LINK_LINE, SHIELD, SHIELD_LINE, ARROW, LOCK, HAND, TICK }
+## Лист signs. Первые восемнадцать клеток заняты лицами прежних бойцов и больше не нужны.
+enum { CUP = 18, CUP_LINE, LINK, LINK_LINE, SHIELD, SHIELD_LINE, ARROW, LOCK, HAND, TICK }
 const BREATH := [0.0, 0.0, 1.0, 2.0, 2.6, 2.6, 2.0, 1.0]      # шаги дыхания: рисунок живёт по кадрам, как мультфильм в печати
 const SWING := [-1.0, -0.5, 0.5, 1.0, 1.0, 0.5, -0.5, -1.0]
 
 var paper := 0
-var wear := {}                        # во что одет: helm, suit, core, metal, cloth
+var wear := {}                        # кто стоит на листе: hero и ball
 var calm := false
 var hero := true                      # стоит ли боец на листе
 var strip := 0.0                      # больше нуля: лист закрывает только полосу слева такой ширины, дальше виден бой
@@ -49,9 +49,9 @@ func _ready() -> void:
 	top.draw.connect(_draw_top)
 
 ## Рисунки, без которых меню не показать.
-static func stock(suit: int) -> Array[Texture2D]:
+static func stock(who: int, ball_: int) -> Array[Texture2D]:
 	var out: Array[Texture2D] = []
-	for name: String in ["paper", "speck", "signs", "cloths", "helms", "balls", "chests", "suit%d" % suit]: out.append(WeightView.sheet("poster/" + name))
+	for name: String in ["paper", "speck", "signs", "chests", "busts", "shots", "hero_" + Heroes.WHO[who].file]: out.append(WeightView.sheet("poster/" + name))
 	return out
 
 ## Лист только что лёг: краски на миг не совпали и встали на место.
@@ -88,32 +88,36 @@ func _draw_top() -> void:
 	top.draw_texture_rect_region(WeightView.sheet("poster/speck"), Rect2(Vector2.ZERO, s), Rect2(Vector2.ZERO, s * 1.5), pal().paper)
 
 # ---------- оттиски: рисуют на любом листе ----------
-static func _part(on: CanvasItem, tex: Texture2D, q: Array, at: Vector2, z: float, col: Color) -> void:
-	var r: Rect2 = q[0]
-	on.draw_texture_rect_region(tex, Rect2(at + r.position * z, r.size * z), Rect2(q[1], r.size), col)
-
-## Боец целиком: накидка, доспех, шлем, ядро. slide - сдвиг красной краски.
+## Кадр бойца: 991 на 1430 точек, в нём стоит портрет, с кулака свисает цепь, внизу ядро.
+const STAND := Rect2(-40, 60, 1070, 1070)
+const HOLD := Vector2(816, 822)       # кулак
+const LIES := Vector2(735, 1200)      # середина ядра
+## step - шаг дыхания, slide - сдвиг красной краски.
 static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step := 0, slide := Vector2.ZERO, with_ball := true, fade := 1.0) -> void:
-	var ink: Color = WeightView.INKS[kit.metal] * Color(1, 1, 1, fade)
+	var tex := WeightView.sheet("poster/hero_" + Heroes.WHO[kit.hero].file)
+	var c := Color(1, 1, 1, fade)
 	var up := Vector2(0, -BREATH[step]) * z
-	_part(on, WeightView.sheet("poster/cloths"), WeightParts.CLOTH[kit.cloth], at + slide, z, Color(1, 1, 1, fade))
-	_part(on, WeightView.sheet("poster/suit%d" % kit.suit), WeightParts.SUIT[kit.suit], at, z, ink)
-	_part(on, WeightView.sheet("poster/helms"), WeightParts.HELM[kit.helm], at + up, z, ink)
-	if with_ball: _part(on, WeightView.sheet("poster/balls"), WeightParts.BALL[kit.core], at + Vector2(SWING[step], 0) * z, z, ink)
+	if with_ball:
+		var a := at + HOLD * z + up
+		var b := at + (LIES + Vector2(SWING[step] * 1.6, 0)) * z
+		on.draw_texture_rect(tex, Rect2(at + STAND.position * z + up, STAND.size * z), false, c)
+		var n := 6
+		for i in n:                                  # звенья через одно красные, как в бою цвет игрока
+			var p := a.lerp(b, (i + 0.1) / n) + slide * float(i % 2)
+			var q := a.lerp(b, (i + 0.9) / n) + slide * float(i % 2)
+			on.draw_line(p, q, Color(INK, fade), (50.0 if i % 2 == 0 else 34.0) * z, true)
+			on.draw_line(p.lerp(q, 0.12), p.lerp(q, 0.88), Color(RED if i % 2 == 0 else BONE, fade), (30.0 if i % 2 == 0 else 14.0) * z, true)
+			if i % 2 == 0: on.draw_line(p.lerp(q, 0.36), p.lerp(q, 0.64), Color(INK, fade), 10.0 * z, true)
+		Heroes.shot(on, kit.ball, b, 235.0 * z, c)
+	else: on.draw_texture_rect(tex, Rect2(at + STAND.position * z + up, STAND.size * z), false, c)
 
-## Одна деталь, вписанная в рамку: what - helms, balls, cloths, chests.
-static func piece(on: CanvasItem, what: String, i: int, box: Rect2, col := Color.WHITE) -> void:
-	var q: Array = {"helms": WeightParts.HELM, "balls": WeightParts.BALL, "cloths": WeightParts.CLOTH, "chests": WeightParts.CHEST}[what][i]
-	var r: Rect2 = q[0]
-	var z := minf(box.size.x / r.size.x, box.size.y / r.size.y)
-	on.draw_texture_rect_region(WeightView.sheet("poster/" + what), Rect2(box.get_center() - r.size * z / 2.0, r.size * z), Rect2(q[1], r.size), col)
+## Сундук закрытый 0, открытый 1 или гиря 2, вписанные в рамку.
+static func chest(on: CanvasItem, i: int, box: Rect2, col := Color.WHITE) -> void:
+	var q: Rect2 = WeightParts.CHEST[i]
+	var z := minf(box.size.x / q.size.x, box.size.y / q.size.y)
+	on.draw_texture_rect_region(WeightView.sheet("poster/chests"), Rect2(box.get_center() - q.size * z / 2.0, q.size * z), q, col)
 
 static func sign_(on: CanvasItem, k: int, c: Vector2, z: float, col: Color, flip := false) -> void:
 	var r := Rect2(c - Vector2.ONE * z / 2.0, Vector2.ONE * z)
 	if flip: r.size.x = -z
 	on.draw_texture_rect_region(WeightView.sheet("poster/signs"), r, Rect2((k % 6) * 300 + 1, (k / 6) * 300 + 1, 298, 298), col)
-
-## Голова соперника в две краски.
-static func head(on: CanvasItem, i: int, c: Vector2, z: float, ink := INK, lite := BONE) -> void:
-	sign_(on, HEAD + i, c, z, ink)
-	sign_(on, FACE + i, c, z, lite)

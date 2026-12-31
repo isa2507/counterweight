@@ -139,7 +139,7 @@ func _ready() -> void:
 	for k in opt:                                      # проверка: --lab_arena=4 --lab_forge=2 --lab_god=1
 		if k.begins_with("lab_"): hud.menu.lab[k.trim_prefix("lab_")] = int(opt[k])
 	start(int(opt.get("mode", "-1")))
-	WeightWarm.over(self, ([view.atlas, view.seal, view.men] as Array[Texture2D]) + WeightView.prepare(ladder.arena) + WeightPoster.stock(ladder.suit))
+	WeightWarm.over(self, ([view.atlas, view.seal] as Array[Texture2D]) + WeightView.prepare(ladder.arena) + WeightPoster.stock(ladder.hero, ladder.ball))
 	_layout()
 	if opt.has("profile_start"): print("STARTUP_MS ",JSON.stringify({"art":art_ms-start_ms,"audio":audio_ms-art_ms,"rest":Time.get_ticks_msec()-audio_ms,"ready":Time.get_ticks_msec(),"lobby_without_sim":sim==null}))
 
@@ -147,7 +147,6 @@ func _ready() -> void:
 func _preferences_changed(key:String) -> void:
 	var menu:=hud.menu
 	if key in ["startup","camera_close"]:view.close_camera=menu.camera_close
-	if key in ["startup","standing"]:Tall.on=menu.standing
 	if key in ["startup","calm"]:
 		view.motion_scale=0.32 if menu.calm else 1.0
 		view.reduce_flashes=menu.calm and WeightView.PC
@@ -334,7 +333,8 @@ func _duel_over() -> void:
 	menu.replay_ready = false
 	var won := duel_score.x > duel_score.y
 	menu.duel_won = ladder.duels.result(duel_score.x, duel_score.y)
-	menu.duel_won["chest"] = menu.duel_won.fresh and ladder.grant()      # сундук и за взятый щит
+	menu.duel_won["chest"] = menu.duel_won.fresh
+	if menu.duel_won.fresh: ladder.grant()      # сундук и за взятый щит
 	ladder.save()
 	menu.head = "Победа" if won else "Поражение" if duel_score.x < duel_score.y else "Ничья"
 	menu.match_stats = duel_stats.duplicate(true)
@@ -427,12 +427,8 @@ func start(m: int, edge := false) -> void:
 	bots.clear()
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
 	rivals = rivals.slice(0, sim.PLAYERS - 1)
-	view.helms = WeightLadder.heads(ladder.helm, rivals)
-	view.balls = [ladder.core] + rivals.map(func(i: int) -> int: return maxi(0, i) % 5)
-	view.metals = [ladder.metal] + rivals.map(func(i: int) -> int: return 0 if i >= 0 else WeightView.RUST)
-	view.suits = [ladder.suit] + view.helms.slice(1).map(func(h: int) -> int: return WeightView.DRESS[h])
-	view.cloths = [ladder.cloth] + rivals.map(func(i: int) -> int: return maxi(0, i))
-	if m == 4: view.metals[1] = ladder.duels.metal()     # хозяин щита в металле своего щита
+	view.cast = WeightLadder.cast(ladder.hero, rivals)
+	view.balls = [ladder.ball] + view.cast.slice(1)
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
 	for i in sim.PLAYERS:
@@ -452,7 +448,7 @@ func start(m: int, edge := false) -> void:
 	view.clean = hud.clean or m < 0
 	view.start(sim)
 	if m in [1, 2] and not knock and sim.pc and not hud.clean and sim.tick == 0 and int(opt.get("lesson","0")) == 0:
-		recording = WeightReplay.new(sim,hud.names,{"helms":view.helms,"balls":view.balls,"metals":view.metals,"suits":view.suits,"cloths":view.cloths})
+		recording = WeightReplay.new(sim,hud.names,{"cast":view.cast,"balls":view.balls})
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
 	hud.novice = m == 0 or hud.menu.tips and ladder.fights < 4

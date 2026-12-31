@@ -1,1 +1,0 @@
-printf '%s\n' "diver 75 r/diver" "ringer -28 r/ringer" "clock 42 r/clock" "convict 88 r/convict" "saw -107 r/saw" "b_mine 94 r/b_mine" "b_bell -28 r/b_bell" "b_clock 42 r/b_clock" "b_convict 88 r/b_convict" "b_saw -107 r/b_saw" | xargs -P 4 -I{} sh -c '/opt/bl/v/bin/python model.py {} 2>&1 | grep -A3 Error'; /opt/bl/v/bin/python row.py

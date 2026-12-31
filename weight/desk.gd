@@ -8,15 +8,12 @@ const BONE := Color("efe6d8")
 const DIM := Color("c3b6a8")
 const EMBER := Color("ff8a5c")
 const COLD := Color("9be7ef")
-const CELL := 192.0                    # клетка листа лиц
 const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E", "F"], ["RT", "A", "RB", "LB", "X"]]
 const SAYS := ["Удар", "Рывок", "Блок", "К ядру"]
 const SAYS_RING := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT, "event": WeightView.RIFT}      # чем выбит; остальное - ядром
-const BALLS := [WeightView.CORE, WeightView.RIBS, WeightView.THORN, WeightView.STONE, WeightView.FACET]
 const WARM := [[26, 8, true], [26, 0, true], [19, 0, false], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
 var h: WeightHud
-var heads: Texture2D
 var sight: Image                       # четыре прицела в ряд, по 128 px
 var sights: Texture2D
 var cross: Array[ImageTexture] = []
@@ -32,7 +29,6 @@ var veil := 0.0                        # бой проступает из тем
 
 func _init(hud: WeightHud) -> void:
 	h = hud
-	heads = WeightView.picture("rich/heads")
 	sight = Image.new()
 	sight.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/weight/rich/cursor.webp"))
 	sights = WeightView.picture("rich/cursor")
@@ -259,17 +255,13 @@ func _pip(q: Rect2, i: int, k: int) -> void:
 	on_.draw_rect(q, h.team[i] if k < p.hp else Color("4a4043"))
 	if h.hurt[i] > 0 and k >= p.hp and k < p.hp + h.lost[i]: on_.draw_rect(q.grow(6.0 * (1.0 - h.hurt[i])), Color(1.0, 0.93, 0.84, h.hurt[i]))
 
-func _head(helm: int, metal: int, at: Vector2, r: float, tint := Color.WHITE) -> void:
-	var m := WeightView.INKS[metal]
-	on_.draw_texture_rect_region(heads, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Rect2(helm * CELL, 0, CELL, CELL), m * tint)
-
 func face(i: int, at: Vector2, r: float, pips := true) -> void:
 	var p := h.sim.players[i]
 	var on := p.alive or h.ring != null and p.hp > 0
 	var hit: float = h.hurt[i]
 	if hit > 0: at.x += sin(hit * 34.0) * 6.0 * hit * hit
 	_disc(at, r + 4.0, Color(INK, 0.85))
-	_head(h.view.helms[i], h.view.metals[i], at, r, Color.WHITE.lerp(Color(1.7, 1.35, 1.2), hit) if on else Color(0.34, 0.33, 0.37))
+	Heroes.face(on_, h.view.cast[i], at, r, Color.WHITE.lerp(Color(1.7, 1.35, 1.2), hit) if on else Color(0.34, 0.33, 0.37))
 	WeightView.hoop(on_, h.atlas, at, r + 1.0, h.team[i] if on else Color("544b4e"), true)
 	if i == 0 and on: WeightView.hoop(on_, h.atlas, at, r + 4.0, Color.WHITE)
 	if not on:                                           # выбит: перечёркнут
@@ -301,14 +293,15 @@ func _feed(s: Vector2) -> void:
 		var w2 := h.bold.get_string_size(by, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var x := s.x - 22.0 + slide
 		_text(h.bold, Vector2(x, y), who, 14, Color(h.team[q.who].lightened(0.25), a), 2, 6)
-		_head(h.view.helms[q.who], h.view.metals[q.who], Vector2(x - w1 - 18, y), 12.0, Color(0.62, 0.60, 0.64, a))
+		Heroes.face(on_, h.view.cast[q.who], Vector2(x - w1 - 18, y), 12.0, Color(0.62, 0.60, 0.64, a))
 		x -= w1 + 50
 		if q.how == "giant": _iron(Vector2(x, y), 15.0, a)
-		else: _spr(HOW.get(q.how, BALLS[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
+		elif q.by >= 0 and not HOW.has(q.how): Heroes.shot(on_, h.view.balls[q.by], Vector2(x, y), 14.0, Color(1, 1, 1, a))
+		else: _spr(HOW.get(q.how, WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
 		if by != "":
 			x -= 20
 			_text(h.bold, Vector2(x, y), by, 14, Color(h.team[q.by].lightened(0.25), a), 2, 6)
-			_head(h.view.helms[q.by], h.view.metals[q.by], Vector2(x - w2 - 18, y), 12.0, Color(1, 1, 1, a))
+			Heroes.face(on_, h.view.cast[q.by], Vector2(x - w2 - 18, y), 12.0, Color(1, 1, 1, a))
 		y += 29.0
 
 func _spr(k: int, at: Vector2, size: float, rot := 0.0, col := Color.WHITE) -> void:
@@ -372,7 +365,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	var at := Vector2(x, y)
 	var part := 1.0 - p.tied / float(sim.rules.whiff) if p.tied > 0 else 0.0
 	_socket(at, 0, can, part, h.urge == 1, Weight.HEAT, p)
-	var ball: int = BALLS[h.view.balls[0]]
+	var ball: int = h.view.balls[0]
 	if hold:
 		var heat: float = sim.cores[p.core].heat
 		var lv := sim.level(sim.cores[p.core].heat)

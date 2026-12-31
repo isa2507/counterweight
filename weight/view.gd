@@ -12,18 +12,6 @@ enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRA
 	TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE, SPLASH, GHOST, RIFT, ARROW }
 const ICON := [SPEED, HEAT, LINKS, SHIELD, PLATE, TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE]
 const TINT: Array[Color] = [Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a"), Color("cfd8ff"), Color("efe6d8"), Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a")]
-## Чем напечатан металл. Первые пять даёт лестница, три следующих бывают в сундуке, последний носят подмастерья.
-const INKS: Array[Color] = [Color.WHITE, Color(1.0, 0.70, 0.52), Color(1.0, 0.86, 0.50), Color(0.86, 1.0, 1.08), Color(1.0, 0.76, 0.22), Color(0.60, 0.92, 0.78), Color(0.60, 0.68, 0.86), Color(0.92, 0.78, 1.0), Color(0.84, 0.60, 0.50)]
-const RUST := 8                  # ржавая броня подмастерьев: сразу видно, что это не соперник из лестницы
-## Клетки листа rich/men: корпус, битый корпус, рука, шлемы, ядра, доспехи и накидки.
-const M_BODY := 0
-const M_BROKEN := 1
-const M_ARM := 3
-const M_HELM := 5
-const M_BALL := 14
-const M_SUIT := [0, 21, 20, 19, 22]                          # как в WeightSkins.SUITS
-const M_CLOTH := [4, 23, 24, 25, 26, 27, 28, 29]              # как в WeightSkins.CLOTHS
-const DRESS := [0, 2, 1, 0, 3, 2, 1, 4, 2]                   # в каком доспехе ходит хозяин каждого шлема
 const MAN := 0.93                # бойцу нужно место между ящиками
 
 class Layer:
@@ -35,8 +23,6 @@ class Layer:
 
 var sim: Weight
 var ring: Ring                   # тот же бой, если он идёт на открытой плите; иначе null
-var tall: Tall                   # бойцы и вещи в полный рост; null - прежний вид строго сверху
-var up_ := Vector2.ZERO          # насколько середина бойца выше его подошв: туда бьют искры, туда целится курсор
 var abyss := Sprite2D.new()      # расплав или вода под плитой
 const SEA := Vector2(24, 12)     # на сколько клеток провал тянется за поле: хватает и самому широкому экрану
 const DEEP: Array[Color] = [Color("ff8a3c"), Color("d8a47c"), Color("d8b45c"), Color("7fd6d6"), Color("bfe4ff")]      # цвет всплеска под каждой ареной
@@ -101,11 +87,9 @@ var coach := false               # разминка: кольцо сжимает
 var marks := []                  # ящики, которые пробьёт мой бросок
 var aim_hit := -1                # кого накрывает мой прицел прямо сейчас
 var clean := false
-var helms := [0, 1, 2, 3]        # во что одеты бойцы: на силу не влияет
-var balls := [0, 0, 0, 0]
-var metals := [0, 0, 0, 0]
-var suits := [0, 0, 0, 0]
-var cloths := [0, 0, 0, 0]
+var cast := [0, 1, 2, 3]         # кто из персонажей (Heroes.WHO) за кого вышел: на силу не влияет
+var balls := [0, 1, 2, 3]        # и чьё у него ядро
+var poses := []                  # поза бойца и сколько тиков в ней: [поза, тики, тиков с броска]
 var lens := Rect2()              # показать только часть поля (для съёмки)
 var drawn := -1
 
@@ -117,6 +101,8 @@ static func _at_desk() -> bool:
 
 static func _decode(name: String, img: Image) -> void:
 	img.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/weight/%s.webp" % name))
+	if name.begins_with("rich/tint_"): img.convert(Image.FORMAT_LA8)      # цвету игрока хватает яркости и прозрачности
+	if not PC and (name.begins_with("rich/tint_") or name.begins_with("rich/hero_")): img.shrink_x2()      # на телефоне боец мельче, а памяти меньше
 	img.generate_mipmaps()
 static func picture(name: String) -> Texture2D:
 	var img := Image.new()
@@ -135,26 +121,30 @@ static func sheet(name: String) -> Texture2D:
 
 ## Остальные рисунки читаются по одному, пока открыто меню: ни вкладка, ни другая арена не ждут диска.
 static func spare() -> bool:
-	for name: String in Tall.stock():                 # листы бойцов большие, полсекунды каждый: читает фоновый поток, меню не замирает
-		if art.has(name): continue
-		if not OS.has_feature("threads"): sheet(name)
-		elif not brew.has(name):
-			var img := Image.new()
-			brew[name] = [WorkerThreadPool.add_task(_decode.bind(name, img)), img]
-		elif WorkerThreadPool.is_task_completed(brew[name][0]): sheet(name)
-		return true
+	for i in Heroes.WHO.size():                      # листы персонажей большие: читает фоновый поток, меню не замирает
+		for name: String in Heroes.sheets(i):
+			if art.has(name): continue
+			if not OS.has_feature("threads"): sheet(name)
+			elif not brew.has(name):
+				var img := Image.new()
+				brew[name] = [WorkerThreadPool.add_task(_decode.bind(name, img)), img]
+			elif WorkerThreadPool.is_task_completed(brew[name][0]): sheet(name)
+			return true
 	for n in 5:
-		for name: String in ["poster/suit%d" % n] + ([("rich/pol_%d" % n), ("rich/ab_%d" % n), ("rich/kit_%d" % n)] if PC else []):
+		for name: String in ([("rich/pol_%d" % n), ("rich/ab_%d" % n), ("rich/kit_%d" % n)] if PC else []):
 			if not art.has(name):
 				sheet(name)
 				return true
+	for i in Heroes.WHO.size():
+		if not art.has("poster/hero_" + Heroes.WHO[i].file):
+			sheet("poster/hero_" + Heroes.WHO[i].file)
+			return true
 	return false
 
 ## Всё для арены заранее, под экраном загрузки: первый бой начинается без заминки.
 static func prepare(arena: int) -> Array[Texture2D]:
 	var out: Array[Texture2D] = [sheet("rich/pol_%d" % arena), sheet("rich/ab_%d" % arena), sheet("rich/kit_%d" % arena)]
 	if PC: for n: String in ["rich/trick", "poster/tricks", "rich/fire"]: out.append(sheet(n))      # способности: первая не должна ждать диска
-	for n: String in Tall.sheets(arena): out.append(sheet(n))
 	return out
 
 func _ready() -> void:
@@ -162,7 +152,6 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	atlas = sheet("atlas")
 	seal = sheet("seal")
-	men = sheet("rich/men")
 	add_child(world)
 	floor_.centered = false
 	floor_.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR
@@ -199,11 +188,10 @@ func end_match() -> void:
 func start(s: Weight) -> void:
 	sim = s
 	for l in layers.values(): l.paint_enabled = true
-	while helms.size() < s.PLAYERS: helms.append(helms.size() % 9)
-	while balls.size() < s.PLAYERS: balls.append(0)
-	while metals.size() < s.PLAYERS: metals.append(0)
-	while suits.size() < s.PLAYERS: suits.append(DRESS[helms[suits.size()]])
-	while cloths.size() < s.PLAYERS: cloths.append(0)
+	while cast.size() < s.PLAYERS: cast.append(cast.size() % Heroes.WHO.size())
+	while balls.size() < s.PLAYERS: balls.append(cast[balls.size()])
+	poses.clear()
+	for i in s.PLAYERS: poses.append([Heroes.STAND, 99, 99])
 	ring = s as Ring
 	slabs.clear(); lost.clear(); ghosts.clear()
 	decked = -1
@@ -235,9 +223,6 @@ func start(s: Weight) -> void:
 	for c in sim.cores: trails.append([])
 	cur = _where()
 	prev = cur
-	tall = Tall.new(self) if Tall.fits(s) else null
-	up_ = Vector2(0, Tall.MID) if tall else Vector2.ZERO
-	layers.magic.position = -up_
 	shake = 0.0
 	drawn = -1
 	aim_look = Vector2.ZERO
@@ -281,7 +266,7 @@ func sync() -> void:
 		var p := sim.players[i]
 		if p.tired > 0 and p.alive and sim.tick % 38 == 0:      # тяжёлое дыхание паром
 			var out := Vector2.from_angle(p.face * TAU / Weight.N)
-			for n in 3: bits.append({"k": SMOKE, "p": cur[i] + out * 0.42 - up_ * 2.0, "v": out.rotated(randf_range(-0.35, 0.35)) * randf_range(1.2, 2.4), "t": 0.0, "life": randf_range(0.45, 0.75), "c": Color(0.86, 0.90, 0.92, 0.5), "s": randf_range(0.4, 0.65), "drag": 2.4, "r": randf() * TAU, "w": randf_range(-1, 1)})
+			for n in 3: bits.append({"k": SMOKE, "p": cur[i] + out * 0.42, "v": out.rotated(randf_range(-0.35, 0.35)) * randf_range(1.2, 2.4), "t": 0.0, "life": randf_range(0.45, 0.75), "c": Color(0.86, 0.90, 0.92, 0.5), "s": randf_range(0.4, 0.65), "drag": 2.4, "r": randf() * TAU, "w": randf_range(-1, 1)})
 		if (p.alive or p.wreck > 0) and p.kx * p.kx + p.ky * p.ky > 700 * 700:      # сбитый пашет пол и пылит
 			scuffs.append({"a": prev[i], "b": cur[i], "t": 0.0, "ice": sim.ice.has(sim.cell(p.x, p.y)), "w": 0.10 if p.alive else 0.16})
 			if scuffs.size() > 60: scuffs.pop_front()
@@ -292,7 +277,7 @@ func sync() -> void:
 			if v.length() > 0.055: leg[i] = v
 	epic.tick()
 	magic.tick()
-	if tall: tall.tick()
+	for p in sim.players: _pose(p)
 	_react()
 
 var blend := -1.0                 # доля шага, если показ идёт не со скоростью боя (туториал)
@@ -302,7 +287,7 @@ func pos(i: int) -> Vector2:
 ## Где рисовать ядро: раскрученное кружит вплотную к бойцу.
 func ball(i: int) -> Vector2:
 	var c := sim.cores[i]
-	if c.state == Weight.HOLD: return pos(c.by) + Vector2.from_angle(whirl[i]) * (0.80 if c.by == i and sim.players[i].titan > 0 else 0.52)
+	if c.state == Weight.HOLD: return pos(c.by) + Vector2.from_angle(whirl[i]) * (1.0 if c.by == i and sim.players[i].titan > 0 else 0.80)
 	if sim.players[i].titan > 0 and c.by == i:        # ядро великана не помещается у ног: лежит рядом
 		var d := pos(sim.PLAYERS + i) - pos(i)
 		if d.length() < 0.85: return pos(i) + (d.normalized() if d.length() > 0.05 else Vector2.from_angle(turned[i])) * 0.85
@@ -310,7 +295,7 @@ func ball(i: int) -> Vector2:
 
 func at_cell(i: int) -> Vector2: return Vector2(i % sim.W + 0.5, i / sim.W + 0.5)
 ## Где ядро видно: стоя оно летит над полом, в замахе кружит над головой. Для рисунков, которые подняты на высоту груди.
-func aloft(i: int) -> Vector2: return tall.air(i) + up_ if tall else ball(i)
+func aloft(i: int) -> Vector2: return ball(i)
 
 ## Цвет силы: 1 багровый, 2 оранжевый, 3 белый. Один и тот же везде: ядро, полоса прицела, кнопка.
 const POWER: Array[Color] = [Color("e2502c"), Color("ff9a35"), Color("fff3dc")]
@@ -334,7 +319,7 @@ func _impact(at: Vector2, d: Vector2, force: int, mine: bool) -> void:
 func _tear(i: int, d: Vector2, n: int) -> void:       # от брони отлетает наплечник
 	for k in n:
 		var v := d.rotated(randf_range(-1.1, 1.1)) * randf_range(4.0, 8.0)
-		junk.append({"k": SHOULDER, "p": cur[i], "v": v, "r": randf() * TAU, "w": randf_range(-16, 16), "t": 0.0, "c": INKS[metals[i]]})
+		junk.append({"k": SHOULDER, "p": cur[i], "v": v, "r": randf() * TAU, "w": randf_range(-16, 16), "t": 0.0, "c": Color("d8cbb4")})
 	while junk.size() > (22 if PC else 10): junk.pop_front()
 
 func _spray(at: Vector2, n: int, power: float, col: Color, dir := Vector2.ZERO) -> void:
@@ -500,7 +485,7 @@ func _react() -> void:                           # громко звучит т�
 				_chips(at, 4, 3.0)
 				_strew(at, 2, false)
 			"damp":                                    # рывок сбил раскалённое ядро на ступень: шипит и парит
-				var on := aloft(e.p) - up_
+				var on := aloft(e.p)
 				for n in 4: bits.append({"k": SMOKE, "p": on, "v": Vector2.from_angle(randf() * TAU) * randf_range(0.6, 1.6), "t": 0.0, "life": randf_range(0.35, 0.6), "c": Color(0.86, 0.90, 0.92, 0.6), "s": randf_range(0.5, 0.8), "drag": 2.0, "r": randf() * TAU, "w": randf_range(-2, 2)})
 			"lit": _ring(at, 0.9, EMBER, 0.3)
 			"blast":
@@ -770,7 +755,6 @@ func _process(dt: float) -> void:
 		if (p.alive or p.wreck > 0) and fast > 700: tumble[i] += dt * tumble_way[i] * minf(22.0, fast / 110.0)
 		else: tumble[i] = lerp_angle(tumble[i], 0.0, minf(1.0, dt * 12.0))
 		turned[i] = lerp_angle(turned[i], p.way() * TAU / Weight.N, 1.0 - exp(-dt * 26.0))
-	if tall: tall.age(dt)
 	for q: Dictionary in quakes: q.t += dt
 	if not quakes.is_empty():
 		quakes = quakes.filter(func(q): return q.t < 0.55)
@@ -870,7 +854,7 @@ func _process(dt: float) -> void:
 	world.scale = Vector2(zoom, zoom) * (1.0 + impulse)
 	var off := (Vector2(sin(clock * 71.0), cos(clock * 83.0)) * shake + kick - punch_at * punch) * zoom
 	world.position = area.get_center() - f.get_center() * zoom + off * feel
-	stand = area.get_center() + (pos(me) - up_ - f.get_center()) * zoom      # целятся в тело, а не в подошвы
+	stand = area.get_center() + (pos(me) - f.get_center()) * zoom
 	if lens.size.x == 0 and not follow and not desktop: world.position.x -= minf(26.0 if ring == null else 34.0, (box.size.x - f.size.x * zoom) * 0.10)
 	if lens.size.x == 0 and not follow and not desktop: world.position.y -= minf(56.0, maxf(0.0, box.size.y - f.size.y * zoom - 90.0) * 0.35)
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
@@ -891,7 +875,7 @@ func _window(floor__: Rect2) -> Rect2:
 	var size := Vector2(high * wide, high)
 	var p := sim.players[me]
 	if not p.alive: return _fit(floor__.grow_individual(0.5, 1.35, 0.5, 0.6) if tactical else floor__.grow(0.5), wide)                       # выбыл: видно, кто остался
-	var room := floor__.grow_individual(0.9, 1.35 if tall == null else 2.35, 0.9, 1.5) if tactical else Rect2(floor__.position - Vector2(2.9, 1.1), floor__.size + Vector2(7.2, 3.8)) # на компьютере: чтобы у края поля бойца не закрывали лица и кнопки
+	var room := floor__.grow_individual(0.9, 1.35, 0.9, 1.5) if tactical else Rect2(floor__.position - Vector2(2.9, 1.1), floor__.size + Vector2(7.2, 3.8)) # на компьютере: чтобы у края поля бойца не закрывали лица и кнопки
 	var small := maxf(room.size.x / size.x, room.size.y / size.y)              # остался островок: подъехать ближе, но не слишком
 	if small < 1.0: size *= maxf(small, 0.72)
 	var at := pos(me) + aim_look
@@ -935,19 +919,12 @@ func offscreen_threat(p:Weight.Player,visible:Rect2,soon:=110)->int:
 ## Где точка поля на экране.
 func on_screen(at: Vector2) -> Vector2: return world.position + at * world.scale
 
-var men: Texture2D
 var epic := Epic.new(self)            # великан и события арен
 var magic := Show.new(self)           # способности
 func _paint_epic(l: Node2D) -> void: epic.over(l)
 func _paint_magic(l: Node2D) -> void: magic.over(l)
 func _paint_gates(l: Node2D) -> void: epic.gates(l)
-var blown := {}
 const BIG := 1.16
-## Часть бойца из большого листа: клетка 384 точки, 300 точек - размах плеч.
-func piece(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WHITE, flat := Vector2.ONE) -> void:
-	l.draw_set_transform(at, rot, flat * s)
-	l.draw_texture_rect_region(men, Rect2(-0.634, -0.634, 1.268, 1.268), Rect2((k % 4) * 384 + 2, (k / 4) * 384 + 2, 380, 380), col)
-
 var kit: Texture2D                       # вещи этой арены
 enum { BLOCK_, A_, B_, SAFE_, TANK_, TRAP_, HOT_, POST_, WALL_ }
 ## Вещь этой арены: у каждой лиги свой лист из девяти рисунков.
@@ -1021,11 +998,7 @@ func _paint_below(l: Node2D) -> void:
 		if k < 0.5:
 			var small := 0.62 - 0.5 * k
 			var col := Color(1.0 - k, 0.9 - k, 0.9 - k)
-			if tall:
-				tall.plain(l, q.id, q.p + Vector2(0, 0.6 + k), q.r + 5.0 * k, small, col)
-				continue
-			piece(l, M_SUIT[suits[q.id]], q.p, q.r + 5.0 * k, small * 1.16, col)
-			piece(l, M_HELM + helms[q.id], q.p, q.r + 5.0 * k, small * 1.2, col)
+			Heroes.man(l, cast[q.id], Heroes.STAND, q.p, q.r + 5.0 * k, small * 1.1, col, TEAM[q.id])
 		var out := clampf((q.t - 0.16) / 0.5, 0, 1)
 		if out > 0: put(l, SPLASH, q.p, q.r, 0.35 + 1.15 * sqrt(out), Color(deep, 1.0 - out))
 	l.draw_set_transform(Vector2.ZERO)
@@ -1063,8 +1036,7 @@ func _paint_ground(l: Node2D) -> void:
 	epic.ground(l)
 	for i: int in sim.grates:
 		if sim.cells[i] != Weight.FREE: continue
-		if tall: tall.lay(l, Tall.VENT, at_cell(i))
-		else: thing(l, TRAP_, at_cell(i), 0, 1.0)
+		thing(l, TRAP_, at_cell(i), 0, 1.0)
 	for q: Dictionary in stamps:                     # выбит: на полу вспыхивает красный круг с заставки
 		var k: float = minf(1.0, q.t / 0.09)
 		var size: float = q.s * (0.35 + 0.65 * k + 0.10 * sin(k * PI)) * (1.0 + 0.05 * q.t)
@@ -1082,8 +1054,7 @@ func _paint_ground(l: Node2D) -> void:
 		put(l, SHADOW, q.p + Vector2(0.05, 0.07) * (1.0 + 4.0 * up), q.r, 0.42, Color(1, 1, 1, 0.8))
 		if q.t >= 0.55: put(l, q.k, q.p, q.r, 0.93, Color(q.c.darkened(0.25), minf(1.0, 14.0 - q.t)))
 	for i in gone:
-		if tall and _dry(gone[i]): tall.lid(l, i, gone[i] + Vector2(0.12, 0.1))
-		elif _dry(gone[i]): piece(l, M_HELM + helms[i], gone[i] + Vector2(0.12, 0.1), 2.0 + i, 1.1, Color(0.55, 0.52, 0.52))
+		if _dry(gone[i]): Heroes.ball(l, balls[i], gone[i] + Vector2(0.12, 0.1), 2.0 + i, 0.9, Color(0.50, 0.47, 0.47), TEAM[i])      # от выбитого остаётся остывшее ядро
 	for e: Dictionary in sim.drops:                 # тень подвоза растёт до удара
 		var k := clampf(1.0 - e.t / float(Weight.DROP), 0, 1)
 		put(l, SHADOW, at_cell(e.c), 0, 0.5 + 0.9 * k, Color(1, 1, 1, 0.5 + 0.5 * k))
@@ -1096,9 +1067,7 @@ func _paint_signals(l: Node2D) -> void:
 		var v := sim.vent(i)
 		if v.x == 1:
 			put(l, SOLID, at_cell(i), 0, 0.575, Color(0.95, 0.24, 0.08, 0.08 + 0.34 * v.y))
-			if tall: tall.lay(l, Tall.HOT, at_cell(i), 1.0, Color(1.0, 0.55 + 0.45 * v.y, 0.4 + 0.6 * v.y, 0.15 + 0.85 * v.y))
-			else: thing(l, HOT_ if int(sim.rules.arena) != 4 else TRAP_, at_cell(i), 0, 1.0, Color(1.0, 0.55 + 0.45 * v.y, 0.4 + 0.6 * v.y, 0.15 + 0.85 * v.y))
-		elif v.x == 2 and tall: tall.lay(l, Tall.HOT, at_cell(i), 1.0, Color(1.25, 1.2, 1.15, minf(1.0, 3.0 - 3.0 * v.y)))
+			thing(l, HOT_ if int(sim.rules.arena) != 4 else TRAP_, at_cell(i), 0, 1.0, Color(1.0, 0.55 + 0.45 * v.y, 0.4 + 0.6 * v.y, 0.15 + 0.85 * v.y))
 		elif v.x == 2: thing(l, HOT_, at_cell(i), 0, 1.0 if int(sim.rules.arena) != 4 else 0.9 + 0.22 * minf(1.0, v.y * 9.0), Color(1.25, 1.2, 1.15, minf(1.0, 3.0 - 3.0 * v.y)) if int(sim.rules.arena) != 0 else Color(1.35, 1.5, 1.3, minf(1.0, 3.0 - 3.0 * v.y)))
 	if ring != null:
 		for i: int in ring.doom:                       # плита краснеет, трескается и падает
@@ -1116,7 +1085,7 @@ func _paint_signals(l: Node2D) -> void:
 				var i := y * sim.W + x
 				put(l, SOLID, at_cell(i), 0, 0.625, Color(0.95, 0.22, 0.06, on))
 				put(l, RIFT, at_cell(i), PI / 2 * (i % 4), 1.0, Color(1.0, 0.75, 0.45, fear))
-	if tall == null: for q: Dictionary in ghosts: put(l, GHOST, q.p, q.r, MAN, Color(TEAM[q.id].lightened(0.2), 0.5 * (1.0 - q.t / 0.22)))
+	for q: Dictionary in ghosts: Heroes.man(l, cast[q.id], Heroes.RUN_A, q.p, q.r, MAN_NOW, Color(TEAM[q.id].lightened(0.2), 0.42 * (1.0 - q.t / 0.22)), Color.WHITE)
 	for i: int in sim.lit:                          # куда ударят струи: чем ближе взрыв, тем чаще мигает
 		var t: int = sim.lit[i].t
 		var k := 1.0 - clampf(t / float(sim.rules.fuse), 0, 1)
@@ -1140,14 +1109,13 @@ func _paint_signals(l: Node2D) -> void:
 	_lanes(l)
 	l.draw_set_transform(Vector2.ZERO)
 	var p := sim.players[me]
-	if p.alive and not clean: hoop(l, atlas, pos(me), 0.58 if tall else 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
+	if p.alive and not clean: hoop(l, atlas, pos(me), 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
 	for it: Dictionary in sim.items:
 		var can: bool = clean or not p.alive or sim.wants(p, it.kind)
 		var grow := 1.0 + 0.5 * maxf(0, 1.0 - it.t / 9.0)
 		var a := 1.0 if can else 0.4
 		put(l, ICON[it.kind], Vector2(it.x, it.y) / Weight.U, 0, (0.98 + 0.05 * sin(clock * 5.0 + it.x)) * grow, Color(1, 1, 1, a))
 	l.draw_set_transform(Vector2.ZERO)
-	if tall: tall.floor_(l)
 
 ## Первый контакт на тиках полёта при текущей расстановке. Учитываем радиус,
 ## конец защиты и ускорение о тумбу. Для опасности проверяем игрока отдельно,
@@ -1391,7 +1359,6 @@ func _sway(at: Vector2) -> Vector3:
 	return out
 
 func _paint_blocks(l: Node2D) -> void:
-	if tall: return tall.blocks(l)
 	for i in sim.cells.size():
 		if sim.cells[i] != Weight.FREE and sim.cells[i] != Weight.HOLE: put(l, UNDER, at_cell(i))
 	for i in sim.cells.size():
@@ -1417,12 +1384,11 @@ func _paint_blocks(l: Node2D) -> void:
 	epic.blocks(l)
 	if sim.chest_hp > 0:                             # чем меньше держит, тем больше трещин
 		var hurt: float = 1.0 - sim.chest_hp / float(sim.rules.chest_hp)
-		put(l, CHEST, at_cell(sim.HUB), 0, 1.14)
+		_box(l, at_cell(sim.HUB), 0, 1.30)
 		if hurt > 0: put(l, SCAR, at_cell(sim.HUB), 0.4, 0.95, Color(1, 1, 1, 0.5 + 0.5 * hurt))
 	l.draw_set_transform(Vector2.ZERO)
 
 func _paint_actors(l: Node2D) -> void:
-	if tall: return tall.actors(l)
 	for i in sim.PLAYERS:
 		var c := sim.cores[i]
 		if _shown(c):
@@ -1431,18 +1397,16 @@ func _paint_actors(l: Node2D) -> void:
 		if (p.alive or p.wreck > 0) and p.fall == 0: put(l, SHADOW, pos(p.id) + Vector2(0.12, 0.16), 0, MAN * 1.42)
 	for c in sim.cores:                              # цепь всегда идёт к тому, кто держит ядро
 		var p := sim.players[c.by]
-		if p.alive and c.state != Weight.HOLD:
-			_rope(l, pos(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
-	for i in sim.PLAYERS: if sim.cores[i].state != Weight.HOLD: _core(l, i)
+		if p.alive:
+			_rope(l, fist(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
+	for i in sim.PLAYERS: if not sim.cores[i].hits(): _core(l, i)
 	magic.actors(l)
 	for p in sim.players:
 		if (p.alive or p.wreck > 0): _man(l, p)
-	for i in sim.PLAYERS: if sim.cores[i].state == Weight.HOLD: _core(l, i)
 	l.draw_set_transform(Vector2.ZERO)
 
 ## Знаки поверх бойцов и ядер: жар ядра, раскрутка, броня, оковы. Светятся сами.
 func _paint_signs(l: Node2D) -> void:
-	if tall: return tall.signs(l)
 	if ring != null and not clean:                   # броня: кольцо убывает и краснеет, у разбитого мигает целиком
 		l.draw_set_transform(Vector2.ZERO)
 		for p in sim.players:
@@ -1539,8 +1503,8 @@ func _bars(l: Node2D) -> void:
 		var p := sim.players[q[0]]
 		var wide := 1.24 if p.id == me else 1.06
 		var high := 0.15 if p.id == me else 0.13
-		var at: Vector2 = q[1] + Vector2(-wide / 2, -(1.02 if tall == null else Tall.HEAD) - high)
-		if at.y < sim.y0 / float(Weight.U) - (1.3 if tall == null else 1.7): at.y = q[1].y + 0.95
+		var at: Vector2 = q[1] + Vector2(-wide / 2, -1.08 - high)
+		if at.y < sim.y0 / float(Weight.U) - 1.3: at.y = q[1].y + 0.95
 		var col := TEAM[p.id].lightened(0.18)
 		if p.id == me: l.draw_rect(Rect2(at, Vector2(wide, high)).grow(0.085), BONE)      # свою видно по светлой рамке
 		l.draw_rect(Rect2(at, Vector2(wide, high)).grow(0.045), Color("161415"))
@@ -1576,24 +1540,38 @@ func _plates(l: Node2D, p: Weight.Player, at: Vector2, wide: float) -> void:
 	if c.rim > 0 and hot_ < 0.5: arc(l, on, big - 0.035, -PI / 2, -PI / 2 + TAU * (1.0 - c.rim / float(rim)), SPLINTER, 0.07, 18)
 	disc(l, atlas, on, big * 0.34, Color("161415"))
 
-func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:      # усиленная цепь толще
+## Сундук усилений посреди арены: тот же, что дают за победу.
+func _box(l: Node2D, at: Vector2, rot: float, z: float, col := Color.WHITE) -> void:
+	l.draw_set_transform(at, rot, Vector2(z, z))
+	l.draw_texture_rect(sheet("rich/chest"), Rect2(-0.5, -0.5, 1, 1), false, col)
+
+## Правый кулак бойца на экране: отсюда тянется цепь.
+func fist(i: int) -> Vector2:
+	var pose: int = poses[i][0]
+	return stood(i) + (Heroes.FIST[pose] as Vector2).rotated(facing(i)) * MAN_NOW
+
+## Цепь: звенья через одно цвета хозяина. Натянутая прямая, свободная провисает волной. Усиленная толще.
+func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:
 	l.draw_set_transform(Vector2.ZERO)
+	var full := a.distance_to(b) - 0.36                 # до петли ядра
+	if full < 0.10: return
 	var d := (b - a).normalized()
-	var full := a.distance_to(b)
-	if full < 0.45: return
-	var slack := 0.0 if state == Weight.BACK else (0.05 if state == Weight.HOME else 0.16)
-	var n := maxi(2, int((full - 0.34) / 0.15))
+	var slack := 0.0 if state == Weight.BACK else 0.05 if state == Weight.HOME or state == Weight.HOLD else 0.13
+	var n := maxi(1, roundi(full / 0.125))
 	var side := d.orthogonal()
-	var pts := PackedVector2Array()
-	for i in n + 1:                                 # провисает волной, натянутая - прямая
-		var k := float(i) / n
-		pts.append(a + d * lerpf(0.34, full, k) + side * sin(k * PI) * sin(k * 9.0 + clock * 7.0) * slack)
 	var fat := 1.0 + 0.28 * up
-	for i in n: l.draw_line(pts[i], pts[i + 1], Color("161415"), 0.15 * fat)
-	for i in n:                                      # звенья цепи
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var k := float(i) / n
+		pts.append(a + d * full * k + side * sin(k * PI) * (sin(k * 9.0 + clock * 7.0) if full > 1.0 else 1.0) * slack)
+	for i in n:                                      # обводка и звено одним заходом: соседние не режут друг друга
+		var e := (pts[i + 1] - pts[i]) * 0.08
+		l.draw_line(pts[i] - e, pts[i + 1] + e, Color("161415"), (0.145 if i % 2 == 0 else 0.10) * fat)
+	for i in n:
 		var m := pts[i].lerp(pts[i + 1], 0.5)
-		var e := (pts[i + 1] - pts[i]) * 0.36
-		l.draw_line(m - e, m + e, col.lightened(0.28) if i % 2 else col.darkened(0.15), (0.082 if i % 2 else 0.055) * fat)
+		var e := (pts[i + 1] - pts[i]) * (0.46 if i % 2 == 0 else 0.52)
+		l.draw_line(m - e, m + e, col if i % 2 == 0 else Color("a39d90"), (0.095 if i % 2 == 0 else 0.05) * fat)
+		if i % 2 == 0: l.draw_line(m - e * 0.45, m + e * 0.45, Color("161415"), 0.032 * fat)      # просвет в звене
 
 ## Ядро выбитого бойца пропадает с поля, как только перестало быть опасным.
 func _shown(c: Weight.Core) -> bool: return (sim.players[c.id].alive or c.live())
@@ -1607,7 +1585,16 @@ func _core(l: Node2D, i: int) -> void:
 	if c.big or (c.state == Weight.HOLD and own.titan > 0 and c.by == i):      # добыто у великана
 		epic.shot(l, at, (pos(c.by) - at).angle(), 0.56 * _bulk(c), Color.WHITE)
 		return
-	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
+	var k := sim.level(c.heat) if c.state == Weight.HOLD else c.power
+	var big := _bulk(c)
+	var way := (fist(c.by) - at).angle()
+	if int(sim.rules.rim) > 0 and own.alive: _hoop_of(l, c, at)
+	if c.live(): put(l, RIM, at, 0, 1.03 * big, hot(k))
+	var fire := Color.TRANSPARENT
+	if c.live(): fire = hot(k)
+	elif c.warm > 0: fire = Color(hot(c.warm_lv), 0.65 + 0.3 * pulse(20.0))      # раскалено полётом хозяина: светится, но не бьёт
+	Heroes.ball(l, balls[i], at, way, big, Color.WHITE if own.alive else Color(0.6, 0.6, 0.6), TEAM[i], fire)
+	if own.forge > 0 and own.alive and c.state != Weight.HOLD: put(l, DIAL, at, -clock * 1.3, 0.62, Color(TINT[own.forge], 0.8))
 
 ## Пластина на самом ядре: стальной пояс. Сработала - пояса нет, пока не соберётся.
 func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
@@ -1615,33 +1602,14 @@ func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
 	var r := 0.40 * _bulk(c)
 	var k: float = shine_[c.id]
 	l.draw_set_transform(Vector2.ZERO)
-	var thin := 0.6 if tall else 1.0                 # стоя пластина видна над бойцом, а на ядре остаётся узкий пояс
-	arc(l, at, r, 0, TAU, Color("161415"), 0.085 * thin, 20)
-	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.04 * thin + 0.05 * k, 20)
+	arc(l, at, r, 0, TAU, Color("161415"), 0.05, 20)
+	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.025 + 0.05 * k, 20)
 
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее
 
 func _heat(l: Node2D, i: int) -> void:
 	var c := sim.cores[i]
-	if not _shown(c): return
-	_glow(l, i, ball(i))
-	if c.state == Weight.HOLD: _dial(l, c, pos(c.by))
-
-## Само ядро: трещины жара, обод, стальной пояс.
-func _glow(l: Node2D, i: int, at: Vector2) -> void:
-	var c := sim.cores[i]
-	var own := sim.players[i]
-	var k := sim.level(c.heat) if c.state == Weight.HOLD else c.power
-	var big := _bulk(c)
-	if c.live():
-		put(l, CRACKS, at, at.x * 2.0 + at.y * 1.3, big, hot(k))
-		put(l, RIM, at, 0, 1.03 * big, hot(k))
-	elif c.warm > 0:                                 # раскалено полётом хозяина: светится, но не бьёт
-		put(l, CRACKS, at, 0, big, Color(hot(c.warm_lv), 0.65 + 0.3 * pulse(20.0)))
-		put(l, RIM, at, 0, 1.03 * big, hot(c.warm_lv))
-	else: put(l, RIM, at, 0, 1.03 * big, Color(TEAM[i].darkened(0.3), 0.8 if own.alive else 0.25))
-	if int(sim.rules.rim) > 0 and own.alive and not c.big: _hoop_of(l, c, at)
-	if own.forge > 0 and own.alive and c.state != Weight.HOLD: put(l, DIAL, at, -clock * 1.3, 0.62, Color(TINT[own.forge], 0.8))
+	if _shown(c) and c.state == Weight.HOLD: _dial(l, c, pos(c.by))
 
 ## Замах: три деления вокруг бойца, сколько уже накрутил.
 func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
@@ -1653,8 +1621,7 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
 		if sim.rules.block:                            # первый круг замкнулся - удар сильный, второй, зубчатый, - смертельный; потом тает, пока держишь
-			var fit := 0.93 if tall != null else 1.0          # стоячий боец уже: круг силы ближе к ногам
-			l.draw_set_transform(mid_, 0, Vector2(fit, fit))
+			l.draw_set_transform(mid_, 0)
 			mid_ = Vector2.ZERO
 			var first: float = sim.rules.steps[1]
 			var part := clampf(got / first, 0, 1)
@@ -1700,81 +1667,102 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 static func plating(part: float) -> Color:
 	return Color("ffb04a").lerp(BONE, clampf(part * 2.0 - 1.0, 0, 1)) if part > 0.5 else Color("ff4a26").lerp(Color("ffb04a"), clampf(part * 2.0, 0, 1))
 
+## Во сколько раз боец крупнее своей клетки листа: размер выбран автором.
+const MAN_NOW := 1.0
+
+## Поза из того, что боец делает. Считается раз в тик, чтобы движения шли одинаково при любой частоте кадров.
+func _pose(p: Weight.Player) -> void:
+	var c := sim.cores[p.id]
+	var q: Array = poses[p.id]
+	q[2] = 0 if p.core >= 0 else mini(q[2] + 1, 99)
+	var now: int = Heroes.STAND
+	if p.core >= 0: now = Heroes.HOLD
+	elif jabs.get(p.id, 0.0) > 0.0 or p.grab > 0 and p.alive: now = Heroes.GUARD
+	elif q[2] <= 4: now = Heroes.THROW               # миг, когда рука разгоняет ядро
+	elif q[2] <= 14 or c.state == Weight.FLY and c.by == p.id: now = Heroes.STRIKE
+	elif cur[p.id].distance_to(prev[p.id]) > 0.008 or p.dash > 0:
+		var foot := sin(step_[p.id] * 5.5)
+		now = Heroes.RUN_A if foot > 0.35 else Heroes.RUN_B if foot < -0.35 else Heroes.STAND
+	q[1] = q[1] + 1 if now == q[0] else 0
+	q[0] = now
+
+## Куда повёрнут боец на экране.
+func facing(i: int) -> float:
+	var p := sim.players[i]
+	var rot: float = p.face * TAU / Weight.N
+	if sim.pc: rot = gaze.angle() if i == me and gaze.is_finite() and p.dash == 0 else turned[i]      # свой смотрит на курсор без задержки
+	elif p.core >= 0 and p.aim >= 0: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
+	rot += tumble[i]
+	if sim.rules.block and p.alive and p.open > 0:    # удар прошёл через щит: шатает, к концу успокаивается
+		rot += sin(clock * 21.0 + i) * 0.30 * minf(1.0, p.open / 24.0)
+	return rot
+
+## Где он стоит с учётом движения тела: выпад в броске, шаг на бегу, дрожь от удара.
+func stood(i: int) -> Vector2:
+	var p := sim.players[i]
+	var at := pos(i)
+	if not jolt[i].is_empty():                        # 0,06-0,12 с дрожит на месте удара, потом его срывает
+		var j: Dictionary = jolt[i]
+		var stay: Vector2 = j.at + j.d * 0.05 * j.k * sin(j.t * 110.0)
+		at = stay if j.t < j.hold else stay.lerp(at, minf(1.0, (j.t - j.hold) / 0.10))
+	if sim.rules.block and p.alive and p.open > 0: at += Vector2(sin(clock * 47.0), cos(clock * 39.0)) * 0.045 * minf(1.0, p.open / 24.0)
+	var q: Array = poses[i]
+	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
+	var lean := 0.0
+	match q[0]:
+		Heroes.HOLD: lean = -0.06 * minf(1.0, t / 0.12)      # корпус отклоняется назад и ждёт
+		Heroes.THROW: lean = -0.06 + 2.4 * t
+		Heroes.STRIKE: lean = 0.14 * exp(-t * 9.0)
+		Heroes.GUARD: lean = 0.05 * minf(1.0, t / 0.08) + (0.20 * sin(PI * clampf(1.0 - jabs[i], 0.0, 1.0)) if jabs.get(i, 0.0) > 0.0 else 0.0)
+	return at + Vector2.from_angle(facing(i)) * lean
+
 func _man(l: Node2D, p: Weight.Player) -> void:
-	var at := pos(p.id)
-	var man := MAN
+	var at := stood(p.id)
+	var man := MAN_NOW
 	var sunk := 0.0                                  # насколько ушёл вниз. На рухнувшей плите цепь тут же вытягивает обратно
 	if p.fall > 0:
 		var k := p.fall / float(sim.rules.fall)
 		sunk = 1.0 - k if ring != null else sin(PI * k)
 		man *= 0.97 - 0.31 * sunk
-	if not jolt[p.id].is_empty():                     # 0,06-0,12 с дрожит на месте удара, потом его срывает
-		var j: Dictionary = jolt[p.id]
-		var stay: Vector2 = j.at + j.d * 0.05 * j.k * sin(j.t * 110.0)
-		at = stay if j.t < j.hold else stay.lerp(at, minf(1.0, (j.t - j.hold) / 0.10))
-	var rot: float = p.face * TAU / Weight.N
-	if sim.pc: rot = gaze.angle() if p.id == me and gaze.is_finite() and p.dash == 0 else turned[p.id]      # свой смотрит на курсор без задержки
-	var col := TEAM[p.id]
 	var a := safe_alpha(p)
 	var hit_flash:float=flash[p.id]*(0.42 if tactical and reduce_flashes else 1.0)
-	var tint := Color(INKS[metals[p.id]], a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
-	var spin := p.core >= 0
-	if spin and p.aim >= 0 and not sim.pc: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
-	rot += tumble[p.id]
-	if sim.rules.block and p.alive and p.open > 0:    # удар прошёл через щит: шатает, к концу успокаивается
-		var weak := minf(1.0, p.open / 24.0)
-		rot += sin(clock * 21.0 + p.id) * 0.30 * weak
-		at += Vector2(sin(clock * 47.0), cos(clock * 39.0)) * 0.045 * weak
+	var tint := Color(1, 1, 1, a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
 	if p.fall > 0: tint = Color(tint.darkened(0.35 * sunk), a)
-	var n: int = sim.rules.hp                      # пластины вокруг спины: сорванная оставляет место
-	var have := p.hp
-	if ring != null:
-		n = 3
-		have = 3 - ceili(p.crack / 34.0)
-	for k in (0 if sim.rules.block else n):            # на компьютере здоровье над головой
-		var r := rot + PI + (k - (n - 1) / 2.0) * 1.05
-		if k < have: put(l, ARMOR, at, r, man * 1.24, Color(col, a).lerp(Color(3, 3, 3, a), hit_flash))
-		else: put(l, GAP, at, r, man * 1.24, Color(1, 1, 1, a))
-	var walk := sin(step_[p.id] * 5.5) if not spin else 0.0
-	var v: Vector2 = cur[p.id] - prev[p.id] if p.id < cur.size() and p.id < prev.size() else Vector2.ZERO
-	var run := clampf(v.length() * 22.0, 0.0, 1.0)
-	blown[p.id] = lerpf(blown.get(p.id, 0.0), run, 0.18)
-	var wind: float = blown[p.id]
-	var back := rot + PI + clampf(wrapf(v.angle() - rot, -PI, PI) if run > 0.1 else 0.0, -0.45, 0.45) + sin(clock * 5.0 + p.id * 1.7) * (0.04 + 0.05 * wind)
-	var cloth := Color(1, 1, 1, a).lerp(Color(3, 3, 3, a), hit_flash) * col
-	piece(l, M_CLOTH[cloths[p.id]], at + Vector2(-0.10, 0).rotated(rot) + Vector2(0.33 * (0.55 + 0.45 * wind), 0).rotated(back), back + PI, BIG * man * 1.12, cloth, Vector2(0.55 + 0.45 * wind, 1.0 - 0.10 * wind + 0.03 * sin(clock * 7.0 + p.id)))
-	var fists := [Vector2(0.46 + walk * 0.10, 0.27), Vector2(0.46 - walk * 0.10, -0.27)]
-	if spin: fists = [Vector2(0.56, 0.10), Vector2(0.47, -0.13)]
-	elif jabs.get(p.id, 0.0) > 0.0: fists = [Vector2(0.62 + 0.18 * sin(PI * (1.0 - jabs[p.id])), 0.20), Vector2(0.62 + 0.18 * sin(PI * (1.0 - jabs[p.id])), -0.20)]
-	elif p.grab > 0: fists = [Vector2(0.62, 0.20), Vector2(0.62, -0.20)]
-	for k in 2:
-		var f: Vector2 = fists[k]
-		var from := Vector2(0.02, 0.33 * signf(f.y))
-		var d := (f - from).normalized()
-		piece(l, M_ARM, at + ((f - d * 0.28) * man).rotated(rot), rot + d.angle(), BIG * man * 0.86, tint, Vector2(1.0, 1.0 if k == 0 else -1.0))
-	var suit: int = suits[p.id]
-	piece(l, M_BROKEN if suit == 0 and have < n else M_SUIT[suit], at, rot + walk * 0.07, BIG * man, tint)
-	piece(l, M_HELM + helms[p.id], at + Vector2(0.03, 0).rotated(rot), rot - walk * 0.03, BIG * man * 1.04, tint)
+	var rot := facing(p.id)
+	if not sim.rules.block:                           # на телефоне пластины вокруг спины: сорванная оставляет место
+		var n: int = 3 if ring != null else int(sim.rules.hp)
+		var have: int = 3 - ceili(p.crack / 34.0) if ring != null else p.hp
+		for k in n:
+			var r := rot + PI + (k - (n - 1) / 2.0) * 1.05
+			if k < have: put(l, ARMOR, at, r, man * 1.24, Color(TEAM[p.id], a).lerp(Color(3, 3, 3, a), hit_flash))
+			else: put(l, GAP, at, r, man * 1.24, Color(1, 1, 1, a))
+	var q: Array = poses[p.id]
+	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
+	man *= 1.0 + 0.055 * exp(-t * 16.0) * float(q[0] in [Heroes.HOLD, Heroes.STRIKE, Heroes.GUARD])      # смена позы: короткий толчок размера вместо рывка
+	if q[0] <= Heroes.RUN_B: rot += sin(step_[p.id] * 5.5) * 0.05
+	if q[0] == Heroes.STAND: man *= 1.0 + 0.008 * sin(clock * 2.6 + p.id * 1.7)      # дышит
+	Heroes.man(l, cast[p.id], q[0], at, rot, man, tint, TEAM[p.id])
 	if p.shield:
 		put(l, DOME, at, clock * 0.9, 1.12 + 0.03 * sin(clock * 4.0), Color(0.78, 0.84, 1.0, 0.85))
 
 func _paint_fire(l: Node2D) -> void:
 	for i: int in boing:
-		if sim.cells[i] == Weight.POST and tall == null: thing(l, POST_, at_cell(i), 0, 1.0 + 0.13 * boing[i] * sin(boing[i] * 19.0), Color.WHITE.lerp(Color(1.5, 1.4, 1.2), boing[i]))
+		if sim.cells[i] == Weight.POST: thing(l, POST_, at_cell(i), 0, 1.0 + 0.13 * boing[i] * sin(boing[i] * 19.0), Color.WHITE.lerp(Color(1.5, 1.4, 1.2), boing[i]))
 	for i in sim.PLAYERS:                                    # короткий огненный след только за опасным ядром
 		var c := sim.cores[i]
 		if not c.hits(): continue
 		var t: Array = trails[i]
 		if sim.rules.block:
-			if tall: tall.wake(l, i)
-			else: _ribbon(l, t, ball(i))
+			_ribbon(l, t, ball(i))
+			_core(l, i)
 			continue
 		for k in range(t.size() - 1, 0, -1):
 			if t[k][1] < 0: continue
 			var w := 1.0 - k / 13.0
 			put(l, FLAME, t[k][0], 0, 0.72 * w * w + 0.06, Color(hot(t[k][1]), 0.23 * w))
 		put(l, GLOW, pos(sim.PLAYERS + i), 0, 0.8 + 0.25 * c.power, Color(hot(c.power), 0.14 + 0.08 * c.power))
-	for i: int in (sim.lit if tall == null else {}):
+		_core(l, i)
+	for i: int in (sim.lit):
 		var k: float = 1.0 - clampf(sim.lit[i].t / float(sim.rules.fuse), 0, 1)
 		put(l, BOILING, at_cell(i), 0, 1.0 + 0.05 * k * pulse(30.0), Color(1.0, 0.5 + 0.4 * k, 0.2 + 0.6 * k, 0.4 + 0.6 * k))
 	for i: int in sim.grates:                       # отсвет под паром
@@ -1806,22 +1794,22 @@ func _paint_fire(l: Node2D) -> void:
 	for q: Dictionary in cuts:                      # росчерк удара: длинный клин по ходу ядра, тушь, цвет силы, белая сердцевина
 		var k: float = q.t / q.life
 		var way := Vector2.from_angle(q.a)
-		var from: Vector2 = q.p - up_ - way * q.s * (0.55 - 0.75 * k)      # хвост догоняет остриё
-		var to: Vector2 = q.p - up_ + way * q.s * (0.75 + 0.35 * k)
+		var from: Vector2 = q.p - way * q.s * (0.55 - 0.75 * k)      # хвост догоняет остриё
+		var to: Vector2 = q.p + way * q.s * (0.75 + 0.35 * k)
 		var fat: float = q.w * (1.0 - k)
 		_wedge(l, from - way * 0.09, to + way * 0.12, fat + 0.09, Color("161415", minf(1.0, 3.0 - 3.0 * k)))
 		_wedge(l, from, to, fat, q.c)
 		_wedge(l, from.lerp(to, 0.18), from.lerp(to, 0.86), fat * 0.45, Color.WHITE)
 	for q: Dictionary in bursts:                    # вспышка в точке удара: белая, по краю цвет силы
 		var k: float = q.t / q.life
-		put(l, BURST, q.p - up_ + Vector2(0.07, 0.09), q.a, q.s * (0.78 + 0.5 * k), Color(0.086, 0.078, 0.082, 1.0 - k * k))
-		put(l, BURST, q.p - up_, q.a, q.s * (0.7 + 0.5 * k), Color(q.c, 1.0 - k * k))
-		put(l, BURST, q.p - up_, q.a, q.s * 0.62 * (0.8 + 0.4 * k), Color(1, 1, 1, (1.0-k)*(0.55 if tactical and reduce_flashes else 1.0)))
+		put(l, BURST, q.p + Vector2(0.07, 0.09), q.a, q.s * (0.78 + 0.5 * k), Color(0.086, 0.078, 0.082, 1.0 - k * k))
+		put(l, BURST, q.p, q.a, q.s * (0.7 + 0.5 * k), Color(q.c, 1.0 - k * k))
+		put(l, BURST, q.p, q.a, q.s * 0.62 * (0.8 + 0.4 * k), Color(1, 1, 1, (1.0-k)*(0.55 if tactical and reduce_flashes else 1.0)))
 	for b: Dictionary in bits:
 		if b.k == SPARK:
 			var k: float = 1.0 - b.t / b.life
-			put(l, SPARK, b.p - up_, b.v.angle(), b.s * (0.6 + b.v.length() * 0.18), Color(b.c, k))
-	if tall == null: _waves(l)                       # стоя волны бегут по полу, под ногами
+			put(l, SPARK, b.p, b.v.angle(), b.s * (0.6 + b.v.length() * 0.18), Color(b.c, k))
+	_waves(l)                       # стоя волны бегут по полу, под ногами
 	l.draw_set_transform(Vector2.ZERO)
 
 func _waves(l: Node2D) -> void:
@@ -1850,32 +1838,28 @@ func _paint_walls(l: Node2D) -> void:
 				var fly := fposmod(v.y * 1.6 + n * 0.13, 1.0)
 				put(l, SHARD, at_cell(i) + way * (0.2 + 0.75 * fly), n * 1.7 + fly * 4.0, 0.34 * (1.0 - 0.5 * fly), Color(2.4, 1.15, 0.35, a * (1.0 - fly * fly)))
 				continue
-			put(l, SMOKE, at_cell(i) + Vector2.from_angle(n * 2.4 + i) * (0.52 if PC else 0.16) * grow - up_ * 2.2 * grow, n * 2.1 + clock * 1.5, 0.40 + (0.95 if PC else 0.62) * grow, Color(0.90, 0.93, 0.95, a * (0.72 * pow(1.0 - grow, 0.6) if PC else 1.0 - grow)))
+			put(l, SMOKE, at_cell(i) + Vector2.from_angle(n * 2.4 + i) * (0.52 if PC else 0.16) * grow, n * 2.1 + clock * 1.5, 0.40 + (0.95 if PC else 0.62) * grow, Color(0.90, 0.93, 0.95, a * (0.72 * pow(1.0 - grow, 0.6) if PC else 1.0 - grow)))
 	for q: Dictionary in junk:                      # летящий кусок брони ближе к зрителю
-		if q.t < 0.55: put(l, q.k, q.p - up_ * (1.3 * (1.0 - q.t / 0.55) + 0.8 * sin(PI * q.t / 0.55)), q.r, 0.93 + 0.5 * sin(PI * q.t / 0.55), q.c)
+		if q.t < 0.55: put(l, q.k, q.p, q.r, 0.93 + 0.5 * sin(PI * q.t / 0.55), q.c)
 	for b: Dictionary in bits:
 		var k: float = 1.0 - b.t / b.life
-		if b.k == SHARD or b.k == CHIP: put(l, b.k, b.p - up_ * k, b.r, b.s, Color(b.c, minf(1, k * 2.5)))
+		if b.k == SHARD or b.k == CHIP: put(l, b.k, b.p, b.r, b.s, Color(b.c, minf(1, k * 2.5)))
 		elif b.k == SMOKE: put(l, SMOKE, b.p, b.r, b.s * (1.6 - k * 0.8), Color(b.c, b.c.a * k))
 	for e: Dictionary in sim.drops:                 # падает сверху: уменьшается к полу
 		if e.t < 34:
 			var k := maxf(0, e.t / 34.0)
-			if tall: tall.lay(l, Tall.BOILER if e.kind == Weight.BOILER else Tall.HIGH, at_cell(e.c) - Vector2(0, 5.0) * k * k, 1.0)
-			else: thing(l, TANK_ if e.kind == Weight.BOILER else A_, at_cell(e.c) - Vector2(0.5, 0.9) * k * k, 0, 1.0 + 1.1 * k * k)      # падает своя вещь
+			thing(l, TANK_ if e.kind == Weight.BOILER else A_, at_cell(e.c) - Vector2(0.5, 0.9) * k * k, 0, 1.0 + 1.1 * k * k)      # падает своя вещь
 	var due: int = sim.rules.chest - sim.tick
 	if sim.rules.chest > 0 and due > 0 and due < 40 and sim.duel == 0:
 		var k := due / 40.0
-		if tall: tall.lay(l, Tall.CHEST, at_cell(sim.HUB) - Vector2(0, 6.0) * k * k, 1.18)
-		else: put(l, CHEST, at_cell(sim.HUB) - Vector2(0.4, 1.0) * k * k, 0.5 * k, 1.14 + 1.9 * k * k, Color(1, 1, 1, 1.0 - k * 0.5))
+		_box(l, at_cell(sim.HUB) - Vector2(0.4, 1.0) * k * k, 0.5 * k, 1.30 + 1.9 * k * k, Color(1, 1, 1, 1.0 - k * 0.5))
 	l.draw_set_transform(Vector2.ZERO)
 	if ring != null: return                          # бортов нет
 	var a := Vector2.ZERO
 	var b := Vector2(sim.W, sim.H)
-	if tall: tall.walls(l)
-	else:
-		_edge(l, a, b)
-		frame(l, Rect2(a, b - a).grow(0.07), Color("0c0a0c"), 0.16)
-		frame(l, Rect2(a, b - a).grow(0.17), Color("ece2cb"), 0.045)
+	_edge(l, a, b)
+	frame(l, Rect2(a, b - a).grow(0.07), Color("0c0a0c"), 0.16)
+	frame(l, Rect2(a, b - a).grow(0.17), Color("ece2cb"), 0.045)
 	if sim.x0 > 0:                                   # островок: низкий борт по кромке, дальше провал
 		var left := Rect2(Vector2(sim.x0, sim.y0) / Weight.U, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U)
 		frame(l, left.grow(0.07), Color("0c0a0c"), 0.16)
@@ -1974,9 +1958,6 @@ func practice_contact(p: Weight.Player) -> Vector3i:
 
 func _paint_marks(l: Node2D) -> void:
 	for m: Array in marks:                          # ящики, которые пробьёт мой бросок
-		if tall:
-			tall.aim(l, m)
-			continue
 		l.draw_set_transform(at_cell(m[0]), 0)
 		if m[2]: frame(l, Rect2(-0.45, -0.45, 0.90, 0.90), Color(m[1], 0.95), 0.07)
 		else:                                        # только сорвёт оковы: одни уголки рамки
@@ -1991,8 +1972,8 @@ func _paint_marks(l: Node2D) -> void:
 		l.draw_set_transform(Vector2.ZERO)
 		return
 	if aim_hit >= 0 and sim.players[aim_hit].alive:   # в прицеле: рамка вокруг врага
-		l.draw_set_transform(pos(aim_hit) - up_ * 1.15, PI / 4)
-		for k in 4: arc(l, Vector2.ZERO, 0.72 if tall == null else 0.90, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
+		l.draw_set_transform(pos(aim_hit), PI / 4)
+		for k in 4: arc(l, Vector2.ZERO, 0.72, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
 		if ring != null: _flight(l)
 	if coach and sim.rules.get("desktop", false):
 		var cue := practice_contact(p)
@@ -2025,19 +2006,19 @@ func _paint_marks(l: Node2D) -> void:
 		var targets := sim.yank_targets(c)
 		var d := (pos(me) - ball(me)).normalized()
 		for id in targets:
-			var at := pos(id) - up_ * 1.15
+			var at := pos(id)
 			var angle := d.angle()
-			var wide := 0.66 if tall == null else 0.90
+			var wide := 0.66
 			for side in [-1, 1]:
 				var a: float = angle + side * PI / 2
 				arc(l, at, wide, a - 0.50, a + 0.50, Color("171114"), 0.13, 5)
 				arc(l, at, wide, a - 0.50, a + 0.50, BONE, 0.07, 5)
 		if not targets.is_empty():
-			put(l, CHEVRON, aloft(me) - up_ + d * 0.60, d.angle(), 0.33, BONE)
+			put(l, CHEVRON, aloft(me) + d * 0.60, d.angle(), 0.33, BONE)
 	l.draw_set_transform(Vector2.ZERO)
 	if sim.tick < 200:
 		var way := Vector2.UP
 		var low := not Rect2(0, 0, sim.W, sim.H).has_point(pos(me) + way * 1.2)      # у верхнего края стрелка снизу
-		l.draw_set_transform(pos(me) + way * ((1.55 if sim.rules.block and not low else 1.0) + (Tall.HEAD - 1.02 if tall and not low else 0.0) + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)
+		l.draw_set_transform(pos(me) + way * ((1.55 if sim.rules.block and not low else 1.0) + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)
 		l.draw_primitive(PackedVector2Array([Vector2(-0.24, -0.2), Vector2(0.24, -0.2), Vector2(0, 0.12)]), PackedColorArray([Color.WHITE]), PackedVector2Array())
 		l.draw_set_transform(Vector2.ZERO)

@@ -52,11 +52,8 @@ func _ready()->void:
 	view.close_camera=false
 	view.motion_scale=0
 	view.reduce_flashes=reduce_flashes
-	view.helms=tape.equipment.get("helms",[0,1,2,3]).duplicate()
-	view.balls=tape.equipment.get("balls",[0,0,0,0]).duplicate()
-	view.metals=tape.equipment.get("metals",[0,0,0,0]).duplicate()
-	view.suits=tape.equipment.get("suits",[0,0,0,0]).duplicate()
-	view.cloths=tape.equipment.get("cloths",[0,0,0,0]).duplicate()
+	view.cast=tape.equipment.get("cast",[0,1,2,3]).duplicate()
+	view.balls=tape.equipment.get("balls",[0,1,2,3]).duplicate()
 	sim=tape.new_sim()
 	view.start(sim)
 	overlay.layer=12
@@ -322,7 +319,7 @@ func _paint()->void:
 		var nm:="Ты" if p.id==0 else tape._name(p.id)
 		var x1:=x+5
 		if w>=96:                                    # лицо, как в бою; на узком экране остаётся одно имя
-			WeightPoster.head(panel,int(view.helms[p.id]),Vector2(x+19,29),32,c if p.alive else Color("5a534a"),INK)
+			Heroes.face(panel,int(view.cast[p.id]),Vector2(x+19,29),17,Color.WHITE if p.alive else Color(0.4,0.38,0.38))
 			x1=x+40
 		_text(nm,Vector2(x1,18),17,BONE if p.alive else DIM,BOLD,1,x+w-6-x1)
 		for i in int(sim.rules.hp):

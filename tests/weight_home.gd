@@ -4,8 +4,8 @@ extends SceneTree
 ## godot --headless -s tests/weight_home.gd -- '--fake={}'
 
 const SIZES := [Vector2(1280, 720), Vector2(1706, 720), Vector2(1280, 960)]      # 16:9, широкий, 4:3
-const OLD := {"points": 288, "rank": 4, "fights": 41, "wins": 9, "best_streak": 3, "taken": [5, 2, 1, 5, 0, 3, 0, 0], "arena": 1, "next": [4, 1, 2], "foe": 4, "core": 1, "metal": 1, "helm": 1, "duel_book": [1, 3, 1, 3, 22, 14, 2, 5, 0, 0, 0, 0], "drill": true, "dash": true, "eight": true}
-const TOP := {"points": 1500, "rank": 9, "fights": 1412, "wins": 319, "best_streak": 13, "taken": [5, 5, 5, 5, 5, 5, 5, 5], "arena": 3, "next": [7, 6, 5], "foe": -1, "core": 4, "metal": 4, "helm": 8, "duel_book": [5, 0, 7, 4, 322, 214, 12, 15, 7, 11, 0, 0], "drill": true, "dash": true, "eight": true}
+const OLD := {"points": 288, "rank": 4, "fights": 41, "wins": 9, "best_streak": 3, "taken": [5, 2, 1, 5, 0, 3, 0, 0], "arena": 1, "next": [4, 1, 2], "foe": 4, "core": 1, "metal": 1, "helm": 1, "skins": ["suit_2", "cloth_1"], "chests": 3, "duel_book": [1, 3, 1, 3, 22, 14, 2, 5, 0, 0, 0, 0], "drill": true, "dash": true, "eight": true}
+const TOP := {"points": 1500, "rank": 9, "fights": 1412, "wins": 319, "best_streak": 13, "taken": [5, 5, 5, 5, 5, 5, 5, 5], "arena": 3, "next": [7, 6, 5], "foe": -1, "coins": 12480, "hero": 6, "ball": 3, "skins": ["hero_6", "hero_3"], "chests": 143, "duel_book": [5, 0, 7, 4, 322, 214, 12, 15, 7, 11, 0, 0], "drill": true, "dash": true, "eight": true}
 var game: Node
 var menu: WeightMenu
 var errors := 0
@@ -221,19 +221,50 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	await tap("mode_0")
 	await lessons(book.is_empty())
 	if not layout("home"): return
-	# доспехи
+	# боец
 	await tap("looks")
 	for p in WeightMenu.PART.size():
 		await tap("part_%d" % p)
 		if not layout("looks"): return
 		await reach()
-		for i in [9, 5, 5, 8, 8, 11][p]:
+		for i in [8, 8, 12][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
 			layout("looks")
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
+			if p < 2 and not game.ladder.has_hero(i):
+				check(menu._shown() == i and layout("shop"), "за закрытым не открылся магазин")
+				await tap("back")
+				await tap("looks")
+				await tap("part_%d" % p)
 	await tap("back")
+	# магазин: не хватает, покупка, надеть
+	var purse: int = game.ladder.coins
+	var own_: Array = game.ladder.skins.duplicate()
+	var put_ := [game.ladder.hero, game.ladder.ball]
+	await tap("shop")
+	if not layout("shop"): return
+	await reach()
+	game.ladder.coins = 410
+	for i in 8:
+		await tap("card_%d" % i)
+		layout("shop")
+		var had: int = game.ladder.coins
+		if has("buy"):
+			await tap("buy")
+			check(game.ladder.bought(i) and game.ladder.coins == had - Heroes.price(i) and game.ladder.hero == i and game.ladder.ball == i, "куплено не то: %d" % i)
+			game.ladder.coins = 410 if i < 6 else 12
+		elif has("put_on"):
+			await tap("put_on")
+			check(game.ladder.hero == i and game.ladder.ball == i and game.ladder.coins == had, "не наделось купленное: %d" % i)
+		else: check(has("shop_none"), "в магазине нет кнопки")
+		layout("shop")
+	await tap("back")
+	game.ladder.coins = purse
+	game.ladder.skins = own_
+	game.ladder.hero = put_[0]
+	game.ladder.ball = put_[1]
 	# первая способность: лотерея перед первым боем за очки, кнопка боя после неё та же
 	var skins_: Array = game.ladder.skins.duplicate()
 	var trick_: int = game.ladder.trick
@@ -262,19 +293,20 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	if skins_.any(func(q: String) -> bool: return q.begins_with("trick")): game.ladder.trick = trick_
 	# сундуки: вещь записана сразу, показ можно пропустить, надеть можно тут же
 	var chests: int = game.ladder.chests
-	var had_skins: int = game.ladder.skins.size()
 	game.ladder.chests = 3
 	await redraw()
 	layout("home")
 	await tap("looks")
-	for p in WeightMenu.PART.size():
+	for p in 4:
 		await tap("part_%d" % p)
 		layout("looks")
 	for n in 3:
+		var had_coins: int = game.ladder.coins
 		await tap("chest")
 		if not layout("chest"): return
 		var what: String = menu.loot
-		check(game.ladder.chests == 2 - n and game.ladder.skins.size() == had_skins + n + 1 and game.ladder.skins.has(what), "сундук не отдал вещь")
+		var art := WeightSkins.kind(what) == "trick"
+		check(game.ladder.chests == 2 - n and (game.ladder.skins.has(what) if art else game.ladder.coins == had_coins + WeightSkins.number(what)), "сундук не отдал: " + what)
 		menu.loot_t = 0.1
 		await redraw()
 		layout("chest")
@@ -284,14 +316,27 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await redraw()
 		layout("chest")
 		await reach()
-		await tap("chest_wear")
-		layout("chest")
-		check(game.ladder.get(WeightSkins.kind(what)) == WeightSkins.number(what), "из сундука не наделось: " + what)
+		if art and game.ladder.trick != WeightSkins.number(what):
+			await tap("chest_wear")
+			layout("chest")
+			check(game.ladder.trick == WeightSkins.number(what), "из сундука не взялась: " + what)
+		if n == 0: await tap("back")                 # копить можно: вышли и вернулись
+		layout("looks" if n == 0 else "chest")
 	check(not has("chest"), "сундуков нет, а кнопка есть")
 	await tap("back")
 	if not layout("looks"): return
+	game.ladder.chests = 57
+	await redraw()
+	layout("looks")
+	var lump: int = game.ladder.coins
+	await tap("chest_all")
+	menu.loot_t = 3.0
+	await redraw()
+	layout("chest")
+	check(game.ladder.chests == 0 and menu.haul[0] == 57 and game.ladder.coins == lump + menu.haul[1], "все сундуки разом отдали не то")
 	await tap("back")
-	for what: String in game.ladder.lots() + game.ladder.crafts() if book == TOP else ([] as Array[String]):      # самые длинные названия
+	await tap("back")
+	for what: String in ["coins_1", "coins_15", "coins_100"] + (WeightSkins.crafts() if book == TOP else ([] as Array[String])):      # самые длинные названия
 		menu.loot = what
 		menu.loot_t = 3.0
 		menu.open("chest")
@@ -315,7 +360,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "school", "looks", "league", "settings"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "school", "looks", "shop", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
 	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")
@@ -391,8 +436,8 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		# «Всё открыто» действует на настоящую запись и снимается без следа
 		var real: WeightLadder = game.own
 		await tap("lab_full_1")
-		check(real.full and real.has_trick(10) and real.has_suit(4) and real.has_cloth(7) and real.has_metal(7) and real.has_core(4) and real.has_helm(8), "в профиле открылось не всё")
-		check(real.lots().size() == WeightSkins.pool().size() - real.skins.filter(func(w: String) -> bool: return WeightSkins.pool().has(w)).size(), "переключатель записал вещи как заработанные")
+		check(real.full and real.has_trick(10) and range(8).all(func(i: int) -> bool: return real.has_hero(i) and real.has_ball(i)), "в профиле открылось не всё")
+		check(not real.skins.has("hero_7") and not real.bought(7), "переключатель записал бойцов как купленных")
 		var again := WeightLadder.new()
 		again.keep = false
 		check(again.unpack(real.pack()) and again.full and again.has_trick(5), "«всё открыто» не пережило сохранение")
@@ -429,6 +474,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "school", "looks", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "modes", "school", "looks", "shop", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

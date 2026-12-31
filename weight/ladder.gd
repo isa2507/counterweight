@@ -5,21 +5,19 @@ extends RefCounted
 ## Ранг: [имя, с какого числа очков, сила ботов, что открывает].
 const RANKS := [
 	["Новичок", 0, 0.30, []],
-	["Подручный", 40, 0.38, [["core", 1]]],
-	["Кочегар", 100, 0.45, [["arena", 3], ["metal", 1]]],
-	["Литейщик", 180, 0.52, [["core", 2]]],
+	["Подручный", 40, 0.38, []],
+	["Кочегар", 100, 0.45, [["arena", 3]]],
+	["Литейщик", 180, 0.52, []],
 	["Кузнец", 280, 0.59, [["arena", 2]]],
-	["Цепник", 400, 0.66, [["metal", 2]]],
-	["Молотобоец", 540, 0.73, [["arena", 4], ["core", 3]]],
-	["Мастер", 700, 0.80, [["metal", 3]]],
-	["Гроссмейстер", 880, 0.87, [["arena", 0], ["core", 4]]],
-	["Чемпион", 1080, 0.94, [["metal", 4]]],
+	["Цепник", 400, 0.66, []],
+	["Молотобоец", 540, 0.73, [["arena", 4]]],
+	["Мастер", 700, 0.80, []],
+	["Гроссмейстер", 880, 0.87, [["arena", 0]]],
+	["Чемпион", 1080, 0.94, []],
 ]
 ## Лиги: по два ранга, у каждой свой кубок. Кубок, как и ранг, не отнимают.
 const LEAGUES := ["Медная лига", "Портовая лига", "Механическая лига", "Полярная лига", "Обсидиановая лига"]
 static func league(r: int) -> int: return r / 2
-const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
-const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото", "Патина", "Воронёная сталь", "Побежалость"]      # с шестого - из сундука
 const ARENAS := ["Сердце горна", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
 const HOME := [1, 3, 2, 4, 0]                     # своя арена каждой лиги: бой за очки идёт только на ней
 const PRIZE := [30, 15, 10, 5, 2, -1, -4, -6]     # очки за место из восьми
@@ -31,19 +29,24 @@ const FOUGHT := 3                     # столько попаданий, чт�
 const REVENGE := 8
 const LUCK := 12                      # способность лежит в одном сундуке из стольких, чистая удача
 const FEATS := [0, 1, 2, 3, 3]        # сколько из трёх соперников лестницы выходят со способностью, по лигам
+## Гири - валюта магазина. Приходят только из игры: в сундуке за победу, за новый ранг и за пять побед над одним соперником.
+const LOOT := [[60, 15], [30, 30], [10, 100]]      # что в сундуке: из ста сундуков столько-то, гирь в каждом
+const RANK_COINS := 40
+const TROPHY_COINS := 25
+const OLD_COINS := 20                 # за каждую вещь прежних бойцов, которых в игре больше нет
 const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
-const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить его шлем
+const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить за него гири
 
-## Соперники. Шлем 0 - твой. feats - две его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
+## Соперники. hero - кем выходит (Heroes.WHO). feats - две его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
 const RIVALS := [
-	{"name": "Решётка", "feats": [Trick.WALL, Trick.SNARE], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
-	{"name": "Колокол", "feats": [Trick.FIRE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
-	{"name": "Клин", "feats": [Trick.HOOK, Trick.LINK], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
-	{"name": "Вентиль", "feats": [Trick.BANK, Trick.DECOY], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
-	{"name": "Шип", "feats": [Trick.TRIPLE, Trick.ZAP], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
-	{"name": "Шестерня", "feats": [Trick.SWAP, Trick.DECOY], "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
-	{"name": "Наковальня", "feats": [Trick.SNARE, Trick.HOOK], "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
-	{"name": "Якорь", "feats": [Trick.MIRROR, Trick.WALL], "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
+	{"name": "Решётка", "hero": 4, "feats": [Trick.WALL, Trick.SNARE], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
+	{"name": "Гудок", "hero": 0, "feats": [Trick.FIRE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
+	{"name": "Клин", "hero": 3, "feats": [Trick.HOOK, Trick.LINK], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
+	{"name": "Вентиль", "hero": 1, "feats": [Trick.BANK, Trick.DECOY], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
+	{"name": "Шип", "hero": 6, "feats": [Trick.TRIPLE, Trick.ZAP], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
+	{"name": "Шестерня", "hero": 2, "feats": [Trick.SWAP, Trick.DECOY], "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
+	{"name": "Наковальня", "hero": 5, "feats": [Trick.SNARE, Trick.HOOK], "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
+	{"name": "Якорь", "hero": 7, "feats": [Trick.MIRROR, Trick.WALL], "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
 ]
 
 var points := 0
@@ -55,9 +58,9 @@ var best_streak := 0
 var foe := -1                         # кто выбил тебя в прошлый раз: придёт снова
 var taken := [0, 0, 0, 0, 0, 0, 0, 0] # сколько раз ты выбил каждого
 var lost := [0, 0, 0, 0, 0, 0, 0, 0]  # сколько раз каждый выбил тебя
-var helm := 0                         # 0 свой, 1..8 шлем соперника
-var core := 0
-var metal := 0
+var hero := 0                         # каким персонажем выходишь: Heroes.WHO
+var ball := 0                         # и чьё ядро на цепи
+var coins := 0                        # гири
 var drill := false                    # разминку прошёл
 var dash := false                     # знает про рывок и новый отбив: прошёл разминку 11-й версии или видел подсказки
 var eight := false                    # видел подсказки боя на восьмерых
@@ -65,14 +68,11 @@ var edge := false                     # прошёл разминку «Выбе
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1                        # всегда арена своей лиги
-var suit := 0
 var trick := -1                       # выбранная способность, -1 нет
-var cloth := 0
-var skins := []                       # что выпало из сундуков, строками: WeightSkins
-var chests := 0                       # ещё не открытые сундуки
-var sure := 0                         # из них те, где точно способность: вещи кончились раньше
+var skins := []                       # что куплено и что выпало, строками: WeightSkins
+var chests := 0                       # неоткрытые сундуки: копятся, сколько угодно
 var taught := []                     # какие уроки туториала отработаны
-var full := false                     # всё из доспехов открыто переключателем мастерской; заработанное в skins и taken при этом не меняется
+var full := false                     # все персонажи и способности открыты переключателем мастерской; заработанное в skins и taken при этом не меняется
 var hearth := false                   # «Сердце горна» было открыто всем до версии 20: открытое не отнимаем
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
@@ -93,13 +93,11 @@ func floor_() -> int: return RANKS[rank][1]
 
 func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
 
-func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
-func has_metal(i: int) -> bool: return i == 0 or (_opened("metal", i) if i < WeightSkins.FIRST_INK else has_skin("metal", i))
-func has_suit(i: int) -> bool: return i == 0 or has_skin("suit", i)
-func has_cloth(i: int) -> bool: return i == 0 or has_skin("cloth", i)
+func has_hero(i: int) -> bool: return Heroes.price(i) == 0 or has_skin("hero", i)
+func has_ball(i: int) -> bool: return has_hero(i)      # ядро приходит вместе с персонажем
+func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkins.id("hero", i))
 func has_trick(i: int) -> bool: return i >= 0 and has_skin("trick", i)
 func has_skin(kind: String, i: int) -> bool: return all or full or skins.has(WeightSkins.id(kind, i))
-func has_helm(i: int) -> bool: return i == 0 or all or full or taken[i - 1] >= TROPHY
 func has_arena(i: int) -> bool: return i == HOME[0] or _opened("arena", i) or i == 2 and shop or i == 0 and hearth
 
 func _opened(kind: String, i: int) -> bool: return all or full and kind != "arena" or rank >= rank_of(kind, i)
@@ -112,7 +110,8 @@ static func rank_of(kind: String, i: int) -> int:
 static func gift(r: int) -> String:              # что открывает ранг, словами
 	var out := []
 	for g: Array in RANKS[r][3]:
-		out.append("%s «%s»" % [{"core": "ядро", "metal": "броня", "arena": "арена"}[g[0]], {"core": CORES, "metal": METALS, "arena": ARENAS}[g[0]][g[1]]])
+		out.append("арена «%s»" % ARENAS[g[1]])
+	if r > 0: out.append(WeightSkins.coins(RANK_COINS))
 	return ", ".join(out)
 
 ## Кто и где в следующем бою. Обидчик приходит обязательно.
@@ -123,12 +122,9 @@ func draw_next() -> void:
 	if foe >= 0: next.push_front(foe)
 	arena = HOME[league(rank)]
 
-## Кто в каком шлеме выйдет: ты, соперники и подмастерья (-1). Подмастерья донашивают шлемы тех, кого в этом бою нет: все головы разные.
-static func heads(mine: int, who: Array) -> Array:
-	var out := [mine] + who.map(func(i: int) -> int: return i + 1)
-	var spare := range(RIVALS.size() + 1).filter(func(i: int) -> bool: return not out.has(i) or i == 0 and mine != 0)
-	for n in who.size(): if who[n] < 0 and not spare.is_empty(): out[n + 1] = spare.pop_front()
-	return out
+## Кто кем выйдет: ты, соперники и подмастерья (-1). Все восемь разные: чей облик уже занят тобой, берёт свободный.
+static func cast(mine: int, who: Array) -> Array:
+	return Heroes.cast(mine, who.map(func(i: int) -> int: return RIVALS[i].hero if i >= 0 else -1))
 
 ## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
 ## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
@@ -152,35 +148,30 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 	for r in rows: sum += r[1]
 	points = maxi(floor_(), points + sum)
 	while top() >= 0 and points >= top(): rank += 1
-	var fresh := []                                  # шлемы, взятые этим боем
+	coins += RANK_COINS * (rank - old_rank)
+	var fresh := []                                  # соперники, за которых этот бой принёс гири
 	for i: int in beaten:
 		if i < 0: continue
 		taken[i] += 1
-		if taken[i] == TROPHY: fresh.append(i)
+		if taken[i] == TROPHY:
+			fresh.append(i)
+			coins += TROPHY_COINS
 	var was_foe := foe
 	if killer >= 0:
 		foe = killer
 		lost[killer] += 1
 	elif foe >= 0 and beaten.has(foe): foe = -1
 	draw_next()
-	var won := place == 1 and grant()
+	if place == 1: grant()
 	save()
-	return {"chest": won, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
+	return {"chest": place == 1, "coins": RANK_COINS * (rank - old_rank) + TROPHY_COINS * fresh.size(), "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "beaten": fresh, "foe": foe, "was": was_foe}
 
-# ---------- сундуки ----------
-## Чего ещё нет у игрока: вещи и отдельно способности.
-func lots() -> Array[String]: return WeightSkins.pool().filter(func(w: String) -> bool: return not skins.has(w))
+# ---------- сундуки и магазин ----------
+## Каких способностей ещё нет.
 func crafts() -> Array[String]: return WeightSkins.crafts().filter(func(w: String) -> bool: return not skins.has(w))
 
-## Сундук за победу. Пустых не бывает: когда вещи собраны, приходит только тот сундук, где лежит способность.
-func grant() -> bool:
-	if chests - sure < lots().size():
-		chests += 1
-		return true
-	if crafts().size() <= sure or randi() % LUCK > 0: return false
-	chests += 1
-	sure += 1
-	return true
+## Сундук за победу. Открывать сразу не обязательно: они копятся.
+func grant() -> void: chests += 1
 
 ## Урок туториала отработан: рядом с ним встанет галочка.
 func learn(id: String) -> void:
@@ -195,26 +186,51 @@ func draw_lot() -> String:
 	if not owed(): return ""
 	var what: String = crafts().pick_random()
 	skins.append(what)
-	sure = mini(sure, crafts().size())
-	chests = mini(chests, lots().size() + sure)
 	wear(what)
 	save()
 	return what
 
-## Что лежало в сундуке. Повторов не бывает.
-func open_chest() -> String:
-	var things := lots()
+## Что лежало в сундуке: способность в одном из двенадцати, в остальных гири. Повторов способностей не бывает.
+## Возвращает "trick_4" или "coins_30"; пустая строка - сундуков нет.
+func open_chest(write := true) -> String:
+	if chests <= 0: return ""
+	chests -= 1
 	var arts := crafts()
 	var what := ""
-	if chests > sure and not things.is_empty(): what = arts.pick_random() if arts.size() > sure and randi() % LUCK == 0 else things.pick_random()
-	elif sure > 0 and not arts.is_empty():
+	if not arts.is_empty() and randi() % LUCK == 0:
 		what = arts.pick_random()
-		sure -= 1
-	if what == "": return ""
-	chests -= 1
-	skins.append(what)
-	save()
+		skins.append(what)
+	else:
+		var luck := randi() % 100
+		for q: Array in LOOT:
+			what = WeightSkins.id("coins", q[1])
+			luck -= q[0]
+			if luck < 0: break
+		coins += WeightSkins.number(what)
+	if write: save()
 	return what
+
+## Все накопленные разом: [сколько было, сколько гирь, какие способности].
+func open_all() -> Array:
+	var many := chests
+	var sum := 0
+	var arts := []
+	while chests > 0:
+		var what := open_chest(false)
+		if WeightSkins.kind(what) == "trick": arts.append(WeightSkins.number(what))
+		else: sum += WeightSkins.number(what)
+	if many > 0: save()
+	return [many, sum, arts]
+
+## Купить персонажа или скин. Скин надевается и без самого персонажа: он сам по себе целый облик.
+func buy(i: int) -> bool:
+	if i < 0 or i >= Heroes.WHO.size() or bought(i) or coins < Heroes.price(i): return false
+	coins -= Heroes.price(i)
+	skins.append(WeightSkins.id("hero", i))
+	hero = i
+	ball = i
+	save()
+	return true
 
 func wear(what: String) -> void: set(WeightSkins.kind(what), WeightSkins.number(what))
 
@@ -233,11 +249,8 @@ static func lab(from: WeightLadder) -> WeightLadder:
 func unlock(on: bool) -> void:
 	newer()
 	full = on
-	if not has_helm(helm): helm = 0
-	if not has_core(core): core = 0
-	if not has_metal(metal): metal = 0
-	if not has_suit(suit): suit = 0
-	if not has_cloth(cloth): cloth = 0
+	if not has_hero(hero): hero = 0
+	if not has_ball(ball): ball = 0
 	if not has_trick(trick): trick = -1
 	save()
 
@@ -247,7 +260,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure", "full", "taught"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught"]
 
 func pack() -> String:
 	var d := {}
@@ -295,19 +308,19 @@ func unpack(t: String) -> bool:
 	if not d.has("shop"): shop = rank >= 3           # запись версии 5
 	if not d.has("hearth"): hearth = true            # запись до версии 20
 	foe = clampi(foe, -1, RIVALS.size() - 1)
-	helm = clampi(helm, 0, RIVALS.size())
-	core = clampi(core, 0, CORES.size() - 1)
-	metal = clampi(metal, 0, METALS.size() - 1)
+	hero = clampi(hero, 0, Heroes.WHO.size() - 1)
+	ball = clampi(ball, 0, Heroes.WHO.size() - 1)
+	coins = clampi(coins, 0, 9999999)
 	arena = HOME[league(rank)]
-	suit = clampi(suit, 0, WeightSkins.SUITS.size() - 1)
-	cloth = clampi(cloth, 0, WeightSkins.CLOTHS.size() - 1)
-	if not has_suit(suit): suit = 0
-	if not has_cloth(cloth): cloth = 0
-	if metal >= WeightSkins.FIRST_INK and not has_metal(metal): metal = 0
+	for i in taken.size(): taken[i] = maxi(0, taken[i])
+	if not d.has("coins"):                           # запись до версии 30: прежних бойцов больше нет, их вещи и трофеи стали гирями
+		coins = RANK_COINS * rank + TROPHY_COINS * taken.filter(func(n: int) -> bool: return n >= TROPHY).size()
+		for w: String in skins: if WeightSkins.kind(w) in WeightSkins.OLD: coins += OLD_COINS
+		skins = skins.filter(func(w: String) -> bool: return not WeightSkins.kind(w) in WeightSkins.OLD)
+	if not has_hero(hero): hero = 0
+	if not has_ball(ball): ball = 0
 	if not has_trick(trick): trick = -1
-	sure = clampi(sure, 0, crafts().size())
-	chests = clampi(chests, 0, lots().size() + sure)
-	sure = mini(sure, chests)
+	chests = clampi(chests, 0, 9999)
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	for i in taken.size():
 		taken[i]=maxi(0,taken[i])

@@ -30,7 +30,7 @@ func _init() -> void:
 	ok("ниже нуля звеньев не бывает", d.links == 0)
 	d = at(0, 4)
 	r = d.result(2, 0)
-	ok("звеньев не больше пяти, дальше выходит хозяин щита в его металле", d.links == 5 and d.keeper() and d.rival == WeightDuels.KEEPER[0] and d.metal() == 0 and not r.fresh, [d.links, d.rival])
+	ok("звеньев не больше пяти, дальше выходит хозяин щита", d.links == 5 and d.keeper() and d.rival == WeightDuels.KEEPER[0] and not r.fresh, [d.links, d.rival])
 	var before := d.skill()
 	ok("хозяин сильнее тех, кто был до него", before > WeightDuels.SKILL[0])
 	r = d.result(1, 2)
@@ -38,7 +38,6 @@ func _init() -> void:
 	d = at(0, 5)
 	r = d.result(2, 1)
 	ok("победил хозяина: щит твой, цепь с нуля", d.taken == 1 and d.links == 0 and r.fresh and r.was.keeper and r.was.shield == 0 and d.shield() == 1)
-	ok("хозяин медного щита выходит в меди", at(1, 5).metal() == 1 and at(1, 3).metal() == 0)
 	# весь путь одними победами
 	d = WeightDuels.new()
 	var met := {}
@@ -58,7 +57,7 @@ func _init() -> void:
 	ok("по пути встречаются все восемь соперников и все пять арен", met.size() == 8 and places.size() == 5, [met.keys(), places.keys()])
 	ok("два раза подряд один соперник не выходит", repeats == 0, repeats)
 	ok("сила соперников не падает от щита к щиту", range(0, 30, 6).all(func(i: int) -> bool: return i == 0 or strong[i] > strong[i - 6]) and strong.max() <= 1.0, strong)
-	ok("после всех щитов: чемпион, хозяев больше нет", d.champion() and not d.keeper() and d.shield() == 4 and d.metal() == 0)
+	ok("после всех щитов: чемпион, хозяев больше нет", d.champion() and not d.keeper() and d.shield() == 4)
 	for i in 3: d.result(2, 0)
 	ok("чемпион копит защиты золотого щита", d.held == 3 and d.held_best == 3 and d.taken == 5)
 	d.result(0, 2)

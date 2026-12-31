@@ -330,19 +330,10 @@ func actors(l: Node2D) -> void:
 		var at := _lerp(m)
 		var d := Vector2(m[0].vx, m[0].vy)
 		var rot: float = d.angle() if d != Vector2.ZERO else m[0].a * TAU / Weight.N
-		var man := WeightView.MAN * minf(1.0, 0.6 + m[0].t / 14.0)
-		var walk := sin(v.clock * 14.0) * (1.0 if d != Vector2.ZERO else 0.0)
-		var tint := Color(WeightView.INKS[v.metals[i]], 1.0)
-		if i == v.me: tint.a = 0.72                     # своего видно насквозь: не перепутаешь
-		v.put(l, WeightView.SHADOW, at + Vector2(0.12, 0.16), 0, man * 1.42)
-		v.piece(l, WeightView.M_CLOTH[v.cloths[i]], at + Vector2(-0.38, 0).rotated(rot), rot, WeightView.BIG * man * 1.12, Color(WeightView.TEAM[i], tint.a), Vector2(0.95, 0.95 + 0.04 * sin(v.clock * 9.0)))
-		for k in 2:
-			var f := Vector2(0.46 + walk * (0.10 if k == 0 else -0.10), 0.27 if k == 0 else -0.27)
-			var from := Vector2(0.02, 0.33 * signf(f.y))
-			var w := (f - from).normalized()
-			v.piece(l, WeightView.M_ARM, at + ((f - w * 0.28) * man).rotated(rot), rot + w.angle(), WeightView.BIG * man * 0.86, tint, Vector2(1.0, 1.0 if k == 0 else -1.0))
-		v.piece(l, WeightView.M_SUIT[v.suits[i]], at, rot + walk * 0.07, WeightView.BIG * man, tint)
-		v.piece(l, WeightView.M_HELM + v.helms[i], at + Vector2(0.03, 0).rotated(rot), rot - walk * 0.03, WeightView.BIG * man * 1.04, tint)
+		var man := WeightView.MAN_NOW * minf(1.0, 0.6 + m[0].t / 14.0)
+		var foot := sin(v.clock * 14.0) if d != Vector2.ZERO else 0.0
+		v.put(l, WeightView.SHADOW, at + Vector2(0.12, 0.16), 0, WeightView.MAN * 1.42)
+		Heroes.man(l, v.cast[i], Heroes.RUN_A if foot > 0.35 else Heroes.RUN_B if foot < -0.35 else Heroes.STAND, at, rot, man, Color(1, 1, 1, 0.72 if i == v.me else 1.0), WeightView.TEAM[i])      # своего видно насквозь: не перепутаешь
 	l.draw_set_transform(Vector2.ZERO)
 
 ## Где рисовать полоску здоровья двойника и чью.
@@ -368,7 +359,7 @@ func over(l: Node2D) -> void:
 			Trick.TRIPLE:
 				var at := _lerp(m)
 				_comet(l, at, q.a * TAU / Weight.N, 0.9)
-				v.piece(l, WeightView.M_BALL + v.balls[q.by], at, v.clock * 9.0, 0.62, Color(1.0, 0.62, 0.48))
+				Heroes.ball(l, v.balls[q.by], at, v.clock * 9.0, 0.72, Color(1.0, 0.72, 0.58), WeightView.TEAM[q.by], WeightView.hot(1))
 				l.draw_set_transform(Vector2.ZERO)
 				WeightView.hoop(l, v.atlas, at, 0.30, WeightView.hot(1), true)      # раскалён: он бьёт
 				l.draw_set_transform(Vector2.ZERO)
@@ -410,7 +401,7 @@ func over(l: Node2D) -> void:
 		var at := v.aloft(c.id)
 		if c.trick == Trick.FIRE:
 			_blaze(l, at, c.ang * TAU / Weight.N, 1.6, 0.56)
-			v.piece(l, WeightView.M_BALL + v.balls[c.id], at, v.clock * 11.0, 0.92, Color(1.0, 0.55, 0.32))
+			Heroes.ball(l, v.balls[c.id], at, v.clock * 11.0, 1.07, Color(1.0, 0.62, 0.40), WeightView.TEAM[c.id], WeightView.hot(2))
 			l.draw_set_transform(Vector2.ZERO)
 			continue
 		_comet(l, at, c.ang * TAU / Weight.N, 1.25)
@@ -501,7 +492,7 @@ func _loaded(l: Node2D, p: Weight.Player, at: Vector2) -> void:
 		Trick.TRIPLE:
 			for n: int in [-1, 1]:
 				var b := v.clock * 3.4 + n * PI / 2
-				v.piece(l, WeightView.M_BALL + v.balls[p.id], at + Vector2.from_angle(b) * 0.92, b, 0.52, Color(1, 1, 1, a))
+				Heroes.ball(l, v.balls[p.id], at + Vector2.from_angle(b) * 0.92, b, 0.60, Color(1, 1, 1, a), WeightView.TEAM[p.id])
 				l.draw_set_transform(Vector2.ZERO)
 			WeightView.hoop(l, v.atlas, at, 0.92, Color(VOLT, 0.5 * a))
 

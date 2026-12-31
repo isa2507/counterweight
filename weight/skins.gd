@@ -1,26 +1,15 @@
 class_name WeightSkins
 extends RefCounted
-## Скины: доспехи, накидки и краски металла. Меняют только вид, силы не дают.
-## Способности (trick_0..10) лежат в той же записи, но только в сундуке за победу: за деньги их не будет никогда.
-## Сейчас их приносит сундук за победу. Каждая вещь - строка вида "suit_2": когда появится магазин,
-## он добавит в ту же запись игрока ту же строку, больше ничего менять не придётся.
+## Что можно получить: персонажи и скины (hero_N, покупаются за гири) и способности (trick_N, только из сундука за победу).
+## Каждая вещь - строка в записи игрока. Скины меняют только вид, силы не дают; способности за деньги не продаются никогда.
+## Когда появится оплата деньгами, она добавит ту же строку hero_N, больше ничего менять не придётся.
 
-const SUITS := ["Латы", "Котельщик", "Цепник", "Кочегар", "Молотобоец"]
-const SUIT_SAY := ["С них начинают все", "Нагрудник из котла, на груди топка", "Цепь вместо наплечников и крест на груди", "Кожаный фартук, медная труба, манометр", "Наковальня на плече, на другом ремни"]
-const CLOTHS := ["Гладкая", "Полосы", "Шашки", "Молнии", "Заклёпки", "Чешуя", "Крест", "Зубья"]
-const INKS := ["Патина", "Воронёная сталь", "Побежалость"]      # краски металла с шестой по восьмую
-const FIRST_INK := 5
-const KINDS := {"suit": "Доспех", "cloth": "Накидка", "metal": "Металл", "trick": "Способность"}
+const KINDS := {"hero": "Персонаж", "trick": "Способность"}
+const OLD := ["suit", "cloth", "metal"]      # вещи прежних бойцов: при первом запуске меняются на гири
 
 static func id(kind: String, n: int) -> String: return "%s_%d" % [kind, n]
-
-## Всё, что бывает в сундуке.
-static func pool() -> Array[String]:
-	var out: Array[String] = []
-	for n in range(1, SUITS.size()): out.append(id("suit", n))
-	for n in range(1, CLOTHS.size()): out.append(id("cloth", n))
-	for n in INKS.size(): out.append(id("metal", FIRST_INK + n))
-	return out
+static func kind(what: String) -> String: return what.get_slice("_", 0)
+static func number(what: String) -> int: return what.get_slice("_", 1).to_int()
 
 ## Способности из сундука за победу. Правила у них компьютерные, на телефоне их нет.
 static func crafts() -> Array[String]:
@@ -28,13 +17,8 @@ static func crafts() -> Array[String]:
 	if WeightView.PC: for n in Trick.NAMES.size(): out.append(id("trick", n))
 	return out
 
-static func kind(what: String) -> String: return what.get_slice("_", 0)
-static func number(what: String) -> int: return what.get_slice("_", 1).to_int()
-
-static func title(what: String) -> String:
-	var n := number(what)
-	match kind(what):
-		"suit": return SUITS[n]
-		"cloth": return CLOTHS[n]
-		"trick": return Trick.NAMES[n]
-	return INKS[n - FIRST_INK]
+## Гири словами: 1 гиря, 3 гири, 15 гирь.
+static func coins(n: int) -> String:
+	var a := absi(n) % 100
+	var b := a % 10
+	return "%d %s" % [n, "гирь" if a > 10 and a < 20 or b == 0 or b > 4 else "гиря" if b == 1 else "гири"]

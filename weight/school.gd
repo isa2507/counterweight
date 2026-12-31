@@ -76,12 +76,8 @@ func again() -> void:
 	read = 20 + caption().length()
 	clock = 0.0
 	seen.clear()
-	var foe_helm := 4 if int(wear.get("helm", 0)) != 4 else 2
-	view.helms = [int(wear.get("helm", 0)), foe_helm]
-	view.balls = [int(wear.get("core", 0)), 1]
-	view.metals = [int(wear.get("metal", 0)), 0]
-	view.suits = [int(wear.get("suit", 0)), WeightView.DRESS[foe_helm]]
-	view.cloths = [int(wear.get("cloth", 0)), 3]
+	view.cast = Heroes.cast(int(wear.get("hero", 0)), [3])
+	view.balls = [int(wear.get("ball", 0)), view.cast[1]]
 	view.lens = Rect2(Vector2(sim.mid(sim.HUB)) / U - HALF, HALF * 2.0)
 	view.start(sim)
 	pressed.clear(); glow.clear()

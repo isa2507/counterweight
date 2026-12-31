@@ -33,9 +33,10 @@ func ladder(file: String) -> void:
 	z.best_streak = 6
 	z.taken = [5, 2, 1, 0, 0, 0, 0, 0]
 	z.lost = [4, 3, 2, 1, 0, 0, 0, 0]
-	z.helm = 1
-	z.core = 2
-	z.metal = 1
+	z.coins = 77
+	z.skins = ["hero_2", "trick_3"]
+	z.hero = 2
+	z.ball = 0
 	z.arena = 2
 	z.shop = true
 	z.drill = true

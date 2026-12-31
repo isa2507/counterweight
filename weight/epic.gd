@@ -48,7 +48,7 @@ func tick() -> void:
 		stride += was.distance_to(now_)
 		if s.tick % (9 if g.rage else 16) == 0 and g.state != Giant.LEAVE:      # дым из двух труб
 			for n: float in [-1.0, 1.0]:
-				v.bits.append({"k": WeightView.SMOKE, "p": v.tall.big.chimney(n) if v.tall else now_ + Vector2(-0.18, 0.44 * n).rotated(face) * BIG, "v": Vector2.from_angle(face + PI + 0.5 * n) * randf_range(0.9, 1.6), "t": 0.0, "life": randf_range(0.6, 1.0), "c": Color(0.13, 0.12, 0.13, 0.55), "s": randf_range(0.28, 0.44), "drag": 0.4, "r": randf() * TAU, "w": 1.0})
+				v.bits.append({"k": WeightView.SMOKE, "p": now_ + Vector2(-0.18, 0.44 * n).rotated(face) * BIG, "v": Vector2.from_angle(face + PI + 0.5 * n) * randf_range(0.9, 1.6), "t": 0.0, "life": randf_range(0.6, 1.0), "c": Color(0.13, 0.12, 0.13, 0.55), "s": randf_range(0.28, 0.44), "drag": 0.4, "r": randf() * TAU, "w": 1.0})
 		if g.rage and g.alive() and s.tick % 5 == 0: v._spray(now_ + Vector2(-0.05, 1.05).rotated(face) * BIG, 1, 5.0, Color("ffb35c"))
 	var o := s.omen
 	if o == null: return
@@ -450,10 +450,8 @@ func _crate(l: Node2D, at: Vector2, turn: bool, s: float, what: int, col: Color)
 # ---------- поверх бойцов ----------
 func over(l: Node2D) -> void:
 	var s := v.sim
-	var tall: Big = v.tall.big if v.tall else null
 	if s.giant != null:
-		if tall == null: _colossus(l, s.giant)          # стоячий рисуется вместе с бойцами: кто ниже на экране, тот ближе
-	elif tall != null and s.coming() >= 0 and s.coming() < FALL: tall.fall(l, v.at_cell(s.HUB), (s.coming() - Engine.get_physics_interpolation_fraction()) / float(FALL))
+		_colossus(l, s.giant)
 	elif s.coming() >= 0 and s.coming() < FALL:      # падает
 		var k := (s.coming() - Engine.get_physics_interpolation_fraction()) / float(FALL)
 		var col := Color(1, 1, 1, 1.0 - k * 0.7)

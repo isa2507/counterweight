@@ -1,2 +1,0 @@
-stoit saw r2/3-saw_stoit 8
-stoit b_bell r2/0-b_ringer 22
