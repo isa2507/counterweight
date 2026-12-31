@@ -210,6 +210,14 @@ func guard() -> void:
 		shot(s, power, 2)
 		ev = go(s, 6, Vector2i.ZERO, 0, 0, 1)
 		ok("блок в последний миг, сила %d: ядро в руках, сила прежняя" % power, p.precisions == 1 and p.core == 1 and p.hp == s.rules.hp and s.level(s.cores[1].heat) == power, [p.precisions, p.core, p.hp])
+		ok("перехват стоит пластин щита: сила %d" % power, p.wear == (1 if power == 1 else 0) and (p.bare > 0) == (power == 3) and (p.open > 0) == (power == 3), [p.wear, p.bare, p.open])
+		if power == 3:
+			ev = go(s, 1, Vector2i.ZERO, 1, 0)
+			ev = go(s, 2, Vector2i.ZERO, 0, 0)
+			ok("поймал смертельное - шатает, сразу не бросить", s.cores[1].state == Weight.HOLD, s.cores[1].state)
+			go(s, int(s.rules.crack))
+			ok("отпустило - бросок ушёл сам", s.cores[1].state != Weight.HOLD and s.cores[1].by == 0, [s.cores[1].state, s.cores[1].by])
+			continue
 		ev = go(s, 1, Vector2i.ZERO, 1, 0)
 		ev = go(s, 2, Vector2i.ZERO, 0, 0)
 		ok("щёлкнул - летит назад сразу", s.cores[1].state == Weight.FLY and s.cores[1].by == 0, [s.cores[1].state, s.cores[1].by])
@@ -232,6 +240,41 @@ func guard() -> void:
 		c = shot(s, 3, 25)
 		ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
 		ok("смертельный в блок при здоровье %d: %s" % [hp, "остаётся одно деление" if hp > 1 else "выбит"], p.hp == (1 if hp > 1 else 0) and p.alive == (hp > 1), [p.hp, p.alive])
+	# прочность щита: три лёгких, сильный за два, смертельный выбивает сразу
+	s = make()
+	p = s.players[0]
+	for n in 3:
+		c = shot(s, 1, 25)
+		ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
+		ok("лёгкий удар по блоку, %d-й подряд" % (n + 1), p.hp == s.rules.hp and p.wear == [1, 2, 0][n] and has(ev, "unshield") == int(n == 2), [p.hp, p.wear, has(ev, "unshield")])
+		if n < 2: s.cores[1].state = Weight.HOME
+	ok("щит выбит: шатает и блока нет", p.bare > 0 and p.grab == 0 and p.grab_cd > 180, [p.bare, p.grab, p.grab_cd])
+	go(s, 60, Vector2i.ZERO, 0, 0, 1)
+	ok("пока щита нет, стойку не поднять", p.grab == 0 and not s.can_dash(p) == (p.open > 0), [p.grab, p.open])
+	go(s, int(s.rules.crack_cd))
+	go(s, 2, Vector2i.ZERO, 0, 0, 1)
+	ok("через четыре секунды щит снова целый", p.grab > 0 and p.wear == 0 and p.bare == 0, [p.grab, p.wear, p.bare])
+	for power in [2, 3]:
+		s = make()
+		p = s.players[0]
+		shot(s, power, 25)
+		ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
+		ok("сила %d в блок: пластины и тряска" % power, p.wear == (2 if power == 2 else 0) and has(ev, "unshield") == int(power == 3), [p.wear, p.open])
+	s = make()
+	p = s.players[0]
+	p.wear = 2
+	p.wear_t = int(s.rules.guard_mend)
+	go(s, int(s.rules.guard_mend) - 1)
+	ok("пластина возвращается не раньше четырёх секунд", p.wear == 2, p.wear)
+	go(s, 2)
+	ok("и возвращается по одной", p.wear == 1, p.wear)
+	# перехват нарочно трудный: поздно, и курсор точно на ядре
+	for q: Array in [[1, 5, 0, true], [1, 9, 0, false], [2, 9, 0, false], [1, 3, 400, false], [3, 2, 0, true], [3, 7, 0, false]]:
+		s = make()
+		p = s.players[0]
+		shot(s, q[0], q[1])
+		ev = go(s, 12, Vector2i.ZERO, 0, q[2], 1)
+		ok("перехват: сила %d, нажал за %d тиков, курсор мимо на %d" % [q[0], q[1], q[2]], (p.precisions == 1) == q[3], [p.precisions, p.hp, p.guards])
 	s = make()
 	p = s.players[0]
 	shot(s, 1, 25, Q)

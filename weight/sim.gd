@@ -70,6 +70,7 @@ const RULES := {
 	"grab_reach": 1500,
 	"grab_cone": 540,          # и прийти спереди: в пределах 47 градусов от взгляда
 	"grab_cd": 150,
+	"guard_max": 0,      # прочность блока есть только на компьютере
 	"open": 36,                # промахнулся отбором - стоишь открытый
 	"keep": 150,               # сколько можно держать отобранное
 	"safe": 140,               # неуязвимость после удара
@@ -135,8 +136,12 @@ const DESKTOP := {
 	"whiff": 90, "whiff_low": 48, "tied": 50,          # промах смертельным держит вдвое дольше, чем сильным
 	"tire": 270,               # и ещё три секунды после цепи боец не отдышался: смертельного нет, остальное как обычно
 	"block": true, "grab": 100, "grab_cone": 700, "grab_cd": 32, "guard_walk": 52,      # стойку держат до 1,7 с, спереди в пределах 61 градуса
-	"precision_ticks": 8, "precision_cone": 700,       # первые 8 тиков стойки ядро не отскакивает, а остаётся в руках
-	"open": 26, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
+	"precision_ticks": 8, "precision_cone": 230,       # раньше 8 тиков стойку не опустить; ловят только курсором прямо на ядре, в пределах 20 градусов
+	"catch_ticks": [5, 4, 3],  # и только если нажал в последний миг: лёгкое за 0,08 с, сильное за 0,07, смертельное за 0,05
+	"guard_max": 3, "guard_mend": 240,                 # прочность блока: третий удар выбивает щит; четыре секунды без ударов - деление вернулось
+	"guard_cost": [1, 2, 3], "catch_cost": [1, 2, 3],      # чего стоит принять и чего стоит поймать
+	"catch_open": [0, 24, 40], "crack": 48, "crack_cd": 240,      # поймал сильное или смертельное - шатает; щит выбит - шатает дольше, и четыре секунды без него
+	"open": 34, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
 	"throw_recover": [4, 15, 24], "counter_recover": 4, "recover_walk": 90,      # после броска рука занята: новый замах и возврат чуть подождут, ноги и рывок свободны
 	"buffer": 10,              # нажал раньше срока - нажатие ждёт столько тиков и срабатывает в первый возможный
 	"trap": [46, 26, 100], "trap_dmg": 2, "ram_power": 2, "blast_dmg": 2,
@@ -364,6 +369,9 @@ class Player:
 	var keep := 0             # сколько ещё можно держать отобранное
 	var grab := 0             # тиков до конца окна отбора
 	var grab_cd := 0
+	var wear := 0             # сколько делений прочности блока сбито
+	var wear_t := 0           # до возвращения одного
+	var bare := 0             # щит выбит: столько ещё без блока
 	var open := 0
 	var side := false         # ядро пришло в окно, но сбоку
 	var struck := -99
@@ -1118,6 +1126,12 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.tied = maxi(0, p.tied - 1)
 	p.dash_cd = maxi(0, p.dash_cd - 1)
 	p.recover = maxi(0, p.recover - 1)
+	p.bare = maxi(0, p.bare - 1)
+	if p.wear > 0 and p.grab == 0:
+		p.wear_t -= 1
+		if p.wear_t <= 0:
+			p.wear -= 1
+			p.wear_t = int(rules.guard_mend)
 	if p.tired > 0:
 		p.tired -= 1
 		if p.tired == 0: events.append({"e": "rested", "p": p.id, "x": p.x, "y": p.y})
@@ -1179,7 +1193,7 @@ func _fighter(p: Player, inp: Array) -> void:
 		elif look == CANCEL: _cancel(p)
 		elif loose or p.late:
 			if loose: p.aim = look if look >= 0 else p.face
-			p.late = cores[p.core].wound < int(rules.wind) or p.dash > 0      # из рывка не бросают: полетит, как только он кончится
+			p.late = cores[p.core].wound < int(rules.wind) or p.dash > 0 or p.open > 0      # из рывка не бросают: полетит, как только он кончится
 			if not p.late: _throw(p, false)
 	if inp[4] > 0 and p.dash == 0:
 		if p.core == p.id and p.grab_cd == 0: _cancel(p, "guard")         # бросил замах ради блока
@@ -1702,8 +1716,22 @@ func _guard(p: Player, c: Core) -> void:
 		events.append({"e": "guard", "p": p.id, "q": c.by, "x": c.x, "y": c.y})
 	_lower(p)
 	p.grab_cd = rules.grab_cd if c.weight() > 1 else 10
+	if p.alive: _strain(p, int(rules.guard_cost[c.power - 1]) if int(rules.guard_max) > 0 else 0, c.by)
 	c.scored = true
 	_land(c, int(rules.lie_full))
+
+## Блок не вечен: каждый принятый удар сбивает деление прочности, последнее выбивает щит.
+func _strain(p: Player, n: int, by: int) -> void:
+	if int(rules.guard_max) == 0 or n == 0: return
+	p.wear += n
+	p.wear_t = int(rules.guard_mend)
+	if p.wear < int(rules.guard_max): return
+	p.wear = 0
+	p.grab = 0
+	p.open = maxi(p.open, int(rules.crack))
+	p.grab_cd = int(rules.crack_cd)
+	p.bare = p.grab_cd
+	events.append({"e": "unshield", "p": p.id, "by": by, "x": p.x, "y": p.y})
 
 ## Мышью смотрят прямо на летящее ядро, на телефоне - навстречу его полёту.
 func guard_angle(p: Player, c: Core) -> int:
@@ -1711,7 +1739,7 @@ func guard_angle(p: Player, c: Core) -> int:
 
 ## Точный отбор: и нажал в последний миг, и смотрел прямо на ядро.
 func precise_catch(p: Player, c: Core) -> bool:
-	return pc and p.grab >= int(rules.grab) - int(rules.precision_ticks) + 1 and absi(turn(guard_angle(p, c) - p.face)) <= int(rules.precision_cone)
+	return pc and p.grab >= int(rules.grab) - (int(rules.catch_ticks[clampi(c.power, 1, 3) - 1]) if rules.block else int(rules.precision_ticks)) + 1 and absi(turn(guard_angle(p, c) - p.face)) <= int(rules.precision_cone)
 
 func _catch(p: Player, c: Core) -> void:
 	var from := c.by
@@ -1738,6 +1766,9 @@ func _catch(p: Player, c: Core) -> void:
 	p.hook = false
 	p.perfects += 1
 	events.append({"e": "perfect", "p": p.id, "q": from, "c": c.id, "x": c.x, "y": c.y, "power": level(c.heat), "precise": precise})
+	if rules.block and int(rules.guard_max) > 0:
+		p.open = maxi(p.open, int(rules.catch_open[clampi(c.power, 1, 3) - 1]))
+		_strain(p, int(rules.catch_cost[clampi(c.power, 1, 3) - 1]), from)
 
 ## Окно закрылось ни с чем: боец открыт. Картинка скажет, в чём ошибка.
 func _window() -> void:

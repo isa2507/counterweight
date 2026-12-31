@@ -269,6 +269,7 @@ func _ring(s: Weight) -> void:
 			s._lower(p)
 			p.guards += 1
 			s.events.append({"e": "guard", "p": p.id, "q": -1, "x": p.x, "y": p.y})
+			s._strain(p, 1, -1)
 		else: s._hit(p, _by(s, p), 1, "giant", dx * 1000 / d, dy * 1000 / d, p.x, p.y, 0, 0, 2)
 	if wave > WAVE_FAR: wave = 0
 

@@ -560,6 +560,7 @@ func _react() -> void:                           # громко звучит т�
 					var turn := sim.players[e.p].face * TAU / Weight.N
 					for n in 9: _shards(cur[e.p] + Vector2.from_angle(turn + (n - 4) * 0.22) * 0.72, 1, STEEL, d)
 					_ring(at, 1.9, STEEL, 0.36)
+					shake = maxf(shake, 0.17 if e.p == me else 0.08 if e.by == me else 0.0)
 				if sim.rules.block and force > 0:               # сильный удар прошивает: росчерк насквозь и второй поперёк, если добил
 					cuts.append({"p": cur[e.p] + d * 0.35, "a": d.angle(), "s": 2.6 if e.kill else 2.0, "w": 0.42 if e.kill else 0.32, "t": 0.0, "life": 0.24 if e.kill else 0.18, "c": POWER[1]})
 					if e.kill: cuts.append({"p": cur[e.p], "a": d.angle() + PI / 2, "s": 1.7, "w": 0.26, "t": 0.0, "life": 0.20, "c": POWER[0]})
@@ -589,6 +590,18 @@ func _react() -> void:                           # громко звучит т�
 				_spray(on + way * 0.72, 12, 8.0, BONE, way)
 				_ring(on + way * 0.72, 0.95, STEEL, 0.22)
 				if e.p == me or e.q == me: kick_v -= way * 1.4
+			"unshield":                                # щит выбит: три пластины летят в стороны, боец открыт
+				var on: Vector2 = cur[e.p]
+				var turn := sim.players[e.p].face * TAU / Weight.N
+				var own: bool = e.p == me or e.by == me
+				for n in 13: _shards(on + Vector2.from_angle(turn + (n - 6) * 0.17) * 0.76, 1, STEEL if n % 3 else BONE, Vector2.from_angle(turn + (n - 6) * 0.30))
+				_spray(on, 20, 11.0, BONE)
+				_ring(on, 2.7, STEEL, 0.42)
+				_ring(on, 1.5, BONE, 0.26)
+				cuts.append({"p": on + Vector2.from_angle(turn) * 0.72, "a": turn + PI / 2, "s": 1.9, "w": 0.30, "t": 0.0, "life": 0.20, "c": BONE})
+				quakes.append({"p": on, "t": 0.0, "k": 0.7 if own else 0.3})
+				shake = maxf(shake, 0.20 if e.p == me else 0.12 if own else 0.03)
+				flash[e.p] = 0.8
 			"mending":
 				_spray(at, 4, 3.0, BONE)
 			"mended":                                  # броня срослась
@@ -1400,19 +1413,26 @@ func _winded(l: Node2D, p: Weight.Player) -> void:
 const WEARY := Color("9aa7b4")
 
 const STEEL := Color("bcd6e2")
+const SPLINTER := Color("7d8f99")
 ## Щит блока: дуга ровно той ширины, с которой он держит. Первый миг белая и шире: сейчас ядро останется в руках.
 func _aegis(l: Node2D, p: Weight.Player) -> void:
 	var at := pos(p.id)
 	var a := (gaze.angle() if p.id == me and gaze.is_finite() else turned[p.id]) as float
 	var half := float(sim.rules.grab_cone) * TAU / Weight.N
-	var now := p.grab > int(sim.rules.grab) - int(sim.rules.precision_ticks)
+	var now := p.grab > int(sim.rules.grab) - int(sim.rules.catch_ticks[0])
 	var r: float = 0.74 + 0.05 * parry[p.id]
+	var most: int = maxi(1, sim.rules.guard_max)
+	var left := most - p.wear
 	l.draw_set_transform(Vector2.ZERO)
 	if p.grab < 26 and p.grab % 8 > 3: return      # руки устают: щит мигает и сейчас опустится
 	arc(l, at, r, a - half - 0.05, a + half + 0.05, Color("161415"), 0.26, 12)
-	arc(l, at, r, a - half, a + half, Color.WHITE if now or parry[p.id] > 0.3 else STEEL, 0.20 if now else 0.15, 12)
-	for n: float in [-0.5, 0.0, 0.5]:                # заклёпки: щит читается железом, а не светом
-		disc(l, atlas, at + Vector2.from_angle(a + n * half * 1.3) * r, 0.045, Color("161415"))
+	var each := half * 2.0 / most
+	for n in most:                                   # три пластины: сбитая висит тонким обломком
+		var from := a - half + n * each + 0.035
+		var whole: bool = [1, 0, 2][n] < left if most == 3 else n < left      # последней держится средняя
+		if whole: arc(l, at, r, from, from + each - 0.07, Color.WHITE if now or parry[p.id] > 0.3 else STEEL, 0.20 if now else 0.15, 5)
+		else: arc(l, at, r - 0.03, from + each * 0.30, from + each * 0.70, SPLINTER, 0.06, 3)
+		if whole: disc(l, atlas, at + Vector2.from_angle(from + each / 2 - 0.035) * r, 0.045, Color("161415"))      # заклёпка
 
 ## Полоска здоровья над бойцом: по делению на удар, цвет бойца.
 func _bars(l: Node2D) -> void:
@@ -1435,6 +1455,15 @@ func _bars(l: Node2D) -> void:
 			if k < p.hp: l.draw_rect(r, col.lerp(Color.WHITE, flash[p.id]))
 			elif k < ebb[p.id]: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(ebb[p.id] - k, 0, 1), high)), Color("fff6e6"))
 			else: l.draw_rect(r, Color("4a4143"))
+		var most := int(sim.rules.guard_max)
+		if most == 0 or p.wear == 0 and p.bare == 0: continue
+		var low := at + Vector2(wide * 0.18, high + 0.075)      # щит повреждён: под здоровьем три пластины. Целый щит кадр не занимает
+		var each := wide * 0.64 / most
+		l.draw_rect(Rect2(low, Vector2(each * most, 0.07)).grow(0.03), Color("161415"))
+		for k in most:
+			var r := Rect2(low + Vector2(k * each + 0.012, 0), Vector2(each - 0.024, 0.07))
+			l.draw_rect(r, STEEL if p.bare == 0 and k < most - p.wear else Color("4a4143"))
+			if p.bare > 0: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf((1.0 - p.bare / float(sim.rules.crack_cd)) * most - k, 0, 1), r.size.y)), SPLINTER)
 
 func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:      # усиленная цепь толще
 	l.draw_set_transform(Vector2.ZERO)
@@ -1560,6 +1589,10 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	var spin := p.core >= 0
 	if spin and p.aim >= 0 and not sim.pc: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
 	rot += tumble[p.id]
+	if sim.rules.block and p.alive and p.open > 0:    # удар прошёл через щит: шатает, к концу успокаивается
+		var weak := minf(1.0, p.open / 24.0)
+		rot += sin(clock * 21.0 + p.id) * 0.30 * weak
+		at += Vector2(sin(clock * 47.0), cos(clock * 39.0)) * 0.045 * weak
 	if p.fall > 0: tint = Color(tint.darkened(0.35 * sunk), a)
 	var n: int = sim.rules.hp                      # пластины вокруг спины: сорванная оставляет место
 	var have := p.hp
@@ -1821,7 +1854,7 @@ func _paint_marks(l: Node2D) -> void:
 	if coach and sim.rules.get("desktop", false):
 		var cue := practice_contact(p)
 		if cue.x >= 0:
-			var now := cue.y <= int(sim.rules.precision_ticks)
+			var now := cue.y <= int(sim.rules.catch_ticks[clampi(sim.cores[cue.x].power, 1, 3) - 1] if sim.rules.block else sim.rules.precision_ticks)
 			var aligned := cue.z == 2
 			var col := Color.WHITE if now and aligned else (Color("e8c27a") if not aligned else Color("7fd6ea"))
 			l.draw_set_transform(Vector2.ZERO)

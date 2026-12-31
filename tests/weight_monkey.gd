@@ -78,8 +78,8 @@ func _match(m: int) -> void:
 			if loose and not busy and had == 0 and not (z.rules.block and inp[0][4] > 0) and was >= 0 and z.cores[0].wound > int(z.rules.wind):
 				var t: Array = z.events.filter(func(e): return e.e == "throw" and e.p == 0)
 				var hurt: bool = z.events.any(func(e): return e.e == "hit" and e.p == 0)
-				if t.is_empty() and not hurt and z.pc and (dashed or me.dash > 0) and me.late:
-					owe = z.tick + me.dash + 2
+				if t.is_empty() and not hurt and z.pc and (dashed or me.dash > 0 or me.open > 0) and me.late:
+					owe = z.tick + maxi(me.dash, me.open) + 2
 					owe_a = aim
 				elif t.is_empty() and not hurt: fail("отпустил, а броска нет", z, m, "open %d late %s core %d рана %d события %s" % [me.open, me.late, me.core, z.cores[0].wound, z.events.map(func(e): return e.e)])
 				elif not t.is_empty() and t[0].a != aim: fail("бросок не туда", z, m, "%d вместо %d" % [t[0].a, aim])
@@ -89,8 +89,9 @@ func _match(m: int) -> void:
 					if gone[0].a != owe_a: fail("бросок после рывка не туда", z, m, "%d вместо %d" % [gone[0].a, owe_a])
 					owe = 0
 				elif me.core < 0: owe = 0                    # выбили, отменил или поймал другое
+				elif me.dash > 0 or me.open > 0: owe = maxi(owe, z.tick + 2)      # шатает или снова рывок: бросок ждёт и их
 				elif z.tick > owe:
-					fail("рывок кончился, а обещанного броска нет", z, m)
+					fail("рывок кончился, а обещанного броска нет", z, m, "open %d dash %d late %s core %d wound %d state %d fall %d pull %d tug %d" % [me.open, me.dash, me.late, me.core, z.cores[0].wound, z.cores[0].state, me.fall, me.pull, me.tug])
 					owe = 0
 			var x := me.x / Weight.U + signi(go.x)
 			var y := me.y / Weight.U + signi(go.y)

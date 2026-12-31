@@ -1329,9 +1329,11 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
 			duck[c.id] = rng.randf() < 0.15 + 0.6 * skill
 			if pc and sim.rules.block:                  # блок: от лёгкого почти всегда, сильный его пробьёт; перехват в последний миг удаётся опытному
-				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.15, 0.80, skill) + brave_, 0.05, 0.95) * float([1.0, 0.6, 1.2][clampi(c.power, 1, 3) - 1])
-				var keen := rng.randf() < clampf(lerpf(-0.10, 0.40, skill) + brave_ * 0.5, 0.0, 0.6)
-				guard_lead[c.id] = clampi(roundi(rng.randfn(4.0, 2.0) if keen else rng.randfn(17.0, 5.0)), 1, 30)
+				# Щит треснул - бережёт его и уходит ногами. Ловят редко, и чем сильнее удар, тем реже.
+				var spare := 1.0 if int(sim.rules.guard_max) == 0 else [1.0, 0.70, 0.30][clampi(p.wear, 0, 2)] as float
+				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.10, 0.62, skill) + brave_, 0.05, 0.95) * spare * float([1.0, 0.6, 1.2][clampi(c.power, 1, 3) - 1])
+				var keen := rng.randf() < clampf(lerpf(-0.10, 0.18, skill) + brave_ * 0.5, 0.0, 0.6) * float([1.0, 0.6, 0.3][clampi(c.power, 1, 3) - 1])
+				guard_lead[c.id] = clampi(roundi(rng.randfn(3.5, 1.6) if keen else rng.randfn(17.0, 5.0)), 1, 30)
 				guard_miss[c.id] = roundi(rng.randfn(0.0, lerpf(420.0, 90.0, skill)))
 				parry_miss[c.id] = roundi(rng.randfn(0.0,lerpf(160.0,28.0,skill)))
 			elif pc:

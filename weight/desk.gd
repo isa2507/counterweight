@@ -406,10 +406,11 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	# блок держат зажатым; во втором режиме это перехват
 	at.x += step - _shy(1) + _shy(2)
 	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
-	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), h.urge == 3, Weight.SHIELD, p)
+	_socket(at, 2, can, 1.0 - (p.bare / float(sim.rules.crack_cd) if p.bare > 0 else p.grab_cd / float(sim.rules.grab_cd)), h.urge == 3, Weight.SHIELD, p)
 	var cold := Color.WHITE if can else dim
 	_spr(WeightView.SHIELD if sim.rules.block else WeightView.GRATE, at, 44, 0.0, cold)
 	if sim.rules.block and p.grab > 0: WeightView.hoop(on_, h.atlas, at, R + 1.0, WeightView.STEEL, true)
+	if int(sim.rules.guard_max) > 0: _plates(at, p)
 	# к ядру
 	at.x += step - _shy(2) + _shy(3)
 	can = sim.can_pull(p) or p.hook or p.pull > 0
@@ -417,6 +418,17 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)
 	if p.trick >= 0: _feat(Vector2(x + step * 4 + _shy(4), y), p)
 	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), (SAYS if sim.rules.block else SAYS_RING)[n], 13, BONE, 0, 6)
+
+## Прочность щита под гнездом: три пластины. Сбитая пустеет и наливается, пока возвращается.
+func _plates(at: Vector2, p: Weight.Player) -> void:
+	var most := int(h.sim.rules.guard_max)
+	for n in most:
+		var r := Rect2(at + Vector2((n - most / 2.0) * 15.0 + 1.5, R - 5.0), Vector2(12, 7))
+		var got := 1.0 if n < most - p.wear else 1.0 - p.wear_t / float(h.sim.rules.guard_mend) if n == most - p.wear else 0.0
+		if p.bare > 0: got = 0.0
+		on_.draw_rect(r.grow(2.5), INK)
+		on_.draw_rect(r, Color("4a4143"))
+		if got > 0.02: on_.draw_rect(Rect2(r.position, Vector2(r.size.x * got, r.size.y)), WeightView.STEEL if got >= 1.0 else WeightView.SPLINTER)
 
 ## Прицел для геймпада: у него нет курсора.
 func _aim(p: Weight.Player) -> void:

@@ -100,7 +100,7 @@ func _run() -> void:
 		s = fresh()
 		mouse(MOUSE_BUTTON_LEFT, true)
 		run(20)
-		threat(s, 2, 3)
+		threat(s, 1, 3)
 		q[1].call(true)
 		run(6)
 		ok("%s в последний миг: ядро поймано" % q[0], s.players[0].core == 1 and s.players[0].hp == int(s.rules.hp), [s.players[0].core, s.players[0].hp, s.players[0].grab])

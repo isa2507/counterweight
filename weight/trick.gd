@@ -219,6 +219,7 @@ static func _dart(s: Weight, q: Dictionary) -> bool:
 			if not p.alive or p.id == q.by or p.dash > 0 or p.safe > 0 or p.fall > 0 or not s.near(p, q.x, q.y, Weight.PR + DART_R): continue
 			if p.mirror > 0 or p.grab > 0 and absi(Weight.turn(Weight.angle(own.x - p.x, own.y - p.y) - p.face)) <= int(s.rules.grab_cone):
 				s.events.append({"e": "guard", "p": p.id, "q": q.by, "x": q.x, "y": q.y})
+				if p.mirror == 0: s._strain(p, 1, q.by)
 				miss(s, own)
 				return true
 			_caught(s, q, own, p)
@@ -299,6 +300,7 @@ static func _chip(s: Weight, q: Dictionary) -> bool:
 			s._lower(p)
 			p.grab_cd = 10
 			s.events.append({"e": "guard", "p": p.id, "q": q.by, "x": q.x, "y": q.y})
+			s._strain(p, 1, q.by)
 			return true
 		if p.safe > 0 or not s.near(p, q.x, q.y, Weight.CR + Weight.PR): continue
 		s._hit(p, q.by, 1, "fly", Weight.co(q.a) * 1000 / Weight.ONE, Weight.si(q.a) * 1000 / Weight.ONE, q.x, q.y, 0, 0, 1)
