@@ -35,7 +35,7 @@ func _initialize() -> void:
 			elif g.lesson == g.DODGE + 1:                # увидел бросок и через 0,25 с коротко тапнул
 				see = see + 1 if z.incoming(me, 60) >= 0 else 0
 				inp[0] = [0, 0, int(see >= 15 and see < 19), -1, 0, 0, 0]
-			if g.lesson == 3: inp[0][5] = int(z.can_pull(me))
+			if g.lesson == (4 if z.rules.block else 3): inp[0][5] = int(z.can_pull(me))
 			z.step(inp)
 			for p in z.players:
 				if p.hp < z.rules.hp and p.safe == 1: p.hp = z.rules.hp
@@ -57,11 +57,14 @@ func _initialize() -> void:
 
 ## Ученик за мышью: держит блок навстречу ядру, уходит рывком от сильного, на последнем шаге жмёт блок в последний миг.
 func _pupil(step: int, z: Weight, me: Weight.Player, inp: Array) -> void:
-	if step < 5: return
-	var i := z.incoming(me, [40, 12, 7][step - 5])
+	if step == 3:                                      # смертельный: держит, пока не вырастут все зубцы
+		inp[0] = [0, 0, int(me.core < 0 or z.level(z.cores[me.core].heat) < 3), me.face, 0, 0, 0]
+		return
+	if step < 6: return
+	var i := z.incoming(me, [40, 12, 7][step - 6])
 	inp[0] = [0, 0, 0, -1, 0, 0, 0]
 	if i < 0: return
 	var c := z.cores[i]
 	var to := Weight.angle(c.x - me.x, c.y - me.y)
-	if step == 6: inp[0] = [0, 100 if me.y < z.H * Weight.U / 2 else -100, 0, -1, 0, 0, 1]
+	if step == 7: inp[0] = [0, 100 if me.y < z.H * Weight.U / 2 else -100, 0, -1, 0, 0, 1]
 	else: inp[0] = [0, 0, 0, to, 1, 0, 0]

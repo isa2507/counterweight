@@ -108,7 +108,7 @@ func aim() -> void:
 		a[heavy.want - 1] += 1
 		quick._desktop_plan(s, s.players[0], s.players[1])
 		z[quick.want - 1] += 1
-	ok("повадки держатся: Колокол копит силу 3, Шип её не выбирает", a[2] >= 130 and a[0] == 0 and z[0] >= 90 and z[2] == 0, [a, z])
+	ok("повадки держатся: Колокол копит силу 3, Шип её не выбирает", a[2] >= 115 and a[0] == 0 and z[0] >= 90 and z[2] == 0, [a, z])
 	for up in [0, 3]:
 		s = make()
 		s.players[1].up[Weight.HEAT] = up

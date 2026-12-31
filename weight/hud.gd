@@ -81,6 +81,9 @@ var view_mid := 360.0
 var duel_round := 0
 var duel_score := Vector2i.ZERO
 var round_intro := ""
+var big_sub := ""                  # строка под объявлением
+var duo := []                      # финал большого боя: кто остался, свой первым
+var duo_t := 0.0                   # сколько секунд финал уже идёт
 var camera_notice_t := 0.0
 var lesson_total := 0
 var lesson_done := 0
@@ -139,8 +142,9 @@ func _face(w: int) -> FontVariation:
 		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
 	return f
 
-func shout(t: String, sec := 1.2) -> void:
+func shout(t: String, sec := 1.2, sub := "") -> void:
 	big = t
+	big_sub = sub
 	big_t = sec
 	big_len = sec
 	big_at = 0.0
@@ -151,6 +155,8 @@ func pop(t: String, col := BONE) -> void:
 	word_col = col
 
 func reset() -> void:
+	duo = []
+	duo_t = 0.0
 	set_lesson(0,0,"","")
 	if easel != null: easel.clear()
 	camera_notice_t = 0.0
@@ -539,6 +545,7 @@ func _process(dt: float) -> void:
 		return
 	for i in hurt.size(): hurt[i] = maxf(0, hurt[i] - dt * 2.6)
 	sting = maxf(0, sting - dt * 1.9)
+	if not duo.is_empty(): duo_t += dt
 	big_t = maxf(0, big_t - dt)
 	word_t = maxf(0, word_t - dt)
 	camera_notice_t = maxf(0, camera_notice_t - dt)
@@ -715,7 +722,7 @@ func _edges(s: Vector2) -> void:
 		if not seen_.has_point(at):
 			_arrow(at,s,WeightView.hot(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
 			if desk:return # a real incoming core takes priority over nearby enemy direction
-	if desk and p.hp * 2 <= int(sim.rules.hp) and not sim.forges.is_empty():      # побит, вокруг тихо: где ближайшая горячая плита
+	if desk and (p.hp * 2 <= int(sim.rules.hp) or p.hp < int(sim.rules.hp) and not sim.rules.plates.is_empty()) and not sim.forges.is_empty():      # побит, вокруг тихо: где горячая плита
 		var shop := -1
 		var way := 1e18
 		for c: int in sim.forges:
@@ -729,6 +736,9 @@ func _edges(s: Vector2) -> void:
 	var gap := 1e18
 	for q in sim.players:
 		if q.id == 0 or not q.alive: continue
+		if desk and q.core == q.id and sim.cores[q.id].heat > int(sim.rules.steps[1]) + 600 and sim.rules.block and not seen_.has_point(view.on_screen(view.pos(q.id))) and absi(Weight.turn(Weight.angle(p.x - q.x, p.y - q.y) - q.way())) < 200 and sim.near(p, q.x, q.y, 90000):
+			_arrow(view.on_screen(view.pos(q.id)), s, WeightView.FATAL, 20.0 + 4.0 * sin(Time.get_ticks_msec() / 60.0))      # из-за края экрана целятся насмерть
+			return
 		if seen_.has_point(view.on_screen(view.pos(q.id))): return
 		var d := Vector2(q.x - p.x, q.y - p.y).length_squared()
 		if d < gap:

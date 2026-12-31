@@ -273,6 +273,7 @@ func at_cell(i: int) -> Vector2: return Vector2(i % sim.W + 0.5, i / sim.W + 0.5
 
 ## Цвет силы: 1 багровый, 2 оранжевый, 3 белый. Один и тот же везде: ядро, полоса прицела, кнопка.
 const POWER: Array[Color] = [Color("e2502c"), Color("ff9a35"), Color("fff3dc")]
+const FATAL := Color("ff2a18")       # смертельный удар: этот красный больше нигде не встречается
 static func hot(power: int) -> Color: return POWER[clampi(power, 1, 3) - 1]
 
 # ---------- события ----------
@@ -344,12 +345,35 @@ func _react() -> void:                           # громко звучит т�
 			"throw":
 				_spray(at, 3 + 2 * e.power, 5.0, hot(e.power), Vector2.from_angle(e.a * TAU / Weight.N))
 				if e.power == 3: shake = maxf(shake, 0.05)
-				if e.power == 3 and sim.rules.block:            # сильный бросок: клин вперёд и отдача в пыль за спину
+				if e.power >= 2 and sim.rules.block:            # сильный бросок: клин вперёд и отдача в пыль за спину
 					var way := Vector2.from_angle(e.a * TAU / Weight.N)
 					cuts.append({"p": at + way * 0.5, "a": way.angle(), "s": 1.3, "w": 0.30, "t": 0.0, "life": 0.13, "c": POWER[1]})
+					if e.power == 3:                            # смертельный: земля вздрагивает у всех
+						cuts.append({"p": at + way * 1.1, "a": way.angle(), "s": 2.4, "w": 0.46, "t": 0.0, "life": 0.20, "c": FATAL})
+						_ring(cur[e.p], 2.6, FATAL, 0.34)
+						quakes.append({"p": cur[e.p], "t": 0.0, "k": 0.7})
+						shake = maxf(shake, 0.14 if e.p == me or cur[e.p].distance_to(cur[me]) < 9.0 else 0.05)
+						for n in 5: bits.append({"k": SMOKE, "p": cur[e.p] - way * 0.5, "v": -way.rotated(randf_range(-0.9, 0.9)) * randf_range(2.5, 6.0), "t": 0.0, "life": randf_range(0.45, 0.8), "c": Color(0.30, 0.26, 0.27, 0.7), "s": randf_range(0.7, 1.1), "drag": 4.0, "r": randf() * TAU, "w": 0.0})
 					_ring(cur[e.p], 1.5, BONE, 0.26)
 					for n in 3: bits.append({"k": SMOKE, "p": cur[e.p] - way * 0.4, "v": -way.rotated(randf_range(-0.6, 0.6)) * randf_range(1.5, 3.5), "t": 0.0, "life": randf_range(0.35, 0.6), "c": Color(0.30, 0.26, 0.27, 0.6), "s": randf_range(0.5, 0.8), "drag": 4.0, "r": randf() * TAU, "w": 0.0})
 					if e.p == me: kick_v += way * 1.8
+			"ripe":                                    # замах дошёл до ступени: сильный - короткий круг, смертельный видно издалека
+				if e.power == 2: _ring(cur[e.p], 1.25, POWER[1], 0.20)
+				else:
+					_ring(cur[e.p], 2.8, FATAL, 0.34)
+					_ring(cur[e.p], 1.6, BONE, 0.24)
+					_spray(cur[e.p], 16, 7.0, FATAL)
+			"plate":                                   # зажглась ремонтная плита
+				_ring(at, 2.6, TINT[0], 0.7)
+				_ring(at, 1.4, BONE, 0.4)
+				_spray(at, 14, 5.0, TINT[0])
+			"duel" when not sim.rules.last.is_empty():      # остались двое: обоих очертило, броня срослась
+				for p in sim.players:
+					if not p.alive: continue
+					_ring(cur[p.id], 3.4, TEAM[p.id], 0.8)
+					_ring(cur[p.id], 1.8, BONE, 0.5)
+					_spray(cur[p.id], 22, 8.0, BONE)
+					flash[p.id] = 1.0
 			"bounce":
 				_spray(at, 5, 4.0, hot(e.power))
 				if e.post >= 0:                            # тумба пружинит: вздрагивает и толкает кольцо
@@ -523,6 +547,11 @@ func _react() -> void:                           # громко звучит т�
 				if sim.rules.block and force > 0:               # сильный удар прошивает: росчерк насквозь и второй поперёк, если добил
 					cuts.append({"p": cur[e.p] + d * 0.35, "a": d.angle(), "s": 2.6 if e.kill else 2.0, "w": 0.42 if e.kill else 0.32, "t": 0.0, "life": 0.24 if e.kill else 0.18, "c": POWER[1]})
 					if e.kill: cuts.append({"p": cur[e.p], "a": d.angle() + PI / 2, "s": 1.7, "w": 0.26, "t": 0.0, "life": 0.20, "c": POWER[0]})
+					if e.get("power", 0) == 3 and e.how == "fly":      # смертельный: крест во весь экран и волна по полу
+						for n in 2: cuts.append({"p": cur[e.p], "a": d.angle() + PI / 4 + n * PI / 2, "s": 3.4, "w": 0.34, "t": 0.0, "life": 0.30, "c": FATAL})
+						_ring(at, 4.2, FATAL, 0.5)
+						quakes.append({"p": at, "t": 0.0, "k": 1.2})
+						shake = maxf(shake, 0.26 if e.p == me or e.by == me else 0.10)
 				_spray(at, 9 + 7 * force, 9.0 + 2.0 * force, hot(force + 1), d)
 				_shards(cur[e.p], 4 + 3 * force, TEAM[e.p].lerp(Color.WHITE, 0.15), d)
 				_ring(at, 1.0 + 0.7 * force, BONE, 0.26 + 0.06 * force)
@@ -764,6 +793,13 @@ func _window(floor__: Rect2) -> Rect2:
 	var small := maxf(room.size.x / size.x, room.size.y / size.y)              # остался островок: подъехать ближе, но не слишком
 	if small < 1.0: size *= maxf(small, 0.72)
 	var at := pos(me) + aim_look
+	if sim.duel > 0 and not sim.rules.last.is_empty():      # финал: в кадре оба
+		for q in sim.players:
+			if q.id == me or not q.alive: continue
+			var gap: Vector2 = (pos(q.id) - pos(me)).abs() + Vector2(4.5, 4.2)
+			var need := maxf(gap.x / size.x, gap.y / size.y)
+			size *= clampf(need, 1.0, 1.35)
+			at = pos(me).lerp(pos(q.id), 0.5 if need <= 1.35 else 0.35) + aim_look * 0.5
 	for k in 2:
 		var lo: float = room.position[k] + size[k] / 2
 		var hi: float = room.end[k] - size[k] / 2
@@ -1113,17 +1149,22 @@ func _lanes(l: Node2D) -> void:
 					_blow(l, way.pts, Weight.HEAT, Color("ff3b20"), 0.20)
 
 ## Чужой сильный удар виден заранее: дорожка до самого конца, красное ползёт по ней от бойца и доходит, когда замах готов.
-## Показана, только если проходит рядом с игроком: остальное его не касается.
+## Показана, только если проходит рядом с игроком: остальное его не касается. Смертельный замах виден всегда и шире.
 func _charge(l: Node2D, p: Weight.Player, to: int) -> void:
-	var way := sim.lane(p, to, 3)
+	var heat: float = sim.cores[p.core].heat
+	var first: float = sim.rules.steps[1]
+	var fatal := heat >= first + 600.0
+	var way := sim.lane(p, to, 3 if fatal else 2)
 	var pts: PackedVector2Array = way.pts
 	var here := Vector2(sim.players[me].x, sim.players[me].y)
 	if not sim.players[me].alive: return
 	var gap := 1e9
 	for k in range(1, pts.size()): gap = minf(gap, Geometry2D.get_closest_point_to_segment(here, pts[k - 1], pts[k]).distance_to(here))
-	if gap > 1.7 * Weight.U: return
-	var part := clampf(sim.cores[p.core].heat / float(sim.rules.steps[2]), 0.0, 1.0)
-	var red := Color("ff3b20")
+	if gap > 1.7 * Weight.U and not fatal: return
+	var part := clampf((heat - first) / (float(sim.rules.steps[2]) - first) if fatal else heat / first, 0.0, 1.0)
+	var red := FATAL if fatal else Color("ff3b20")
+	var half := 0.46 if fatal else 0.33
+	var soft := 1.0 if gap <= 1.7 * Weight.U else 0.5
 	pts[0] = pos(p.id) * Weight.U
 	var all := 0.0
 	for k in range(1, pts.size()): all += pts[k].distance_to(pts[k - 1])
@@ -1134,20 +1175,24 @@ func _charge(l: Node2D, p: Weight.Player, to: int) -> void:
 		var v := pts[k] / Weight.U
 		var long := u.distance_to(v)
 		if long < 0.02: continue
-		var n := (v - u).normalized().orthogonal() * 0.33
-		l.draw_line(u + n, v + n, Color(red, 0.55), 0.04)
-		l.draw_line(u - n, v - n, Color(red, 0.55), 0.04)
+		var n := (v - u).normalized().orthogonal() * half
+		if fatal: l.draw_line(u, v, Color(red, 0.13 * soft), half * 2.0)
+		l.draw_line(u + n, v + n, Color(red, (0.9 if fatal else 0.55) * soft), 0.07 if fatal else 0.04)
+		l.draw_line(u - n, v - n, Color(red, (0.9 if fatal else 0.55) * soft), 0.07 if fatal else 0.04)
 		var full := minf(long, left / Weight.U)
 		left -= long * Weight.U
 		if full <= 0.0: continue
-		l.draw_line(u, u + (v - u) * (full / long), Color(red, 0.30 if part < 1.0 else 0.44 + 0.12 * pulse(26.0)), 0.66)
+		l.draw_line(u, u + (v - u) * (full / long), Color(red, (0.30 if part < 1.0 else 0.50 + 0.16 * pulse(26.0)) * soft), half * 2.0)
 
 ## Ремонтная плита: горячая ждёт побитого, холодная тёмная, по кругу видно, сколько ей греться.
 func _shop(l: Node2D, i: int) -> void:
 	var at := at_cell(i)
 	var hot_ := sim.can_mend(i)
 	var need := sim.players[me].alive and sim.players[me].hp < int(sim.rules.hp)      # целому бойцу плита не нужна и взгляд не зовёт
-	var a := (0.95 if need else 0.45) if hot_ else 0.22
+	var a := (1.0 if need else 0.6) if hot_ else 0.16
+	if hot_ and not sim.rules.plates.is_empty():      # горячая одна на всю арену: стоит в мятном круге
+		arc(l, at, 0.80 + 0.05 * pulse(4.0), 0, TAU, Color("161415", 0.8), 0.15, 36)
+		arc(l, at, 0.80 + 0.05 * pulse(4.0), 0, TAU, Color(TINT[0], a), 0.08, 36)
 	l.draw_set_transform(at)
 	l.draw_rect(Rect2(-0.47, -0.47, 0.94, 0.94), Color("161415", 0.72))
 	frame(l, Rect2(-0.42, -0.42, 0.84, 0.84), Color(BONE, a * 0.7), 0.035)
@@ -1156,7 +1201,7 @@ func _shop(l: Node2D, i: int) -> void:
 		l.draw_rect(Rect2(c * 0.95 - Vector2(0.06, 0.06), Vector2(0.12, 0.12)), Color(BONE, a))
 	put(l, PLATE, at, 0, 0.80 + (0.05 * pulse(4.0) if hot_ and need else 0.0), Color(1, 1, 1, a))
 	l.draw_set_transform(Vector2.ZERO)
-	if not hot_: arc(l, at, 0.30, -PI / 2, -PI / 2 + TAU * clampf(1.0 - (int(sim.forges[i]) - sim.tick) / float(sim.rules.mend[2]), 0.02, 1.0), Color(BONE, 0.5), 0.06, 20)
+	if not hot_ and int(sim.forges[i]) < Weight.NEVER: arc(l, at, 0.30, -PI / 2, -PI / 2 + TAU * clampf(1.0 - (int(sim.forges[i]) - sim.tick) / float(sim.rules.mend[2]), 0.02, 1.0), Color(BONE, 0.5), 0.06, 20)
 
 ## Перекованный жар: где ядро остановится, там и взорвётся. Круг показан заранее и своим, и чужим.
 func _blow(l: Node2D, pts: PackedVector2Array, trait_: int, col: Color, a: float) -> void:
@@ -1383,14 +1428,31 @@ func _heat(l: Node2D, i: int) -> void:
 		var low := not Rect2(0, 0, sim.W, sim.H).has_point(pos(p.id) + up * 0.95)
 		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
-		if sim.rules.block:                            # круг замыкается - удар сильный; потом тает, пока держишь
+		if sim.rules.block:                            # первый круг замкнулся - удар сильный, второй, зубчатый, - смертельный; потом тает, пока держишь
 			l.draw_set_transform(Vector2.ZERO)
-			var part := clampf(got / sim.rules.steps[2], 0, 1)
-			arc(l, pos(p.id), 0.82, 0, TAU, Color("161415", 0.85), 0.17, 30)
-			if part < 1.0: arc(l, pos(p.id), 0.82, -PI / 2, -PI / 2 + TAU * maxf(part, 0.02), BONE, 0.09, maxi(3, int(30 * part)))
-			else:
-				var rest := 1.0 - c.over / float(sim.rules.over) if c.id == c.by else sim.players[c.by].keep / float(sim.rules.keep)
-				arc(l, pos(p.id), 0.82, -PI / 2, -PI / 2 + TAU * maxf(rest, 0.03), POWER[1], 0.12 + 0.05 * pulse(18.0), maxi(3, int(30 * rest)))
+			var mid_ := pos(p.id)
+			var first: float = sim.rules.steps[1]
+			var part := clampf(got / first, 0, 1)
+			var more := clampf((got - first) / (float(sim.rules.steps[2]) - first), 0, 1)
+			var rest := 1.0
+			if c.id != c.by: rest = sim.players[c.by].keep / float(sim.rules.keep)
+			elif more >= 1.0: rest = 1.0 - c.over / float(sim.rules.over)
+			arc(l, mid_, 0.82, 0, TAU, Color("161415", 0.85), 0.17, 30)
+			if part < 1.0:
+				arc(l, mid_, 0.82, -PI / 2, -PI / 2 + TAU * maxf(part, 0.02), BONE, 0.09, maxi(3, int(30 * part)))
+				return
+			if more >= 1.0 or more < 0.02: arc(l, mid_, 0.82, -PI / 2, -PI / 2 + TAU * maxf(rest, 0.03), FATAL if more >= 1.0 else POWER[1], 0.13 + 0.05 * pulse(18.0), maxi(3, int(30 * rest)))
+			else: arc(l, mid_, 0.82, 0, TAU, POWER[1], 0.11, 30)
+			if more < 0.02: return
+			var teeth := ceili(12 * more)                  # зубья вырастают по одному и начинают вращаться
+			var turn := clock * 2.6 if more >= 1.0 else 0.0
+			var tall := 0.34 + (0.05 * pulse(22.0) if more >= 1.0 else 0.0)
+			for n in teeth:
+				var a := -PI / 2 + n * TAU / 12.0 + turn
+				var d := Vector2.from_angle(a)
+				var o := d.orthogonal()
+				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.90 + o * 0.19, mid_ + d * (1.02 + tall), mid_ + d * 0.90 - o * 0.19]), Color("161415"))
+				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.93 + o * 0.12, mid_ + d * (0.93 + tall), mid_ + d * 0.93 - o * 0.12]), FATAL if more >= 1.0 else FATAL.lerp(POWER[1], 0.45))
 			return
 		stamp(l, atlas, GAUGE, Vector2.ZERO, 0.9875 * (-1.0 if low else 1.0), Color("141012"))
 		for n in 3:

@@ -222,9 +222,16 @@ func guard() -> void:
 	ok("ядро нападавшего осталось лежать", c.state == Weight.LIE and s.players[1].core < 0, c.state)
 	s = make()
 	p = s.players[0]
-	c = shot(s, 3, 25)
+	c = shot(s, 2, 25)
 	ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
 	ok("сильный удар блок пробивает: минус одно деление, а не два", p.hp == s.rules.hp - 1 and p.guards == 0, [p.hp, p.guards])
+	for hp: int in [int(s.rules.hp), 3, 2, 1]:
+		s = make()
+		p = s.players[0]
+		p.hp = hp
+		c = shot(s, 3, 25)
+		ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
+		ok("смертельный в блок при здоровье %d: %s" % [hp, "остаётся одно деление" if hp > 1 else "выбит"], p.hp == (1 if hp > 1 else 0) and p.alive == (hp > 1), [p.hp, p.alive])
 	s = make()
 	p = s.players[0]
 	shot(s, 1, 25, Q)
@@ -242,7 +249,7 @@ func guard() -> void:
 	go(s, int(s.rules.precision_ticks) + 1)
 	ok("и только потом опускается", p.grab == 0 and p.open == 0, [p.grab, p.open])
 	# сила удара и урон
-	for q: Array in [[1, 1], [3, 2]]:
+	for q: Array in [[1, 1], [2, 2], [3, 5]]:
 		s = make()
 		p = s.players[0]
 		shot(s, q[0], 3)
@@ -250,9 +257,57 @@ func guard() -> void:
 		ok("удар силы %d снимает %d" % q, p.hp == s.rules.hp - q[1], p.hp)
 	s = make()
 	p = s.players[0]
-	go(s, 80, Vector2i.ZERO, 1, 0)
-	ok("ступеней две: замах сразу становится сильным", s.level(s.cores[0].heat) == 3, s.level(s.cores[0].heat))
+	var when := [0, 0]
+	for t in 170:
+		for e: Dictionary in go(s, 1, Vector2i.ZERO, 1, 0):
+			if e.e == "ripe": when[e.power - 2] = t + 1
+	ok("замах: сильный меньше чем за секунду, смертельный за две с лишним, и о каждом слышно", when[0] >= 48 and when[0] <= 62 and when[1] >= 130 and when[1] <= 160, when)
+	s = make()
+	p = s.players[0]
+	p.hp = int(s.rules.hp)
+	shot(s, 3, 3)
+	ev = go(s, 8, Vector2i(0, 100), 0, -1, 0, 0, 1)
+	ok("рывок спасает и от смертельного", p.hp == int(s.rules.hp), p.hp)
+	var held := []
+	for lv in [2, 3]:                                   # промах: смертельный держит на цепи дольше
+		s = make()
+		p = s.players[0]
+		s._hold(p, s.cores[0])
+		s.cores[0].heat = s.rules.steps[lv - 1]
+		s._throw(p, false)
+		var n := 0
+		for t in 260:
+			go(s, 1)
+			n += int(p.tied > 0)
+		held.append(n)
+	ok("промах держит на цепи: сильный коротко, смертельный вдвое дольше", held[0] >= 40 and held[1] >= held[0] * 3 / 2, held)
+	big()
 	extras()
+
+## Большое поле: одна горячая плита на всех и финал двоих.
+func big() -> void:
+	var s := Weight.new({"desktop": true, "big": 2, "items": false, "seed": 5})
+	var most := 0
+	var first := 0
+	while s.tick < 70 * 60:
+		s.step(range(8).map(func(_i: int) -> Array: return Weight.NONE))
+		var on: int = s.forges.keys().filter(func(i: int) -> bool: return s.can_mend(i)).size()
+		most = maxi(most, on)
+		if on > 0 and first == 0: first = s.tick
+	ok("ремонтная плита горит одна и не раньше 55-й секунды", most == 1 and first >= 55 * 60 and first < 58 * 60, [most, first])
+	for i in range(2, 8):
+		s.players[i].alive = false
+		s.players[i].place = 8 - i + 2
+	s.players[0].hp = 3
+	s.players[1].hp = 1
+	var ev := go(s, 1)
+	ok("остались двое: здоровье у каждого своё, у обоих передышка", s.duel > 0 and s.players[0].hp == 3 and s.players[1].hp == 1 and s.players[0].safe >= 230 and s.players[1].safe >= 230, [s.duel, s.players[0].hp, s.players[1].hp, s.players[0].safe])
+	ok("чужая горячая плита погасла", s.forges.keys().all(func(i: int) -> bool: return not s.can_mend(i)))
+	go(s, 200, Vector2i.ZERO, 1, 0)
+	ok("в передышку замах не копится", s.level(s.cores[0].heat) < 2, s.cores[0].heat)
+	s.cells[s.HUB] = Weight.FREE
+	ev = go(s, 200)
+	ok("через шесть секунд плита загорается в самом центре, одна", ev.any(func(e: Dictionary) -> bool: return e.e == "plate") and s.can_mend(s.HUB), s.plate)
 
 ## Ловушка ждёт шага, ремонтная плита чинит и остывает.
 func extras() -> void:

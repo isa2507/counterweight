@@ -89,7 +89,7 @@ func tick(dt: float) -> void:
 	low.visible = on and h.active and h.sim.players[0].alive and not h.menu.visible
 	if on:
 		var s := h.pad.size
-		var wide := 330.0 if h.sim.PLAYERS > 4 or h.duel_round > 0 else 200.0
+		var wide := 480.0 if _two() else 330.0 if h.sim.PLAYERS > 4 else 200.0
 		high.modulate.a = move_toward(high.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - wide, 0, wide * 2, 66)) else 1.0, dt * 6.0)
 		low.modulate.a = move_toward(low.modulate.a, 0.38 if _busy(Rect2(s.x / 2 - 165, s.y - 96, 330, 96)) else 1.0, dt * 6.0)
 		high.queue_redraw()
@@ -134,7 +134,7 @@ func _draw_high() -> void:
 	on_ = high
 	var s := high.size
 	if veil > 0.0: high.draw_rect(Rect2(Vector2.ZERO, s), Color(0.04, 0.03, 0.03, veil))
-	if h.duel_round > 0 and h.sim.PLAYERS == 2: _versus(s)
+	if _two(): _versus(s)
 	else: _strip(s)
 	on_ = h.pad
 
@@ -175,24 +175,35 @@ func _strip(s: Vector2) -> void:
 		var k := half - 1 - i if i < half else i - half
 		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой
 
-## Дуэль: два больших лица по сторонам от часов, под часами выигранные раунды.
+func _two() -> bool: return h.duel_round > 0 and h.sim.PLAYERS == 2 or not h.duo.is_empty()
+
+## Один на один: два больших лица по сторонам от часов и броня во всю ширину. В дуэли под часами выигранные раунды.
 func _versus(s: Vector2) -> void:
 	var mid := s.x / 2
-	_clock(Vector2(mid, 26), maxi(0, int(h.sim.rules.limit) - h.sim.tick / Weight.TPS))
-	if h.tip != "": _text(h.bold, Vector2(mid, 76), h.tip, 14, EMBER, 0, 6)
-	for i in 2:
-		var way := -1.0 if i == 0 else 1.0
-		var at := Vector2(mid + way * 92.0, 42)
+	var last: bool = not h.duo.is_empty()
+	var slide := 260.0 * pow(maxf(0.0, 1.0 - h.duo_t / 0.35), 3) if last else 0.0      # в финале вылетают с двух сторон
+	high.draw_rect(Rect2(mid - 42, 8, 84, 34), INK)
+	_clock(Vector2(mid, 26), h.sim.tick / Weight.TPS if last else maxi(0, int(h.sim.rules.limit) - h.sim.tick / Weight.TPS))
+	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(mid, 60 if last else 76), h.tip, 14, EMBER, 0, 6)
+	for side_ in 2:
+		var i: int = h.duo[side_] if last else side_
+		var way := -1.0 if side_ == 0 else 1.0
+		var at := Vector2(mid + way * (92.0 + slide), 42)
 		face(i, at, 32.0, false)
 		var x := at.x + way * 46.0
-		_text(h.bold, Vector2(x, 25), h.names[i], 22, BONE, 2 if i == 0 else 1, 8)
+		var name_: String = h.names[i]
+		_text(h.bold, Vector2(x, 20), name_, 22, BONE, 2 if side_ == 0 else 1, 8)
 		var n := int(h.sim.rules.hp)
-		var w := 200.0 / n
+		var w := 300.0 / n
+		var weak := h.sim.players[i].alive and h.sim.players[i].hp == 1
+		high.draw_rect(Rect2(x - (300.0 if side_ == 0 else 0.0), 37, 300, 19).grow(3.0), INK if not weak else Color(EMBER, 0.65 + 0.35 * sin(Time.get_ticks_msec() / 90.0)))
 		for k in n:
-			var q := Rect2(x + way * (k * w) - (w - 4.0 if i == 0 else 0.0), 44, w - 4.0, 9)
+			var q := Rect2(x + way * (k * w) - (w - 4.0 if side_ == 0 else 0.0), 38, w - 4.0, 17)
 			_pip(q, i, k)
+		if last: continue
+		var _side := side_
 		for k in 2:                                      # раунды: две лунки у часов
-			var won := k < (h.duel_score.x if i == 0 else h.duel_score.y)
+			var won := k < (h.duel_score.x if _side == 0 else h.duel_score.y)
 			var hole := Vector2(mid + way * (12.0 + k * 17.0), 52)
 			_disc(hole, 7.0, Color(INK, 0.9))
 			_disc(hole, 5.0, h.team[i] if won else Color("4a4043"))
@@ -304,9 +315,14 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 		var lv := sim.level(sim.cores[p.core].heat)
 		_spr(ball, at, 47)
 		_spr(WeightView.CRACKS, at, 47, h.view.clock * 2.0, WeightView.hot(lv))
-		if sim.rules.block:                            # одно кольцо, как у бойца: замкнулось - удар сильный
-			var full := clampf(heat / sim.rules.steps[2], 0.0, 1.0)
+		if sim.rules.block:                            # как у бойца: первое кольцо - сильный удар, второе - смертельный
+			var first: float = sim.rules.steps[1]
+			var full := clampf(heat / first, 0.0, 1.0)
+			var more := clampf((heat - first) / (float(sim.rules.steps[2]) - first), 0.0, 1.0)
 			WeightView.arc(on_, at, R + 1.0, -PI / 2, -PI / 2 + TAU * maxf(full, 0.03), WeightView.POWER[1] if full >= 1.0 else BONE, 6.0, 30)
+			if more > 0.02:
+				WeightView.arc(on_, at, R + 8.0, 0.0, TAU, INK, 8.0, 30)
+				WeightView.arc(on_, at, R + 8.0, -PI / 2, -PI / 2 + TAU * more, WeightView.FATAL, 6.0, 30)
 		else: for n in 3:
 			var a: float = sim.rules.steps[n]
 			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
@@ -385,4 +401,5 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 		_text(WeightMenu.BLACK, Vector2.ZERO, h.big.to_upper(), 92 if round_ else 58, Color(BONE, minf(1, h.big_t * 4)), 0, 20 if round_ else 16)
 		on_.draw_set_transform(Vector2.ZERO)
 		if round_: _line(h.font, s.y * h.big_at + 60, s, h.round_intro, 17, Color(DIM, minf(1, h.big_t * 4)))
+		elif h.big_sub != "": _line(h.bold, s.y * h.big_at + 48, s, h.big_sub, 22, Color(BONE, minf(1, h.big_t * 4)))
 	if h.camera_notice_t > 0: _text(h.bold, Vector2(s.x / 2, s.y - 128), "Крупный план" if h.view.close_camera else "Вся арена", 22, Color(BONE, minf(1.0, h.camera_notice_t * 4.0)), 0, 8)

@@ -24,6 +24,7 @@ var voices: Array[AudioStreamPlayer] = []
 var voice := 0
 var opt := {}
 var lesson := 0
+var thump := 0                         # до следующего удара сердца в финале
 var precision_drill := false
 var fresh := true            # первый бой: показать подсказку
 var streak := 0
@@ -67,7 +68,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -681,7 +682,7 @@ const FORGE := [
 const HUNT := 3                  # ящики нужны только первым трём приёмам, дальше поле чистое
 const DODGE := 6                 # с этого приёма соперник сам бросает в тебя
 const LAST := 8                  # отбор
-const PC_LAST := 7               # на компьютере шагов восемь, последний - перехват
+const PC_LAST := 8               # на компьютере шагов девять, последний - перехват
 const LESSONS := [
 	"1 из 9. Зажми БРОСОК, тяни палец в сторону и отпусти: ядро полетит по полосе",
 	"2 из 9. Сломай 3 ящика. Из них падают усиления",
@@ -699,8 +700,9 @@ const PC_LESSONS := [
 	["Лёгкий удар","Щёлкни ЛКМ: ядро летит туда, где курсор."],
 	["Разбей ящики","Сломай три деревянных ящика. Внутри усиления."],
 	["Сильный удар","Зажми ЛКМ. Кольцо вокруг бойца замкнулось: отпускай. Разбей так кованый ящик."],
+	["Смертельный удар","Держи ЛКМ ещё дольше: выросли все зубцы, отпускай. Убивает сразу, но промах держит тебя на цепи."],
 	["К ядру","Брось ядро подальше и нажми E: цепь подтянет тебя к нему."],
-	["Попади в соперника","Целься чуть впереди бегущего. Лёгкий удар снимает 1 деление, сильный 2."],
+	["Попади в соперника","Целься чуть впереди бегущего. Лёгкий удар снимает 1 деление из 5, сильный 2."],
 	["Блок","Держи ПКМ и веди курсором на ядро: лёгкий удар отскочит."],
 	["Рывок","Сильный удар пробивает блок. Красная дорожка показывает, куда он придёт: уходи вбок и жми Пробел."],
 	["Перехват","Нажми ПКМ в последний миг: чужое ядро останется у тебя, бросай его обратно."],
@@ -719,13 +721,13 @@ const PC_RING_LESSONS := [
 ]
 func _pc_lesson(p:Weight.Player,edge:bool=false) -> void:
 	if not hud.desk:return
-	var total:=8
 	var rows:=PC_RING_LESSONS if edge else PC_LESSONS
+	var total:=rows.size()-1
 	var row:Array=rows[mini(lesson,total)]
 	var progress:=""
 	if lesson<total:
-		var counts:=[p.throws,p.hits,int(strong),int(p.dash>0),p.rallies,p.saves,p.kills,p.perfects] if edge else [p.throws,p.crates,p.irons,p.pulls,p.hits,p.guards,p.dodges,p.perfects]
-		var goals:=[1,1,1,1,1,1,1,1] if edge else [1,3,1,1,1,1,1,1]
+		var counts:=[p.throws,p.hits,int(strong),int(p.dash>0),p.rallies,p.saves,p.kills,p.perfects] if edge else [p.throws,p.crates,p.irons,int(p.top>=3),p.pulls,p.hits,p.guards,p.dodges,p.perfects]
+		var goals:=[1,1,1,1,1,1,1,1] if edge else [1,3,1,1,1,1,1,1,1]
 		progress="%d / %d"%[mini(int(counts[lesson]),int(goals[lesson])),int(goals[lesson])]
 	hud.set_lesson(mini(lesson,total),total,row[0],row[1],progress)
 
@@ -899,10 +901,10 @@ func _teach() -> void:
 	if not (sim.pc and lesson == LAST): hud.hint = LESSONS[lesson]
 	_pc_lesson(p)
 
-## Разминка на компьютере: восемь приёмов. С шестого соперник сам бросает в тебя, на седьмом сильно.
+## Разминка на компьютере: девять приёмов. С седьмого соперник сам бросает в тебя, на восьмом сильно.
 func _teach_pc(p: Weight.Player) -> void:
-	if lesson == 6 and p.dash == int(sim.rules.dash) - 1: seen += 1
-	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 3 and p.irons >= 1, p.pulls >= 1, p.hits >= 1, p.guards >= 1, p.dodges >= 1 or seen >= 5, p.perfects >= 1, false][mini(lesson, PC_LAST + 1)]
+	if lesson == 7 and p.dash == int(sim.rules.dash) - 1: seen += 1
+	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.top >= 3, p.pulls >= 1, p.hits >= 1, p.guards >= 1, p.dodges >= 1 or seen >= 5, p.perfects >= 1, false][mini(lesson, PC_LAST + 1)]
 	if done:
 		lesson += 1
 		seen = 0
@@ -914,10 +916,10 @@ func _teach_pc(p: Weight.Player) -> void:
 		hud.shout("Есть!", 0.8)
 		if lesson == HUNT: sim.sweep()
 	view.coach = lesson == PC_LAST
-	var near := _near() if lesson >= 5 and lesson <= PC_LAST else -1
+	var near := _near() if lesson >= 6 and lesson <= PC_LAST else -1
 	for i in range(1, 4):
 		bots[i].tutor = i == near
-		bots[i].heavy = lesson == 6
+		bots[i].heavy = lesson == 7
 	_pc_lesson(p)
 
 ## Новый приём объясняется в тот миг, когда он случился, и только первые два раза.
@@ -955,6 +957,14 @@ func _mix() -> void:
 	duck = maxf(0, duck - 0.022)
 	var level_db:=linear_to_db(maxf(0.001,float(hud.menu.music_level)/100.0)) if WeightView.PC else 0.0
 	tune = move_toward(tune, -13.0 + level_db if on else -60.0, 0.8)
+	var pace := 1.0 if hud.duo.is_empty() or sim.over else 1.07      # финал: та же музыка, но торопится
+	for track in music: track.pitch_scale = move_toward(track.pitch_scale, pace, 0.0006)
+	if not hud.duo.is_empty() and hud.active and not sim.over:      # и пульс: чаще с каждой минутой и когда броня на исходе
+		thump -= 1
+		if thump <= 0:
+			var low := sim.players[ME].hp <= 2 or sim.players[hud.duo[1]].hp <= 2
+			thump = int(lerpf(64.0, 40.0, clampf((sim.tick - sim.duel) / 3600.0, 0.0, 1.0))) - (10 if low else 0)
+			_sound("heart", -5 if low else -9)
 	_music_gain(on,level_db)
 
 func _music_gain(on:bool,level_db:float) -> void:
@@ -1006,6 +1016,7 @@ func _urge_ring(p: Weight.Player) -> int:
 
 func _deathblow(i: int) -> String:
 	for e: Dictionary in sim.events:
+		if e.e == "hit" and e.p == i and e.kill and e.get("power", 0) == 3 and e.how == "fly" and sim.rules.block: return "Наповал!"
 		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Ядром в спину!", "burst": "Взрывом!", "ram": "Протаранил!", "fall": "В провал!"}.get(e.how, "Выбит!")
 	return "Выбит!"
 
@@ -1076,9 +1087,24 @@ func _react() -> void:
 			"open":
 				_sound("wood", v - 2, 0.75)
 				_sound("pick", v - 4, 0.8)
+			"duel" when not sim.rules.last.is_empty() and mode > 0:      # остались двое: своя часть боя
+				hud.duo = sim.players.filter(func(q: Weight.Player) -> bool: return q.alive).map(func(q: Weight.Player) -> int: return q.id)
+				hud.duo_t = 0.0
+				thump = 90
+				_sound("gong", -1)
+				_buzz(60)
+				if hud.active: hud.shout("Один на один", 2.6, "Против тебя %s" % hud.names[hud.duo[1]])
 			"duel":
 				_sound("white", -3, 0.8)
 				if mode > 0 and hud.active: hud.shout("Дуэль!", 1.8)
+			"ripe":
+				if e.power == 3 and e.p != ME:              # чужой смертельный замах слышно издалека
+					var near_ := sim.near(p, e.x, e.y, 90000)
+					_sound("white", -6 if near_ else -16, 0.86)
+					if near_: _nudge("fatal", "Зубчатое кольцо: этот удар убивает сразу. Попади первым, чтобы сбить замах, или уходи рывком")
+			"plate":
+				_sound("perfect", -9, 0.7)
+				if hud.active and p.alive and p.hp < int(sim.rules.hp): _nudge("plate", "Загорелась ремонтная плита, одна на всю арену. Встань и постой: починит 2 деления")
 			"bump":
 				_sound("heavy", v - 7, 1.25)
 				if e.q == ME: hud.pop("Сбили")
@@ -1206,7 +1232,7 @@ func _react() -> void:
 					_hit_ring(e)
 					continue
 				hud.struck(e.p, e.dmg)
-				if e.p == ME and not e.kill and not sim.forges.is_empty() and p.hp * 2 <= int(sim.rules.hp): _nudge("mend", "Броня на исходе? Встань на плиту с крестом и постой: починит 2 деления")
+				if e.p == ME and not e.kill and not sim.forges.is_empty() and p.hp * 2 <= int(sim.rules.hp): _nudge("mend", "Броня на исходе. Изредка загорается плита с крестом, одна на всю арену: успей на неё первым")
 				if e.p == ME and e.how == "guard" and not e.kill: _nudge("broken", "Сильный удар блок не держит. Увидел красную дорожку: уходи")
 				if e.kill and hud.easel != null: hud.easel.fell(e.by, e.p, e.how)
 				if mine:
