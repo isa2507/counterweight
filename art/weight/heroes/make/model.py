@@ -240,6 +240,7 @@ def saw():
     for q in(-1,1): ball((q*.25,-.855,2.12),.06,'eye')
     blade((0,.10,2.46),(1,0,0),.62,11,'copper',1.30,.24)
 # ---- ядра
+TILT=float(os.environ.get('TILT','58'))              # наклон колокола: в бою 58, на портрете висит почти прямо
 C0=V((0,0,.85))
 def eyelet(y,z=.85): box((0,y-.05,z),(.34,.20,.26),'iron',bev=.05); tor((0,y+.13,z),.15,.06,'iron')
 def port(p,n,R,rim='brass'):
@@ -250,17 +251,17 @@ def b_mine():
         p=on(.62,az,el,C0); n=(p-C0).normalized(); cyl(p,p+n*.12,.19,'iron',.17); cyl(p+n*.10,p+n*.27,.125,'brass',.10); ball(p+n*.28,.105,'copper')
     port(on(.73,0,78,C0),on(1,0,78,(0,0,0)),.25); eyelet(.72); tie(V(C0)+V((0,.62,.08)),.25,(math.radians(80),0,0))
 def b_bell():
-    M=Matrix.Rotation(math.radians(58),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(58),0,0)
+    M=Matrix.Rotation(math.radians(TILT),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(TILT),0,0)
     lathe([(.0,-.66),(.30,-.64),(.46,-.48),(.51,-.10),(.57,.20),(.70,.44),(.80,.54)],'bronze',(1,1),C0,56,e)
     tor(at(0,0,.54),.79,.075,'brass',e); tor(at(0,0,.12),.565,.045,'brass',e); tor(at(0,0,-.34),.50,.04,'brass',e)
     cyl(at(0,0,.36),at(0,0,.40),.66,'heat',.70); cyl(at(0,0,.38),at(0,.10,.62),.07,'iron',.09); ball(at(0,.12,.68),.21,'iron')
-    eyelet(.70,.62); tie(at(0,0,-.50),.42,e)
+    (eyelet(.70,.62) if TILT==58 else [cyl(at(0,0,-.60),at(0,0,-.74),.20,'iron',.15),tor(at(0,0,-.88),.17,.065,'iron',(0,math.pi/2,0))]); tie(at(0,0,-.50),.42,e)
 def tie(p,R,rot=(0,0,0)): tor(p,R,.075,'team',rot)         # лента цвета игрока у петли ядра
 def b_porc():
-    M=Matrix.Rotation(math.radians(58),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(58),0,0)
+    M=Matrix.Rotation(math.radians(TILT),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(TILT),0,0)
     lathe([(.0,-.66),(.30,-.64),(.46,-.48),(.51,-.10),(.57,.20),(.70,.44),(.80,.54)],'porc',(1,1),C0,56,e); tor(at(0,0,.54),.79,.07,'porc',e); tor(at(0,0,.12),.565,.04,'gold',e); tor(at(0,0,-.34),.50,.04,'gold',e)
     for P in(((20,.54),(34,.36),(12,.16),(30,-.10),(16,-.34)),((150,.54),(164,.30),(140,.10),(158,-.2)),((-70,.54),(-56,.32),(-78,.12))): tube([at(math.sin(math.radians(g))*(.62+.42*max(0,z)),-math.cos(math.radians(g))*(.62+.42*max(0,z)),z) for g,z in P],.035,'gold')
-    cyl(at(0,0,.36),at(0,0,.40),.66,'heat',.70); cyl(at(0,0,.38),at(0,.10,.62),.07,'gold',.09); ball(at(0,.12,.68),.21,'gold'); eyelet(.70,.62); tie(at(0,0,-.50),.42,e)
+    cyl(at(0,0,.36),at(0,0,.40),.66,'heat',.70); cyl(at(0,0,.38),at(0,.10,.62),.07,'gold',.09); ball(at(0,.12,.68),.21,'gold'); (eyelet(.70,.62) if TILT==58 else [cyl(at(0,0,-.60),at(0,0,-.74),.20,'iron',.15),tor(at(0,0,-.88),.17,.065,'iron',(0,math.pi/2,0))]); tie(at(0,0,-.50),.42,e)
 def b_jester():
     ball(C0,.70,'gold'); tor(C0,.71,.07,'iron',(math.radians(-24),0,0)); tie(V(C0)+V((0,.60,.10)),.26,(math.radians(80),0,0))
     for a in(0,math.pi/2):                            # прорезь бубенца крестом: в ней горит заряд

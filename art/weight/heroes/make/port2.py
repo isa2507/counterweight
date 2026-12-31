@@ -9,9 +9,10 @@ def keep(f):
 def job(q):
     k,w=q; I=mod('ink')
     if k=='man':                                      # рисунок в 2 раза крупнее листа, потом сжать
-        im=I.ink('big30/%s_5'%w,RED,430); n=im.width; return k,w,im.crop([int(n*v) for v in(.135,.175,.875,.915)]).resize((1000,1000),Image.LANCZOS)
+        im=I.ink('big30/%s_5'%w,RED,430); n=im.width; return k,w,im.crop([int(n*v) for v in(.115,.14,.895,.92)]).resize((1000,1000),Image.LANCZOS)
     if k=='face':
-        im=I.ink('big30/f_%s_6'%w,RED,330); b=im.getbbox(); n=im.width; return k,w,im.resize((256,256),Image.LANCZOS)
+        im=I.ink('big30/f_%s_6'%w,RED,330); b=im.getbbox(); n=512; im=im.resize((n,n),Image.LANCZOS); y,x=np.mgrid[0:n,0:n]; d=np.hypot(x-256,y-256); q=np.asarray(im).copy(); q[(d>236)&(y>256),3]=0      # голова может торчать вверх, низ срезан кругом
+        disc=np.zeros((n,n,4),'u1'); disc[d<250]=(236,226,203,255); disc[d<242]=(22,17,17,255); disc[d<232]=(52,42,44,255); return k,w,Image.alpha_composite(Image.fromarray(disc),Image.fromarray(q)).resize((256,256),Image.LANCZOS)
     im=I.ink('big30/%s_17'%w,RED,430); b=im.getbbox(); s=max(b[2]-b[0],b[3]-b[1])*1.04; x,y=(b[0]+b[2])/2,(b[1]+b[3])/2; return k,w,im.transform((400,400),Image.EXTENT,(x-s/2,y-s/2,x+s/2,y+s/2),Image.BICUBIC)
 if __name__=='__main__':
     L=[('man',w) for w in WHO]+[('face',w) for w in WHO]+[('ball',b) for b in B]; L=[q for q in L if os.path.exists('big30/'+{'man':'%s_5','face':'f_%s_6','ball':'%s_17'}[q[0]]%q[1]+'_s.png')]

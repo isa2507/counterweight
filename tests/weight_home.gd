@@ -230,7 +230,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		for i in [8, 8, 12][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
-			layout("looks")
+			layout("looks" if p == 2 or game.ladder.has_hero(i) else "shop")
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
 			if p < 2 and not game.ladder.has_hero(i):

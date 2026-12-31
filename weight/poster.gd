@@ -89,9 +89,9 @@ func _draw_top() -> void:
 
 # ---------- оттиски: рисуют на любом листе ----------
 ## Кадр бойца: 991 на 1430 точек, в нём стоит портрет, с кулака свисает цепь, внизу ядро.
-const STAND := Rect2(-40, 60, 1070, 1070)
-const HOLD := Vector2(816, 822)       # кулак
-const LIES := Vector2(735, 1200)      # середина ядра
+const STAND := Rect2(28, 126, 938, 938)
+const HOLD := Vector2(764, 799)       # кулак
+const LIES := Vector2(660, 1205)      # середина ядра
 ## step - шаг дыхания, slide - сдвиг красной краски.
 static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step := 0, slide := Vector2.ZERO, with_ball := true, fade := 1.0) -> void:
 	var tex := WeightView.sheet("poster/hero_" + Heroes.WHO[kit.hero].file)
@@ -108,7 +108,7 @@ static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step
 			on.draw_line(p, q, Color(INK, fade), (50.0 if i % 2 == 0 else 34.0) * z, true)
 			on.draw_line(p.lerp(q, 0.12), p.lerp(q, 0.88), Color(RED if i % 2 == 0 else BONE, fade), (30.0 if i % 2 == 0 else 14.0) * z, true)
 			if i % 2 == 0: on.draw_line(p.lerp(q, 0.36), p.lerp(q, 0.64), Color(INK, fade), 10.0 * z, true)
-		Heroes.shot(on, kit.ball, b, 235.0 * z, c)
+		Heroes.shot(on, kit.ball, b, 205.0 * z, c)
 	else: on.draw_texture_rect(tex, Rect2(at + STAND.position * z + up, STAND.size * z), false, c)
 
 ## Сундук закрытый 0, открытый 1 или гиря 2, вписанные в рамку.

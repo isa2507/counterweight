@@ -683,11 +683,11 @@ func _nav(items: Array, current: String, way: Array) -> void:
 	var z := 18
 	var gap := 31.0
 	var room := X1 - X0 - (_wide(DELA, way[0], z) + 40.0 if not way.is_empty() else 0.0)
-	for pair: Array in [[18, 31.0], [15, 22.0], [14, 17.0], [13, 13.0]]:      # сколько влезет: с мастерской строка длиннее всего
+	for pair: Array in [[18, 31.0], [15, 22.0], [14, 17.0], [13, 13.0], [12, 9.0]]:      # сколько влезет: с мастерской строка длиннее всего
 		z = pair[0]
 		gap = pair[1]
 		var sum := 0.0
-		for it: Array in items: sum += _wide(DELA, it[0], z) + gap
+		for it: Array in items: sum += _wide(DELA, it[0], z) + gap + (8.0 if it.size() > 2 and it[2] > 0 else 0.0)
 		if sum <= room: break
 	var x := X0
 	for it: Array in items: x = _word(it, x, z, gap, current)
@@ -703,6 +703,7 @@ func _word(it: Array, x: float, z: int, gap: float, current: String) -> float:
 		var c := Vector2(x + w + 9.0, 29.0)
 		draw_circle(c, 9.5, RED if pal.plate != INK else INK, true, -1.0, true)
 		_text(SOFIA, c, str(it[2]), 16, BONE, 0)
+		x += 8.0
 	return x + w + gap
 
 const SECTIONS := [["РЕЖИМЫ", "modes"], ["ТУТОРИАЛ", "school"], ["БОЕЦ", "looks"], ["МАГАЗИН", "shop"], ["ЛИГИ", "league"], ["НАСТРОЙКИ", "settings"]]
@@ -925,7 +926,7 @@ func _home_duel() -> void:
 	var y: float = big[0]
 	var zone := Rect2(X0 + (X1 - X0) * 0.56, y + 16, (X1 - X0) * 0.44, BY - y - 32)
 	var side := minf(zone.size.x, zone.size.y)
-	draw_texture_rect(WeightView.sheet("poster/hero_" + Heroes.WHO[who.hero].file), Rect2(zone.get_center() - Vector2(side, side) * 0.56, Vector2(side, side) * 1.12), false)
+	draw_texture_rect(WeightView.sheet("poster/hero_" + Heroes.WHO[WeightLadder.cast(ladder.hero, [d.rival])[1]].file), Rect2(zone.get_center() - Vector2(side, side) * 0.56, Vector2(side, side) * 1.12), false)
 	var w := zone.position.x - X0 - 10.0
 	_text(SOFIA, Vector2(X0, y + 36), "ЛИГА ДУЭЛЕЙ", 25, ink, 1)
 	_text(SOFIA, Vector2(X0, y + 66), who.say, 23, ink, 1, w)
@@ -1001,11 +1002,12 @@ func _modes() -> void:
 		var x := X0 + (22.0 if on else 0.0) + 12.0 * k
 		_text(DELA, Vector2(x, r.get_center().y - 13), MODES[n].to_upper(), 38, c, 1, (X1 - X0) * 0.72)
 		_text(SOFIA, Vector2(x, r.get_center().y + 25), MODE_SAY[n], 21, c, 1, (X1 - X0) * 0.66)
-		var lite: Color = (INK if ink == INK else BONE) if on else pal.paper
 		var at := Vector2(X1 - 52.0, r.get_center().y)
 		match n:
-			ALL: for i in 3: page.head(self, ladder.next[2 - i] + 1, at - Vector2(i * 62.0, 0), 82, c, lite)
-			DUEL: page.head(self, ladder.duels.rival + 1, at, 104, c, lite)
+			ALL:
+				var foes := WeightLadder.cast(ladder.hero, ladder.next)
+				for i in 3: _face(foes[3 - i], at - Vector2(i * 62.0, 0), 82.0)
+			DUEL: _face(WeightLadder.cast(ladder.hero, [ladder.duels.rival])[1], at, 100.0)
 			EDGE: for i in 3: page.sign_(self, WeightPoster.ARROW, at + Vector2(16.0 - i * 26.0, 0), 58 - i * 10, c)
 			FREE:
 				for i in 3:                              # из чего сложена арена
@@ -1123,8 +1125,7 @@ func _stash(tabs: Array) -> void:
 func _shown() -> int: return trial if trial >= 0 else ladder.hero
 
 func _shop() -> void:
-	var at := _shown()
-	var seen := at
+	var at := _shown()                               # выбор только нажатием: кнопка внизу всегда про того, кто на листе
 	var y0 := 222.0
 	var cw := (X1 - X0) / 4.0
 	var ch := minf((BY - 12.0 - y0) / 2.0, 260.0)
@@ -1132,14 +1133,13 @@ func _shop() -> void:
 		var action := "card_%d" % i
 		var r := Rect2(X0 + (i % 4) * cw, y0 + (i / 4) * ch, cw - 6, ch - 6)
 		areas.append([r, action])
-		if _hovered(action): seen = i
 		_card(i, r, i == at, _hover_amount(action))
-	page.wear = {"hero": seen, "ball": seen}
-	var who: Dictionary = Heroes.WHO[seen]
+	page.wear = {"hero": at, "ball": at}
+	var who: Dictionary = Heroes.WHO[at]
 	var purse := _purse(108)
 	_text(DELA, Vector2(X0, 108), who.name.to_upper(), 44, pal.big, 1, X1 - X0 - purse)
 	_text(SOFIA, Vector2(X0, 150), who.say, 23, ink, 1, X1 - X0)
-	_text(SOFIA, Vector2(X0, 182), "%s. В комплекте своё ядро: %s. Силы не прибавляет, меняется только вид" % ["Персонаж" if who.of < 0 else "Скин «%s»" % Heroes.title(who.of), str(who.ball).to_lower()], 21, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, 182), "%s. В комплекте своё ядро: %s. Силы не прибавляет, меняется только вид" % ["Персонаж" if who.of < 0 else "Скин персонажа «%s»" % Heroes.title(who.of), str(who.ball).to_lower()], 21, ink, 1, X1 - X0)
 	_sections("shop")
 	var cost: int = Heroes.price(at)
 	var first := ["НАДЕТЬ", "put_on"]
@@ -1152,15 +1152,14 @@ func _card(i: int, r: Rect2, on: bool, k: float) -> void:
 	var dark := Color("2c2426") if page.paper != WeightPoster.NIGHT else Color("3b353a")
 	draw_rect(r, dark)                               # тёмная карточка: бойца видно так же, как на арене
 	if on: draw_rect(r.grow(2.0), pal.mark if pal.mark != INK else BONE, false, 5.0)
-	var foot := 50.0
-	var side := minf(r.size.x, r.size.y - foot + 14.0)
-	Heroes.bust(self, i, Vector2(r.get_center().x, r.position.y + (r.size.y - foot) / 2.0 + 4.0 - 4.0 * k), side * (0.50 + 0.02 * k))
-	_text(BLACK, Vector2(r.position.x + 12, r.end.y - 25), Heroes.title(i).to_upper(), 23, BONE, 1, r.size.x - 88)
-	if own: _text(SOFIA, Vector2(r.end.x - 12, r.end.y - 25), "есть", 20, Color(BONE, 0.7), 2)
+	var foot := 40.0
+	var side := minf(r.size.x, r.size.y - foot)
+	Heroes.bust(self, i, Vector2(r.get_center().x, r.position.y + (r.size.y - foot) / 2.0 + 5.0 - 4.0 * k), side * (0.50 + 0.02 * k))
+	_text(BLACK, Vector2(r.position.x + 12, r.end.y - 20), Heroes.title(i).to_upper(), 23, BONE, 1, r.size.x - (60 if own else 88))
+	if own: _text(SOFIA, Vector2(r.end.x - 12, r.end.y - 20), "есть", 20, Color(BONE, 0.7), 2)
 	else:
-		var w := _text(DELA, Vector2(r.end.x - 12, r.end.y - 25), str(Heroes.price(i)), 21, BONE if ladder.coins >= Heroes.price(i) else Color(BONE, 0.6), 2)
-		_coin(Vector2(r.end.x - 12 - w - 26, r.end.y - 27), 26)
-
+		var w := _text(BLACK, Vector2(r.end.x - 12, r.end.y - 20), str(Heroes.price(i)), 25, BONE if ladder.coins >= Heroes.price(i) else Color(BONE, 0.6), 2)
+		_coin(Vector2(r.end.x - 12 - w - 24, r.end.y - 22), 25)
 ## Способность берут в бой одну. Что она делает, написано и у той, которой ещё нет.
 func _feats(tabs: Array, worn: int, seen: int) -> void:
 	_tabs(tabs, "part_%d" % part)
@@ -1232,7 +1231,7 @@ func _chest() -> void:
 		for i in Heroes.WHO.size(): if not ladder.bought(i) and Heroes.price(i) > ladder.coins and (lack == 0 or Heroes.price(i) - ladder.coins < lack): lack = Heroes.price(i) - ladder.coins
 		if range(Heroes.WHO.size()).any(func(i: int) -> bool: return not ladder.bought(i) and Heroes.price(i) <= ladder.coins): say += ". Уже хватает на нового бойца"
 		elif lack > 0: say += ". До следующего бойца ещё %d" % lack
-	if loot == "all" and not arts.is_empty(): say += ". И способности: " + ", ".join(arts.map(func(i: int) -> String: return Trick.NAMES[i]))
+	if loot == "all" and not arts.is_empty(): say += ". И способности: " + ", ".join(arts.map(func(i: int) -> String: return Trick.NAMES[i])) if arts.size() < 3 else ". И ещё " + _count(arts.size(), "способность", "способности", "способностей")
 	_text(SOFIA, Vector2(X0, big[0] + 34), say, 25, ink, 1, X1 - X0)
 	var y: float = big[0] + 60.0
 	page.chest(self, 1, Rect2(X0, y, (X1 - X0) * (0.62 if not arts.is_empty() else 1.0), BY - y - 16))
@@ -1484,7 +1483,7 @@ func _result() -> void:
 	else: _result_plain()
 	var items := []
 	if replay_ready: items.append(["ПОВТОР", "replay"])
-	if mode == 1: items.append(["БОЕЦ", "looks"])
+	if mode == 1: items.append_array([["БОЕЦ", "looks"], ["МАГАЗИН", "shop"]])
 	if mode == 1 or mode == 4: items.append(["ЛИГИ", "league"])
 	_nav(items, "", ["МАСТЕРСКАЯ", "lab"] if mode == 3 else ["В МЕНЮ", "home"])
 	_buttons(["ЕЩЁ БОЙ" if mode != 4 else "БОЙ ЗА ЩИТ" if ladder.duels.keeper() else "ЕЩЁ ДУЭЛЬ", _again()], ["СУНДУК", "chest", true] if chest and ladder.chests > 0 else [])
