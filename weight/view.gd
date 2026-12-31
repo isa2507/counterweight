@@ -1140,7 +1140,7 @@ func _paint_signals(l: Node2D) -> void:
 	_lanes(l)
 	l.draw_set_transform(Vector2.ZERO)
 	var p := sim.players[me]
-	if p.alive and not clean: hoop(l, atlas, pos(me), 0.53 if tall else 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
+	if p.alive and not clean: hoop(l, atlas, pos(me), 0.58 if tall else 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
 	for it: Dictionary in sim.items:
 		var can: bool = clean or not p.alive or sim.wants(p, it.kind)
 		var grow := 1.0 + 0.5 * maxf(0, 1.0 - it.t / 9.0)
@@ -1653,7 +1653,7 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
 		if sim.rules.block:                            # первый круг замкнулся - удар сильный, второй, зубчатый, - смертельный; потом тает, пока держишь
-			var fit := 0.86 if tall != null else 1.0          # стоячий боец уже: круг силы ближе к ногам
+			var fit := 0.93 if tall != null else 1.0          # стоячий боец уже: круг силы ближе к ногам
 			l.draw_set_transform(mid_, 0, Vector2(fit, fit))
 			mid_ = Vector2.ZERO
 			var first: float = sim.rules.steps[1]
@@ -1992,7 +1992,7 @@ func _paint_marks(l: Node2D) -> void:
 		return
 	if aim_hit >= 0 and sim.players[aim_hit].alive:   # в прицеле: рамка вокруг врага
 		l.draw_set_transform(pos(aim_hit) - up_ * 1.15, PI / 4)
-		for k in 4: arc(l, Vector2.ZERO, 0.72 if tall == null else 0.84, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
+		for k in 4: arc(l, Vector2.ZERO, 0.72 if tall == null else 0.90, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
 		if ring != null: _flight(l)
 	if coach and sim.rules.get("desktop", false):
 		var cue := practice_contact(p)

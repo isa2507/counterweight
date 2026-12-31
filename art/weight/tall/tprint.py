@@ -5,7 +5,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter as G, distance_transform_edt as E
 import ink
 from ink import K,L,HOT,EMB
-T='/tmp/claude-0/s/708568244548/scratchpad/ob/t/'; P_='/tmp/claude-0/s/708568244548/scratchpad/ob/p/'
+T=os.environ.get('OB_T','/tmp/claude-0/s/708568244548/scratchpad/ob/t/'); P_=os.environ.get('OB_P','/tmp/claude-0/s/708568244548/scratchpad/ob/p/')
 U=64; HI=1/math.sin(math.radians(60)); FOOT=.5*HI                       # единица высоты даёт FOOT единиц вверх на экране
 COL=dict(d=L,k=K,t=(196,150,104),a=(206,140,96),l=(250,240,216),y=(255,150,50),s=(188,214,226),emb=(255,120,40),c=(236,230,216),hot=HOT)
 WHITE=.93

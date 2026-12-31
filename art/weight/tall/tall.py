@@ -112,7 +112,30 @@ SHADE=dict(head=((0,-.05,5.70),(.64,.66,.70)),chest=((0,-.03,4.35),(1.02,.66,.95
 CAST='chest lap sl sr'.split() if WHAT_ in('legs','flap') else ['head'] if WHAT_.startswith('suit') else 'head sl sr'.split() if WHAT_.startswith('body') else ['head'] if WHAT_.startswith('pad') else 'head sl sr chest'.split() if WHAT_=='cape' else ['head'] if WHAT_ in('armL','armR') else []
 def casters():
     for k in CAST:
-        at,sz=SHADE[k]; o=ball(V(*at),1,DARK,sz); made.pop(); o.visible_camera=False
+        at,sz=SHADE[k]; o=ball(V(*at),1,DARK,sz); made.pop(); o.visible_camera=False; bake([o],'head' if k=='head' else 'body')
+# ---------- фигура: коренастый боец. Точки готовой детали переезжают по одному правилу, поэтому стыки частей не расходятся
+import numpy as np
+F_=dict(wide=1.22,deep=1.16,leg=.54,trunk=.90,head=1.44,pad=1.12,cape=1.25); F_.update(json.loads(os.environ.get('FIG','{}')))
+Z0=.62; Z1=Z0+(3.10-Z0)*F_['leg']; Z2=Z1+2.0*F_['trunk']
+def up_(z): return np.where(z<Z0,z,np.where(z<3.10,Z0+(z-Z0)*F_['leg'],np.where(z<5.10,Z1+(z-3.10)*F_['trunk'],Z2+(z-5.10)*1.0)))
+def warp(P,kind):
+    P=P.copy()
+    if kind=='head':                                  # шлем растёт целиком, круглое остаётся круглым; сидит на том же воротнике
+        c=np.array((0,-.02,5.10)); P=(P-c)*F_['head']+np.array((0,-.02*F_['deep'],Z2-.06)); return P
+    x,y,z=P[:,0],P[:,1],P[:,2]; k=F_['wide']*(F_['cape'] if kind=='cape' else 1); foot=np.clip((Z0+.5-z)/.5,0,1)*.10       # ступни чуть крупнее
+    P[:,0]=x*k+np.sign(x)*(np.abs(x)-.72)*foot; P[:,1]=y*F_['deep']*(1+foot); P[:,2]=up_(z)
+    if kind.startswith('pad'):
+        q=-1 if kind=='padL' else 1; c=np.array((q*1.0*F_['wide'],0,float(up_(np.array(4.70))))); P=(P-c)*F_['pad']+c+np.array((q*.05,0,.04))
+    return P
+KIND='head' if WHAT_.startswith('helm') else 'cape' if WHAT_=='cape' else WHAT_[0:3]+WHAT_[4] if WHAT_.startswith('pad') else 'body'
+def bake(objs,kind):
+    bpy.context.view_layer.update(); dg=bpy.context.evaluated_depsgraph_get(); new=[]
+    for o in objs: new.append((o,bpy.data.meshes.new_from_object(o.evaluated_get(dg),preserve_all_data_layers=True,depsgraph=dg),np.array(o.matrix_world)))
+    for o,me,M in new:
+        n=len(me.vertices); P=np.empty(n*3,np.float32); me.vertices.foreach_get('co',P); P=P.reshape(-1,3).astype(np.float64)@M[:3,:3].T+M[:3,3]; me.vertices.foreach_set('co',warp(P,kind).astype(np.float32).ravel())
+        if np.linalg.det(M[:3,:3])<0: me.flip_normals()
+        o.modifiers.clear(); o.parent=None; o.data=me; o.matrix_world=Matrix.Identity(4); me.update()
+    bpy.context.view_layer.update()
 # ---------- съёмка
 for l in [x for x in bpy.data.objects if x.type=='LIGHT']: bpy.data.objects.remove(l)
 w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; bg=w.node_tree.nodes['Background']; bg.inputs[0].default_value=(1,1,1,1); bg.inputs[1].default_value=.42
@@ -129,7 +152,7 @@ for name,job in JOBS.items():
     if ONLY and name not in ONLY: continue
     todo=[d for d in DIRS if not os.path.exists(OUTD+'%s_%s_%02d.json'%(WHAT_,name,d))]
     if not todo: continue
-    t0=time.time(); clear(); job()
+    t0=time.time(); clear(); job(); bake([o for o,_ in made],KIND)
     names=sorted({m.name for o,m in made}); mats=[(n,*tint_of(bpy.data.materials[n])[0],tint_of(bpy.data.materials[n])[1]) for n in names]
     for i,(o,m) in enumerate(list(made)):
         i=o.get('gid',i); k=(i*37)%251+1; g=(i//251)*20+((i*91)%200)

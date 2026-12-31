@@ -7,14 +7,14 @@ extends RefCounted
 static var on := true            # настройка «Бойцы в полный рост»
 const READY := [1]               # арены, вещи которых уже сняты стоя
 
-const SIZE := 0.80               # рост бойца на поле: при единице плечи шире клетки и закрывают соседей
+const SIZE := 0.94               # рост бойца на поле. Фигура коренастая: крупный шлем, широкие плечи, короткие ноги (FIG в tall.py)
 const CELL := 64.0 / 0.385 / SIZE      # точек листа бойцов в клетке поля
 const KIT := 176.0               # точек листа вещей в клетке поля
 const UNIT := 0.385 * SIZE              # единица модели в клетках: вдоль пола
 const TALL := 0.2223 * SIZE             # и по высоте: столько клеток вверх по экрану
-const MID := 0.62 * SIZE                # середина тела над подошвами
-const HEAD := 1.72 * SIZE + 0.08               # над головой: здесь начинаются полоски
-const STEP := 1.14 * SIZE               # клеток на полный шаг двумя ногами
+const MID := 0.60 * SIZE                # середина тела над подошвами
+const HEAD := 1.50 * SIZE + 0.08               # над головой: здесь начинаются полоски
+const STEP := 1.30 * SIZE               # клеток на полный шаг двумя ногами
 ## Части в листе, каждая шестнадцатью сторонами. Порядок - договор с tpack.py.
 const LEGS := 0                  # стоит, упёрся, рывок и восемь кадров бега
 const ARML := 11
@@ -31,7 +31,7 @@ const SHADE := 60
 const CORPUS := [0, 1, 2, 3, 0]  # какое туловище под каким доспехом
 enum { IDLE, FORE, AFT, WIND, CAST, GUARD, OPEN }      # руки
 ## Кулак правой руки в клетках: вбок, вперёд, вверх.
-const FIST := [Vector3(0.33, 0.33, 0.66), Vector3(0.31, 0.47, 0.78), Vector3(0.44, -0.15, 0.57), Vector3(0.70, 0.15, 1.41), Vector3(0.25, 0.65, 0.95), Vector3(0.11, 0.43, 1.00), Vector3(0.79, 0.10, 0.85)]
+const FIST := [Vector3(0.40, 0.38, 0.42), Vector3(0.38, 0.55, 0.52), Vector3(0.54, -0.17, 0.37), Vector3(0.85, 0.17, 1.11), Vector3(0.30, 0.75, 0.67), Vector3(0.13, 0.50, 0.72), Vector3(0.96, 0.12, 0.58)]
 ## Вещи арены.
 enum { BLOCK, OVEN, TRAY, TORN, COIL, HIGH, KEG, COAL, SAFE, BOILER, VENT, HOT, WALL, SIDE, CHEST, CORNER }
 const THINGS := 16               # дальше в листе идут тени в том же порядке
@@ -118,7 +118,7 @@ func age(dt: float) -> void:
 		feet[i] = lerp_angle(feet[i], turn, 1.0 - exp(-dt * (16.0 if run > 0.22 else 9.0)))
 		var c := v.sim.cores[i]
 		var goal := 0.17
-		if c.state == Weight.HOLD: goal = 1.41 * SIZE
+		if c.state == Weight.HOLD: goal = 1.11 * SIZE
 		elif c.state == Weight.FLY: goal = 0.48
 		elif c.state == Weight.BACK: goal = 0.40
 		rise[i] = lerpf(rise[i], goal, 1.0 - exp(-dt * (15.0 if goal > 0.2 else 24.0)))
@@ -555,8 +555,8 @@ func floor_(l: Node2D) -> void:
 		var at := v.pos(p.id)
 		if p.id != v.me and p.fall == 0:               # цвет бойца у ног: в толпе видно, кто где. Свой стоит в белом круге
 			l.draw_set_transform(Vector2.ZERO)
-			WeightView.arc(l, at, 0.46, 0, TAU, Color("161415", 0.55), 0.13, 28)
-			WeightView.arc(l, at, 0.46, 0, TAU, Color(WeightView.TEAM[p.id], 0.9), 0.055, 28)
+			WeightView.arc(l, at, 0.52, 0, TAU, Color("161415", 0.55), 0.13, 28)
+			WeightView.arc(l, at, 0.52, 0, TAU, Color(WeightView.TEAM[p.id], 0.9), 0.055, 28)
 		if p.tied > 0:                                 # промахнулся: цепь держит
 			for n in 4:
 				var a := n * PI / 2 + PI / 4
@@ -584,7 +584,7 @@ func floor_(l: Node2D) -> void:
 func signs(l: Node2D) -> void:
 	for p in v.sim.players:
 		if not p.alive or p.open <= 0: continue
-		var at := v.pos(p.id) - Vector2(0, 1.42 * SIZE)
+		var at := v.pos(p.id) - Vector2(0, 1.30 * SIZE)
 		for n in 3:
 			var a := v.clock * 5.0 + n * TAU / 3
 			v.put(l, WeightView.SPARK, at + Vector2(cos(a) * 0.50, sin(a) * 0.20), a + PI / 2, 0.40, Color(WeightView.BONE, 0.95))

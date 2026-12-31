@@ -1,7 +1,7 @@
 # tcomp.py : собрать бойца из частей ровно так, как это делает игра (weight/tall.gd)
 import json, os, sys, math, numpy as np
 from PIL import Image
-P_='/tmp/claude-0/s/708568244548/scratchpad/ob/p/'
+P_=os.environ.get('OB_P','/tmp/claude-0/s/708568244548/scratchpad/ob/p/')
 _C={}
 def get(n):
     if n not in _C:

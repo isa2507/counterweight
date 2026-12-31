@@ -2,7 +2,7 @@
 import json, os, sys, math, struct, numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as E
-P_='/tmp/claude-0/s/708568244548/scratchpad/ob/p/'; N=4096; GAP=2
+P_=os.environ.get('OB_P','/tmp/claude-0/s/708568244548/scratchpad/ob/p/'); N=4096; GAP=2
 # порядок частей - договор с weight/tall.gd
 LEGS=['idle','brace','dash']+['run%d'%k for k in range(8)]; ARMS='idle fwd back wind throw guard open'.split()
 PARTS=['legs_'+n for n in LEGS]+['armL_'+n for n in ARMS]+['armR_'+n for n in ARMS]+['body%d_0'%k for k in range(4)]+['pad%dL_0'%k for k in range(5)]+['pad%dR_0'%k for k in range(5)]+['pad%dR_1'%k for k in range(5)]+['helm%d_0'%k for k in range(9)]+['cape_%d'%k for k in range(3)]+['flap_0']+['plate_%d'%k for k in range(3)]
@@ -10,15 +10,15 @@ names=['%s_%02d'%(p,d) for p in PARTS for d in range(16)]; J=[]
 # тень на полу: тело из овалов, вытянутое от солнца; дальний край рвётся на штрихи. Кладётся вдвое мельче
 def shade(d,K=32):
     from scipy.ndimage import gaussian_filter as G
-    t=d*math.tau/16; ux,uy=math.cos(t),math.sin(t); sx,sy=.46,-.077; M=5; w,h=round(4.6*K),round(2.9*K); cx,cy=round(1.35*K),round(1.55*K); yy,xx=np.mgrid[0:h,0:w].astype(np.float32); X=(xx-cx)/K; Y=(yy-cy)/K; m=np.zeros((h,w),bool); far=np.full((h,w),1.,np.float32)
-    for z in np.linspace(0,6.2,64):
-        if z<2.2: R=[(.44,.30,.34),(-.44,.30,.34)]
-        elif z<3.2: R=[(0,.66,.50)]
-        elif z<4.4: R=[(0,.92,.62)]
-        elif z<5.1: R=[(0,1.22,.66)]
-        else: R=[(0,.60,.62)]
+    t=d*math.tau/16; ux,uy=math.cos(t),math.sin(t); sx,sy=.46,-.077; M=5; w,h=round(5.0*K),round(3.9*K); cx,cy=round(1.75*K),round(2.0*K); yy,xx=np.mgrid[0:h,0:w].astype(np.float32); X=(xx-cx)/K; Y=(yy-cy)/K; m=np.zeros((h,w),bool); far=np.full((h,w),1.,np.float32)
+    for z in np.linspace(0,5.5,64):
+        if z<1.45: R=[(.56,.40,.44),(-.56,.40,.44)]
+        elif z<2.0: R=[(0,.80,.58)]
+        elif z<2.8: R=[(0,1.12,.72)]
+        elif z<3.8: R=[(0,1.58,.80)]
+        else: R=[(0,.90,.92)]
         for off,a,b in R:
-            qx=X-z*sx-off*-uy; qy=Y-z*sy-off*ux; f=(qx*ux+qy*uy)/b; r=(-qx*uy+qy*ux)/a; s_=f*f+r*r<1; m|=s_; far=np.where(s_,np.minimum(far,z/6.2),far)
+            qx=X-z*sx-off*-uy; qy=Y-z*sy-off*ux; f=(qx*ux+qy*uy)/b; r=(-qx*uy+qy*ux)/a; s_=f*f+r*r<1; m|=s_; far=np.where(s_,np.minimum(far,z/5.5),far)
     ph=(xx*.34+yy*.94)/4.4; n=G(np.random.RandomState(3).rand(h,w),4); n=(n-n.mean())/n.std(); tri=np.abs(((ph+n*.2)%1)-.5)*2; k=np.clip((far-.36)/.62,0,1); on=m&(tri>k*1.02-.02)
     q=np.zeros((h,w,4),np.uint8); q[...,:3]=(22,20,21); q[...,3]=(G(on.astype(np.float32),.5)*255).clip(0,255); return q,-cx*2,-cy*2
 SH=[shade(d) for d in range(16)]
