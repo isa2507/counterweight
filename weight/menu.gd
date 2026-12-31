@@ -239,7 +239,7 @@ func _process(dt: float) -> void:
 	page.calm = calm
 	if idle >= 0.0 and leaving == "" and not paused_():
 		idle += dt
-		if idle > 0.4: idle = 0.0 if WeightView.spare() else -1.0
+		if idle > (0.12 if OS.has_feature("threads") else 0.4): idle = 0.0 if WeightView.spare() else -1.0
 	if leaving != "":
 		leave_t += dt
 		queue_redraw()

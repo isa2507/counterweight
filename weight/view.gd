@@ -119,27 +119,32 @@ static func sheet(name: String) -> Texture2D:
 	if not art.has(name): art[name] = picture(name)
 	return art[name]
 
-## Остальные рисунки читаются по одному, пока открыто меню: ни вкладка, ни другая арена не ждут диска.
+## Остальные рисунки читаются, пока открыто меню: ни вкладка, ни другая арена, ни бойцы не ждут диска.
+## Разбирают их фоновые потоки, по четыре сразу; меню за один вызов забирает один готовый и не замирает.
 static func spare() -> bool:
-	for i in Heroes.WHO.size():                      # листы персонажей большие: читает фоновый поток, меню не замирает
-		for name: String in Heroes.sheets(i):
-			if art.has(name): continue
-			if not OS.has_feature("threads"): sheet(name)
-			elif not brew.has(name):
-				var img := Image.new()
-				brew[name] = [WorkerThreadPool.add_task(_decode.bind(name, img)), img]
-			elif WorkerThreadPool.is_task_completed(brew[name][0]): sheet(name)
-			return true
-	for n in 5:
-		for name: String in ([("rich/pol_%d" % n), ("rich/ab_%d" % n), ("rich/kit_%d" % n)] if PC else []):
-			if not art.has(name):
+	var names: Array[String] = []
+	for i in Heroes.WHO.size(): names.append_array(Heroes.sheets(i))
+	for w: Dictionary in Heroes.WHO: names.append("poster/hero_" + w.file)
+	for n in 5 if PC else 0: names.append_array(["rich/pol_%d" % n, "rich/ab_%d" % n, "rich/kit_%d" % n])
+	var threads := OS.has_feature("threads")
+	var busy := 0
+	var took := false
+	for name in names:
+		if art.has(name): continue
+		if brew.has(name):
+			if not took and WorkerThreadPool.is_task_completed(brew[name][0]):
 				sheet(name)
-				return true
-	for i in Heroes.WHO.size():
-		if not art.has("poster/hero_" + Heroes.WHO[i].file):
-			sheet("poster/hero_" + Heroes.WHO[i].file)
+				took = true
+			else: busy += 1
+		elif not threads:
+			sheet(name)
 			return true
-	return false
+		elif busy < 4:
+			var img := Image.new()
+			brew[name] = [WorkerThreadPool.add_task(_decode.bind(name, img)), img]
+			busy += 1
+		else: break
+	return took or busy > 0
 
 ## Всё для арены заранее, под экраном загрузки: первый бой начинается без заминки.
 static func prepare(arena: int) -> Array[Texture2D]:
