@@ -36,7 +36,7 @@ var match_stats: Dictionary = {} # точные числа из симуляци
 const OPTIONS := ["sfx_on","music_on","assist","calm","tips"]
 const VOLUME_LEVELS := [25,50,75,100]
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
-const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","pick","power","master"]
+const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","standing","fullscreen","pick","power","master"]
 var sfx_on := true
 var music_on := true
 var assist := true
@@ -46,6 +46,7 @@ var sfx_level := 100
 var music_level := 100
 var fps_limit := 120
 var camera_close := true # preserve the existing close-camera default
+var standing := true     # бойцы в полный рост там, где арена к этому готова
 var fullscreen := false
 var pick: int = ALL                   # какой бой напечатан на главном листе
 var power := 1                        # сила ботов в боях без очков
@@ -79,6 +80,7 @@ func _apply_prefs_config(data: ConfigFile) -> void:
 	music_level=_valid_pref_int(data.get_value("menu","music_level",100),100,VOLUME_LEVELS)
 	fps_limit=_valid_pref_int(data.get_value("menu","fps_limit",120),120,FPS_LEVELS)
 	camera_close=_valid_pref_bool(data.get_value("menu","camera_close",true),true)
+	standing=_valid_pref_bool(data.get_value("menu","standing",true),true)
 	fullscreen=_valid_pref_bool(data.get_value("menu","fullscreen",false),false)
 	pick=_valid_pref_int(data.get_value("menu","pick",ALL),ALL,range(MODES.size()))
 	power=_valid_pref_int(data.get_value("menu","power",1),1,range(POWER.size()))
@@ -492,6 +494,7 @@ func _tap(what: String) -> void:
 			fps_limit = n
 			_commit_pref("fps_limit")
 	elif what.begins_with("camera_"): _set_pref("camera_close", n == 1)
+	elif what.begins_with("standing_"): _set_pref("standing", n == 1)
 	elif what.begins_with("fullscreen_"): _set_pref("fullscreen", n == 1)
 	elif what.begins_with("calm_"): _set_pref("calm", n == 1)
 	elif what.begins_with("tips_"): _set_pref("tips", n == 1)
@@ -1328,6 +1331,8 @@ func _settings() -> void:
 				y += 144
 			_options(y, "Камера", [["БЛИЖЕ К БОЙЦУ", "camera_1", camera_close], ["ВСЯ АРЕНА", "camera_0", not camera_close]])
 			_text(SOFIA, Vector2(X0, y + 36), "В бою её переключает клавиша V", 20, _soft(0.80), 1, X1 - X0)
+			_options(y + 100, "Бойцы", [["В ПОЛНЫЙ РОСТ", "standing_1", standing], ["ВИД СВЕРХУ", "standing_0", not standing]])
+			_text(SOFIA, Vector2(X0, y + 136), "Пока только на арене «Котельная». Меняется со следующего боя", 20, _soft(0.80), 1, X1 - X0)
 		"play":
 			_onoff(196, "Подсказки", "tips", "Напоминания о приёмах во время боя")
 			_onoff(286, "Спокойная картинка", "calm", "Меньше тряски и вспышек, афиша не шевелится")

@@ -48,6 +48,7 @@ var way := []                    # куда идёт
 var blow := []                   # как сильно раздуло накидку
 var cast := []                   # бросок: сколько тиков рука ещё впереди
 var rise := []                   # ядро над полом
+var big: Big                     # великан
 static var table := {}
 
 func _init(view: WeightView) -> void:
@@ -55,6 +56,7 @@ func _init(view: WeightView) -> void:
 	men = WeightView.sheet("rich/tall")
 	kit = WeightView.sheet("rich/tall_%d" % int(v.sim.rules.arena))
 	map = _read("men", TallMap.MEN)
+	if not v.sim.rules.giant.is_empty(): big = Big.new(self)
 	spot = _read("kit%d" % int(v.sim.rules.arena), TallMap.KITS[int(v.sim.rules.arena)])
 	for i in v.sim.PLAYERS:
 		var rot: float = v.sim.players[i].face * TAU / Weight.N
@@ -79,7 +81,7 @@ static func fits(s: Weight) -> bool: return on and WeightView.PC and not (s is R
 ## Какие листы нужны этой арене и какие стоит прочитать заранее, пока открыто меню.
 static func sheets(arena: int) -> Array[String]:
 	var out: Array[String] = []
-	if on and WeightView.PC and READY.has(arena): out = ["rich/tall", "rich/tall_%d" % arena]
+	if on and WeightView.PC and READY.has(arena): out = ["rich/tall", "rich/tall_%d" % arena, "rich/tall_big"]
 	return out
 static func stock() -> Array[String]:
 	var out: Array[String] = []
@@ -510,6 +512,10 @@ func actors(l: Node2D) -> void:
 			if at.y > v.pos(c.by).y + 0.05: line.append(int((v.pos(c.by).y + 0.01) * 1000.0) * 4096 + 32 + i)
 			else: _chain(l, i)
 	for i: int in s.lit: _again(i)
+	if big != null and s.giant != null:
+		big.shadow(l, s.giant)
+		line.append(int((v.epic._g().y + 0.15) * 1000.0) * 4096 + 1000)
+		_mark(v.epic._g() + Vector2(0, 0.2), 1.5)
 	for n in v.magic.live.size():
 		var m: Array = v.magic.live[n]
 		if int(m[0].k) != Trick.DECOY: continue
@@ -522,6 +528,7 @@ func actors(l: Node2D) -> void:
 	for q in line:
 		var k := int(q & 4095)
 		if k >= 1024: block(l, k - 1024, dark)
+		elif k == 1000: big.paint(l, s.giant)
 		elif k >= 48: double(l, v.magic.live[k - 48])
 		elif k >= 32: _chain(l, k - 32)
 		elif k >= 16: core(l, k - 16)
@@ -536,6 +543,7 @@ func actors(l: Node2D) -> void:
 func floor_(l: Node2D) -> void:
 	var s := v.sim
 	v._waves(l)
+	if big != null and s.giant != null: big.floor_(l, s.giant)
 	for q: Dictionary in v.ghosts: ghost(l, q)
 	for i in s.PLAYERS:
 		var c := s.cores[i]

@@ -147,6 +147,7 @@ func _ready() -> void:
 func _preferences_changed(key:String) -> void:
 	var menu:=hud.menu
 	if key in ["startup","camera_close"]:view.close_camera=menu.camera_close
+	if key in ["startup","standing"]:Tall.on=menu.standing
 	if key in ["startup","calm"]:
 		view.motion_scale=0.32 if menu.calm else 1.0
 		view.reduce_flashes=menu.calm and WeightView.PC
