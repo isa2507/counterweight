@@ -1553,7 +1553,7 @@ func _box(l: Node2D, at: Vector2, rot: float, z: float, col := Color.WHITE) -> v
 ## Правый кулак бойца на экране: отсюда тянется цепь.
 func fist(i: int) -> Vector2:
 	var pose: int = poses[i][0]
-	return stood(i) + (Heroes.FIST[pose] as Vector2).rotated(facing(i)) * MAN_NOW
+	return stood(i) + (Heroes.FIST[pose] as Vector2).rotated(facing(i) + twist(i)) * MAN_NOW
 
 ## Цепь: звенья через одно цвета хозяина. Натянутая прямая, свободная провисает волной. Усиленная толще.
 func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:
@@ -1702,6 +1702,17 @@ func facing(i: int) -> float:
 		rot += sin(clock * 21.0 + i) * 0.30 * minf(1.0, p.open / 24.0)
 	return rot
 
+## Корпус работает вместе с рукой: в замахе закручен назад, в броске раскручивается вперёд и плавно возвращается.
+## Только рисунок. Куда полетит ядро, показывает полоса, а не плечи.
+func twist(i: int) -> float:
+	var q: Array = poses[i]
+	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
+	match q[0]:
+		Heroes.HOLD: return 0.38 * smoothstep(0.0, 0.16, t)
+		Heroes.THROW: return lerpf(0.38, -0.46, smoothstep(0.0, 0.06, t))
+		Heroes.STRIKE: return -0.46 * exp(-t * 5.0)
+	return 0.0
+
 ## Где он стоит с учётом движения тела: выпад в броске, шаг на бегу, дрожь от удара.
 func stood(i: int) -> Vector2:
 	var p := sim.players[i]
@@ -1733,7 +1744,7 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	var hit_flash:float=flash[p.id]*(0.42 if tactical and reduce_flashes else 1.0)
 	var tint := Color(1, 1, 1, a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
 	if p.fall > 0: tint = Color(tint.darkened(0.35 * sunk), a)
-	var rot := facing(p.id)
+	var rot := facing(p.id) + twist(p.id)
 	if not sim.rules.block:                           # на телефоне пластины вокруг спины: сорванная оставляет место
 		var n: int = 3 if ring != null else int(sim.rules.hp)
 		var have: int = 3 - ceili(p.crack / 34.0) if ring != null else p.hp
