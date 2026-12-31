@@ -1183,7 +1183,8 @@ func _react() -> void:
 			"perfect":
 				_sound("precise" if e.get("precise",false) else "perfect", v)
 				if e.p == ME:
-					if e.get("precise",false):
+					if sim.rules.block: hud.pop("Перехват! Бросай", WeightDesk.COLD)
+					elif e.get("precise",false):
 						hud.pop("Точный перехват!", Color("9be7ef"))
 					else: hud.pop("Обычный перехват" if precision_drill and sim.pc else "Перехват!")
 				elif e.q == ME: hud.pop("Твоё ядро отобрали")

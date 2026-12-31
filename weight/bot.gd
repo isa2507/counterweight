@@ -505,10 +505,12 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		range_=2.8+gap*0.5+(0.7 if weak and not exposed else 0.0)+float(p.up[Weight.CHAIN])*0.2
 		if float(load_[2])>=3.0:range_+=0.55
 		if impatient:range_=maxf(2.2,range_-0.35)
+	var wide := pc and W > 21
 	for i in dist.size():
 		if dist[i] < 0: continue
 		var x := i % W
 		var y := i / W
+		if wide and dist[i] > 13 and (x & 1 or y & 1) and not sim.forges.has(i): continue      # вдали хватает каждой четвёртой клетки: дойдёт ближе - присмотрится
 		var v := -1.0 * dist[i] + rng.randf() * 0.8
 		var at:=Vector2(x+0.5,y+0.5)
 		var visibility:=-1

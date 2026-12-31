@@ -1288,7 +1288,9 @@ func _paint_signs(l: Node2D) -> void:
 			if p.alive and p.grab > 0: _aegis(l, p)
 			elif p.alive and p.open > 0:                  # блок пробит: пошатывается
 				for n in 3: put(l, SPARK, pos(p.id) + Vector2.from_angle(clock * 5.0 + n * TAU / 3) * 0.78, clock * 5.0 + n * TAU / 3 + PI / 2, 0.42, Color(BONE, 0.9))
-			if p.alive and p.mend > 0: arc(l, pos(p.id), 0.80, -PI / 2, -PI / 2 + TAU * p.mend / float(sim.rules.mend[0]), BONE, 0.10, 28)
+			if p.alive and p.mend > 0:                     # чинится: зелёный круг замыкается
+				arc(l, pos(p.id), 0.90, 0, TAU, Color("161415"), 0.18, 36)
+				arc(l, pos(p.id), 0.90, -PI / 2, -PI / 2 + TAU * maxf(0.03, p.mend / float(sim.rules.mend[0])), TINT[0], 0.11, 36)
 		elif p.alive and (p.grab > 0 or (p.grab_cd > 0 and p.open > 0)):   # отбор: руки вперёд, после промаха боец открыт
 			put(l, RING, pos(p.id), 0, 1.0, Color(0.6, 0.95, 1.0, 0.95) if p.grab > 0 else Color(0.5, 0.45, 0.45, 0.5))
 	l.draw_set_transform(Vector2.ZERO)
@@ -1302,6 +1304,7 @@ func _aegis(l: Node2D, p: Weight.Player) -> void:
 	var now := p.grab > int(sim.rules.grab) - int(sim.rules.precision_ticks)
 	var r: float = 0.74 + 0.05 * parry[p.id]
 	l.draw_set_transform(Vector2.ZERO)
+	if p.grab < 26 and p.grab % 8 > 3: return      # руки устают: щит мигает и сейчас опустится
 	arc(l, at, r, a - half - 0.05, a + half + 0.05, Color("161415"), 0.26, 12)
 	arc(l, at, r, a - half, a + half, Color.WHITE if now or parry[p.id] > 0.3 else STEEL, 0.20 if now else 0.15, 12)
 	for n: float in [-0.5, 0.0, 0.5]:                # заклёпки: щит читается железом, а не светом
@@ -1524,7 +1527,7 @@ func _paint_fire(l: Node2D) -> void:
 		if sim.rules.block:                             # кольцо чистой линией: разбегается и тончает, а не мутнеет
 			l.draw_set_transform(Vector2.ZERO)
 			var wide: float = r.s * 0.72 * (1.0 - pow(1.0 - k, 3))
-			var n := clampi(int(wide * 22.0), 12, 48)
+			var n := clampi(int(wide * 40.0), 24, 64)
 			if k < 0.55: arc(l, r.p, wide, 0, TAU, Color("161415", 0.8), 0.16 * (1.0 - k), n)
 			arc(l, r.p, wide, 0, TAU, r.c, 0.085 * (1.0 - k), n)
 			continue
@@ -1725,6 +1728,6 @@ func _paint_marks(l: Node2D) -> void:
 	if sim.tick < 200:
 		var way := Vector2.UP
 		var low := not Rect2(0, 0, sim.W, sim.H).has_point(pos(me) + way * 1.2)      # у верхнего края стрелка снизу
-		l.draw_set_transform(pos(me) + way * (1.0 + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)
+		l.draw_set_transform(pos(me) + way * ((1.55 if sim.rules.block and not low else 1.0) + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)
 		l.draw_primitive(PackedVector2Array([Vector2(-0.24, -0.2), Vector2(0.24, -0.2), Vector2(0, 0.12)]), PackedColorArray([Color.WHITE]), PackedVector2Array())
 		l.draw_set_transform(Vector2.ZERO)
