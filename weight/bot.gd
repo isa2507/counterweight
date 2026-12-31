@@ -74,6 +74,9 @@ var _recall_since := -1
 var _recall_check := -99
 var bank_plans := 0               # счётчик для замеров
 var recall_plans := 0
+var hunt := false                 # охотится на великана
+var hunt_at := 0                  # когда решит заново
+var brace := -1                   # решение по этому топоту: 1 - успеет увернуться, 0 - прозевает, -1 - ещё не видел
 var exchange_at := 0             # последний настоящий боевой обмен, не бросок по ящику
 
 func _init(id: int, s: int, k: float) -> void:
@@ -109,6 +112,8 @@ func think(sim: Weight) -> Array:
 			if e.e in ["hit","clash","perfect"] and (e.get("p",-1)==me or e.get("by",-1)==me or e.get("q",-1)==me):
 				exchange_at=sim.tick
 	sleep = maxi(0, sleep - 1)
+	if sim.giant != null: _mark(sim, p)
+	else: hunt = false
 	hurry = 100.0 / float(sim.rules.heat_up[p.up[Weight.HEAT]])
 	plan -= 1
 	var here := sim.cell(p.x, p.y)
@@ -116,7 +121,7 @@ func think(sim: Weight) -> Array:
 		plan = 12
 		_danger(sim)
 		_flood(sim, here)
-		goal = _spot(sim, p) if tutor else _choose(sim, p, here)
+		goal = _spot(sim, p) if tutor else _stalk(sim, here) if hunt and not hot.has(here) else _choose(sim, p, here)
 	var go := _follow(sim, p, here)
 	if calm and not tutor:
 		return [int(go.x * 45), int(go.y * 45), 0, -1, 0, 0, 0]
@@ -169,6 +174,18 @@ func think(sim: Weight) -> Array:
 	if pc and dash == 0 and grab == 0 and foe != null and _lunges(sim, p, foe, c):
 		dash = 1
 		if c == null: go = (_position(sim, foe) - Vector2(p.x, p.y)).normalized()
+	if sim.giant != null and dash == 0 and grab == 0:
+		match _brace(sim, p):
+			1:
+				dash = 1
+				var g := sim.giant
+				go = Vector2(p.x - (g.tx if g.state == Giant.FIST else g.x), p.y - (g.ty if g.state == Giant.FIST else g.y)).normalized()
+				if go == Vector2.ZERO: go = Vector2.RIGHT
+			2:
+				grab = 1
+				press = false
+				guard_till = sim.tick + 20
+				aim = Weight.angle(sim.giant.x - p.x, sim.giant.y - p.y)
 	if sim.rules.block and p.grab > 0 and sim.tick < guard_till: grab = 1
 	if dash == 1:
 		var way := _dive(sim, p, go) if dashes and sim.can_dash(p) else Vector2.ZERO
@@ -177,6 +194,82 @@ func think(sim: Weight) -> Array:
 	var eyes := aim
 	if pc and p.core < 0 and not press and grab == 0 and p.grab == 0: eyes = _look(sim, p, foe, go)
 	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash]
+
+# ---------- великан ----------
+## Идти ли на великана: далёкий и подбитый не лезут, вблизи соперника сперва драка.
+func _mark(sim: Weight, p: Weight.Player) -> void:
+	var g := sim.giant
+	if not g.alive() or p.hp < 2:
+		hunt = false
+		return
+	if sim.tick < hunt_at: return
+	hunt_at = sim.tick + rng.randi_range(100, 200)
+	var d := Vector2(g.x - p.x, g.y - p.y).length()
+	var foe := _nearest(sim, p)
+	var busy := foe != null and sim.near(p, foe.x, foe.y, 36000)
+	hunt = d < 170000 and rng.randf() < (0.35 if busy else 0.72) + 0.15 * (rush - 1.0) - (0.25 if p.hp == 2 else 0.0)
+
+## Место для охоты: пять клеток от великана, лучше со спины, и чтобы его было видно.
+func _stalk(sim: Weight, here: int) -> int:
+	var g := sim.giant
+	var at := Vector2(g.x, g.y) / U
+	var back := Vector2.from_angle(g.face * TAU / Weight.N + PI)
+	var best := -1e9
+	var out := here
+	for i in dist.size():
+		if dist[i] < 0 or dist[i] > 26: continue
+		var c := Vector2(i % W + 0.5, i / W + 0.5)
+		var d := c.distance_to(at)
+		if d > 9.0 and i != here and dist[i] > 2 and (i % W & 1 or i / W & 1): continue
+		var v := -0.55 * dist[i] + 9.0 * clampf(1.0 - absf(d - 4.8) / 6.0, 0.0, 1.0) + rng.randf()
+		if d < 8.0:
+			v += 3.5 * skill * maxf(0.0, (c - at).normalized().dot(back))
+			if not _sees(sim, c, at): v -= 4.0
+		if v > best:
+			best = v
+			out = i
+	return out
+
+## От кулака и топота: 1 - рывок, 2 - блок, 0 - ничего. Успеет или прозевает, решается один раз на удар.
+func _brace(sim: Weight, p: Weight.Player) -> int:
+	var g := sim.giant
+	var fist := g.state == Giant.FIST and g.t < 14 and sim.near(p, g.tx, g.ty, Giant.FIST_R)
+	var ball := g.state == Giant.BALL and g.t < 8 and hot.has(sim.cell(p.x, p.y))
+	var ring := false
+	if g.wave > 0 and not g.waved & (1 << me):
+		var gap_ := Vector2(p.x - g.x, p.y - g.y).length() - Weight.PR - g.wave
+		ring = gap_ > 0 and gap_ < Giant.WAVE_V * 5
+	if not fist and not ball and not ring:
+		if not g.winding() and g.wave == 0: brace = -1
+		return 0
+	if brace < 0: brace = int(rng.randf() < 0.25 + 0.65 * skill)
+	if brace == 0: return 0
+	if sim.can_dash(p): return 1
+	return 2 if ring and p.grab_cd == 0 and p.open == 0 else 0
+
+## Замахивается на великана: сильным, если он открыт, смертельным - если ещё и далеко до его следующего удара.
+func _shoot_giant(sim: Weight, p: Weight.Player) -> bool:
+	var g := sim.giant
+	if not hunt or p.core >= 0 and p.core != me: return false
+	var d := Vector2(g.x - p.x, g.y - p.y)
+	if d.length() > sim.reach(p) + Giant.BODY or not _sees(sim, Vector2(p.x, p.y) / U, Vector2(g.x, g.y) / U): return false
+	var to := Weight.angle(int(d.x), int(d.y))
+	if p.core < 0:
+		if sleep > 0 or sim.cores[me].state != Weight.HOME: return false
+		press = true
+		aim = to
+		job = -1
+		want = _strength([1.0, 2.2, 0.25 + 0.5 * skill])
+		if p.tired > 0: want = mini(want, 2)
+		return true
+	press = true
+	var off := Weight.turn(to + miss - aim)
+	var step := int(lerpf(70, 190, skill))
+	aim = (aim + clampi(off, -step, step)) & (Weight.N - 1)
+	var held := sim.cores[me]
+	var hurry_ := (g.state == Giant.FIST and sim.near(p, g.tx, g.ty, Giant.FIST_R + 6000)) or (g.state == Giant.BALL and hot.has(sim.cell(p.x, p.y)))
+	if absi(off) < 160 and held.wound >= int(sim.rules.wind) and (sim.level(held.heat) >= want or hurry_ and sim.level(held.heat) >= 2): _loose()
+	return true
 
 ## Рывок не только от летящего ядра: уйти из-под чужого сильного замаха или влететь в того, кто сейчас открыт.
 func _lunges(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core) -> bool:
@@ -349,9 +442,18 @@ func _impact(p: Weight.Player, c: Weight.Core, radius: int) -> float:
 	return entry
 
 ## Выбор соперника для продвижения: близкая видимая уязвимость, а не случайное блуждание.
-## Большой бой разгорается: сперва ящики и редкие стычки, к первому обвалу пола все уже ищут драки.
+## Большой бой идёт волнами. Сколько бойцов обычно ещё стоит на такой-то секунде: выбыло больше - боты осторожнее, меньше - злее.
+const TIDE := [Vector2(0, 8), Vector2(50, 8), Vector2(90, 6.9), Vector2(120, 6.2), Vector2(165, 4.8), Vector2(205, 3.5), Vector2(245, 2.2), Vector2(270, 1.5)]
+static func tide(second: float) -> float:
+	for k in range(1, TIDE.size()):
+		if second < TIDE[k].x: return remap(second, TIDE[k - 1].x, TIDE[k].x, TIDE[k - 1].y, TIDE[k].y)
+	return 1.0
+
 func _fury(sim: Weight) -> float:
-	return clampf(0.2 + 0.8 * sim.tick / (60.0 * int(sim.rules.press[0])), 0.2, 1.0) if pc and sim.PLAYERS == 8 and sim.duel == 0 else 1.0
+	if not pc or sim.PLAYERS != 8 or sim.duel > 0: return 1.0
+	var left := 0
+	for q in sim.players: left += int(q.alive)
+	return clampf(0.45 + 0.45 * (left - tide(sim.tick / 60.0)), 0.06, 1.0)
 
 func _seeks_exchange(sim: Weight) -> bool:
 	var patience := (270 if sim.duel>0 else int(lerpf(510,340,skill) / _fury(sim))) + int(maxf(0.0,greed-1.0)*45.0)
@@ -398,6 +500,9 @@ func _danger(sim: Weight) -> void:
 	for b: Dictionary in sim.blasts:
 		for c: int in b.cells: hot[c] = true
 	for e: Dictionary in sim.drops: hot[e.c] = true
+	if sim.omen != null: _beware(sim)
+	if sim.giant != null: _shun(sim)
+	elif sim.coming() >= 0 and sim.coming() < 200: _spread(sim, Vector2(sim.mid(sim.HUB)), 34000)
 	for i: int in sim.grates:                      # пар: слабый замечает позже
 		for ahead: int in [0, 25, 50, 70].slice(0, 2 + int(skill * 3)):
 			if sim.vent(i, ahead).x > 1 and sim.cells[i] == Weight.FREE: hot[i] = true
@@ -405,6 +510,28 @@ func _danger(sim: Weight) -> void:
 		var v: Vector2i = sim.PRESS[sim.phase + 1]
 		for i in W * H:
 			if i % W < v.x or i % W >= W - v.x or i / W < v.y or i / W >= H - v.y: hot[i] = true
+
+## Событие арены: место видно заранее, слабый уходит в последний миг.
+func _beware(sim: Weight) -> void:
+	for p: Dictionary in sim.omen.parts:
+		if p.done or sim.omen.left(p) > int(lerpf(90, 190, skill)): continue
+		for i: int in p.cells: hot[i] = true
+
+func _spread(sim: Weight, at: Vector2, r: float) -> void:
+	for y in range(maxi(0, int((at.y - r) / U)), mini(H - 1, int((at.y + r) / U)) + 1):
+		for x in range(maxi(0, int((at.x - r) / U)), mini(W - 1, int((at.x + r) / U)) + 1):
+			if Vector2(x * U + U / 2, y * U + U / 2).distance_to(at) < r: hot[y * W + x] = true
+
+## Великан: под ним не ходят, а куда он бьёт, видно всем. Слабый замечает позже.
+func _shun(sim: Weight) -> void:
+	var g := sim.giant
+	if not g.alive(): return
+	_spread(sim, Vector2(g.x, g.y), Giant.BODY + 5000.0)
+	if g.fly < 0 and (not g.winding() or g.all - g.t < react): return
+	if g.state == Giant.FIST: _spread(sim, Vector2(g.tx, g.ty), Giant.FIST_R + 2500.0)
+	elif g.state == Giant.BALL or g.fly >= 0:
+		var way := Vector2.from_angle(g.ang * TAU / Weight.N)
+		for k in range(1, g.far / 9000 + 1): _spread(sim, Vector2(g.x, g.y) + way * k * 9000.0, 13500.0)
 
 func _flood(sim: Weight, here: int) -> void:
 	dist.resize(W * H)
@@ -457,7 +584,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 	var impatient := armed and foe != null and _seeks_exchange(sim)
 	var foe_pos := Vector2(foe.x,foe.y)/U if foe != null else Vector2.ZERO
 	var start_gap := Vector2(float(p.x)/U,float(p.y)/U).distance_to(foe_pos) if impatient else 0.0
-	var weak := p.hp * 3 <= int(sim.rules.hp) and not p.shield
+	var weak := (p.hp <= 2 if pc and sim.PLAYERS == 8 and sim.duel == 0 else p.hp * 3 <= int(sim.rules.hp)) and not p.shield
 	var hurt: int = int(sim.rules.hp) - p.hp
 	var quiet := foe == null or Vector2(foe.x - p.x, foe.y - p.y).length() > 60000
 	var war: float = clampf((sim.tick - int(sim.rules.gate)) / 600.0, 0, 1)      # стены открыты: дальше главное - драка
@@ -550,6 +677,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		if armed: v += greed * (minf(crates, 2) * 2.6 + (0.5 if crates > 0 else 0.0)) * (1.0 - 0.6 * late_) * (1.0 - power / 14.0) * (1.0 - 0.55 * war) * (0.6 if impatient else 1.0)
 		for q in enemies:
 			var d := Vector2(x+0.5-q[0],y+0.5-q[1]).length()
+			if fury<0.4:v-=maxf(0.0,8.0-d)*(0.4-fury)*3.0      # сейчас не время: держится поодаль
 			if q[2]:v-=maxf(0,5.0-d)*1.5
 			else:v+=q[4]*clampf(1.0-absf(d-q[3])/9.0,0,1)
 		if pc and foe != null:
@@ -595,6 +723,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		jump = false
 		quick = 0
 		return
+	if hunt and sim.giant != null and _shoot_giant(sim, p): return
 	if quick > 0:                                      # быстрый тап: прицел ищет сама игра
 		quick -= 1
 		press = quick > 9
@@ -712,7 +841,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 				return
 	if sleep > 0: return
 	if pc and foe != null and sim.PLAYERS == 8 and sim.duel == 0 and not sim.near(p, foe.x, foe.y, 32000):      # начало боя - сборы: издалека сам драку не начинает, но вблизи отвечает
-		if rng.randf() > 0.1 + sim.tick / (60.0 * int(sim.rules.press[0])):
+		if rng.randf() > 0.1 + _fury(sim):
 			sleep = 30
 			if rng.randf() < 0.3: job = _crate(sim, p, foe)
 			if job >= 0:
@@ -853,7 +982,7 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 	_to = -1
 	_target_id = -1
 	var lv := sim.level(sim.cores[p.core].heat) if p.core >= 0 else 2
-	var speed_ := float(Weight.per(sim.rules.fly[lv - 1]))
+	var speed_ := float(Weight.per(sim.rules.fly[lv - 1])) * (float(sim.rules.titan[1]) / 100.0 if p.titan > 0 else 1.0)
 	var best := 1e18
 	for q in sim.players:
 		if q.id == me or not q.alive: continue
