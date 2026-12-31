@@ -17,11 +17,12 @@ func make(change := {}) -> Weight:
 	return s
 
 ## n тиков с одним и тем же вводом: ход, кнопка, прицел, отбор, к ядру, рывок. Разовые кнопки жмутся только в первый.
+var stand := false                    # блок держат, а не жмут
 func go(s: Weight, n: int, way := Vector2i.ZERO, held := 0, aim := -1, grab := 0, pull := 0, dash := 0) -> Array:
 	var all := []
 	for t in n:
 		var inp := range(s.PLAYERS).map(func(_i: int) -> Array: return Weight.NONE)
-		inp[0] = [way.x, way.y, held, aim, grab if t == 0 else 0, pull if t == 0 else 0, dash if t == 0 else 0]
+		inp[0] = [way.x, way.y, held, aim, grab if t == 0 or stand else 0, pull if t == 0 else 0, dash if t == 0 else 0]
 		s.step(inp)
 		all += s.events.duplicate()
 	return all
@@ -186,7 +187,7 @@ func dashes() -> void:
 	go(s, 1, Vector2i.ZERO, 1, 0)
 	c.heat = s.rules.steps[2] + 50
 	ev = go(s, 1, Vector2i(0, 100), 1, 0, 0, 0, 1)
-	ok("рывок не бросает ядро, но сила 3 остывает до 2", p.core == 0 and s.level(c.heat) == 2 and has(ev, "damp") == 1, [p.core, c.heat])
+	ok("рывок не бросает ядро, но сильный замах остывает до лёгкого", p.core == 0 and s.level(c.heat) == 1 and has(ev, "damp") == 1, [p.core, c.heat])
 	ev = go(s, 3, Vector2i(0, 100), 0, 0)
 	ok("отпустил посреди рывка - полетит, когда он кончится", p.throws == 0 and p.late, [p.throws, p.late])
 	ev = go(s, s.rules.dash, Vector2i(0, 100), 0, Weight.N / 2)
@@ -203,48 +204,103 @@ func guard() -> void:
 	var ev := go(s, 20, Vector2i.ZERO, 1, 0)
 	ev = go(s, 1, Vector2i.ZERO, 1, 0, 1)
 	ok("отбор прямо из замаха: ядро гаснет, щит уже открыт", p.grab > 0 and p.core < 0 and s.cores[0].state == Weight.HOME and has(ev, "grab") == 1, [p.grab, p.core])
-	for power in [1, 2, 3]:
+	for power in [1, 3]:
 		s = make()
 		p = s.players[0]
 		shot(s, power, 2)
 		ev = go(s, 6, Vector2i.ZERO, 0, 0, 1)
-		ok("точный отбор силы %d: ступенью выше и без замаха" % power, p.precisions == 1 and p.core == 1 and s.level(s.cores[1].heat) == mini(3, power + 1), [p.precisions, p.core, p.hp])
+		ok("блок в последний миг, сила %d: ядро в руках, сила прежняя" % power, p.precisions == 1 and p.core == 1 and p.hp == s.rules.hp and s.level(s.cores[1].heat) == power, [p.precisions, p.core, p.hp])
+		ev = go(s, 1, Vector2i.ZERO, 1, 0)
+		ev = go(s, 2, Vector2i.ZERO, 0, 0)
+		ok("щёлкнул - летит назад сразу", s.cores[1].state == Weight.FLY and s.cores[1].by == 0, [s.cores[1].state, s.cores[1].by])
+	stand = true
+	s = make()
+	p = s.players[0]
+	var c := shot(s, 1, 25)
+	ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
+	ok("поднятый заранее блок держит лёгкий удар", p.hp == s.rules.hp and p.core < 0 and p.guards == 1 and has(ev, "guard") == 1, [p.hp, p.core, p.guards])
+	ok("ядро нападавшего осталось лежать", c.state == Weight.LIE and s.players[1].core < 0, c.state)
+	s = make()
+	p = s.players[0]
+	c = shot(s, 3, 25)
+	ev = go(s, 40, Vector2i.ZERO, 0, 0, 1)
+	ok("сильный удар блок пробивает: минус одно деление, а не два", p.hp == s.rules.hp - 1 and p.guards == 0, [p.hp, p.guards])
+	s = make()
+	p = s.players[0]
+	shot(s, 1, 25, Q)
+	go(s, 40, Vector2i.ZERO, 0, 0, 1)
+	ok("сбоку блок не держит", p.core < 0 and p.guards == 0 and p.hp == s.rules.hp - 1, [p.core, p.hp])
+	s = make()
+	p = s.players[0]
+	go(s, int(s.rules.grab) + 2, Vector2i.ZERO, 0, 0, 1)
+	ok("вечно держать нельзя: стойка сама опускается", p.grab == 0 and p.grab_cd > 0, [p.grab, p.grab_cd])
+	stand = false
+	s = make()
+	p = s.players[0]
+	go(s, 2, Vector2i.ZERO, 0, 0, 1)
+	ok("короткое нажатие даёт весь миг перехвата", p.grab > 0, p.grab)
+	go(s, int(s.rules.precision_ticks) + 1)
+	ok("и только потом опускается", p.grab == 0 and p.open == 0, [p.grab, p.open])
+	# сила удара и урон
+	for q: Array in [[1, 1], [3, 2]]:
 		s = make()
 		p = s.players[0]
-		shot(s, power, 7)
-		ev = go(s, 12, Vector2i.ZERO, 0, 0, 1)
-		ok("обычный отбор силы %d: сила прежняя" % power, p.precisions == 0 and p.core == 1 and s.level(s.cores[1].heat) == power, [p.precisions, p.core, p.hp])
+		shot(s, q[0], 3)
+		go(s, 8)
+		ok("удар силы %d снимает %d" % q, p.hp == s.rules.hp - q[1], p.hp)
 	s = make()
 	p = s.players[0]
-	shot(s, 1, 4, Q)
-	go(s, 10, Vector2i.ZERO, 0, 0, 1)
-	ok("сбоку не поймать", p.core < 0 and p.hp == s.rules.hp - 1, [p.core, p.hp])
+	go(s, 80, Vector2i.ZERO, 1, 0)
+	ok("ступеней две: замах сразу становится сильным", s.level(s.cores[0].heat) == 3, s.level(s.cores[0].heat))
+	extras()
+
+## Ловушка ждёт шага, ремонтная плита чинит и остывает.
+func extras() -> void:
+	var s := make({"arena": 2})
+	var p := s.players[0]
+	var here := s.cell(p.x, p.y)
+	s.grates = {here: 0, here + 1: 0, here + 9: 0}
+	s.woken = {}
+	go(s, 30, Vector2i(0, 0))
+	ok("наступил - проснулась вся полоса, а дальняя спит", s.woken.has(here) and s.woken.has(here + 1) and not s.woken.has(here + 9), s.woken)
+	ok("пока краснеет, не бьёт", p.hp == s.rules.hp and s.vent(here).x == 1, [p.hp, s.vent(here)])
+	go(s, 30)
+	ok("не сошёл - минус два", p.hp == s.rules.hp - 2, p.hp)
+	s = make({"arena": 2})
+	p = s.players[0]
+	here = s.cell(p.x, p.y)
+	s.grates = {here: 0}
+	s.woken = {}
+	go(s, 1)
+	go(s, 80, Vector2i(100, 0))
+	ok("сошёл - цел", p.hp == s.rules.hp, p.hp)
 	s = make()
 	p = s.players[0]
-	ev = go(s, int(s.rules.grab) + 1, Vector2i.ZERO, 0, 0, 1)
-	ok("промах отбором: открыт", p.open > 0 and has(ev, "miss") == 1, p.open)
-	ev = go(s, 2, Vector2i(100, 0), 0, 0, 0, 0, 1)
-	ok("и рывком сразу не спастись", has(ev, "dash") == 0)
-	# поймал, держа кнопку: отпустил - ушло обратно
-	s = make()
-	p = s.players[0]
-	go(s, 15, Vector2i.ZERO, 1, 0)
-	shot(s, 2, 2)
-	go(s, 1, Vector2i.ZERO, 1, 0, 1)
-	go(s, 6, Vector2i.ZERO, 1, 0)
-	ok("поймал, не отпуская кнопку", p.core == 1, p.core)
-	ev = go(s, 2, Vector2i.ZERO, 0, 0)
-	ok("отпустил - чужое ядро летит назад", s.cores[1].state == Weight.FLY and s.cores[1].by == 0, [s.cores[1].state, s.cores[1].by])
+	here = s.cell(p.x, p.y)
+	s.forges = {here: 0}
+	go(s, 120)
+	ok("целому плита не нужна", s.can_mend(here) and p.mend == 0)
+	p.hp = 3
+	var ev := go(s, int(s.rules.mend[0]) + 1)
+	ok("постоял на плите - два деления назад", p.hp == 5 and has(ev, "mended") == 1, p.hp)
+	ok("плита остывает", not s.can_mend(here))
+	go(s, 200)
+	ok("холодная не чинит", p.hp == 5, p.hp)
+	s.forges = {here: 0}
+	go(s, 40)
+	shot(s, 1, 2)
+	go(s, 8)
+	ok("удар сбивает починку", p.hp == 4 and p.mend < 40, [p.hp, p.mend])
 
 ## Состояние боя целиком, кроме словарей с узлами: для сравнения двух прогонов.
 func mark(s: Weight) -> int:
 	return hash([s.tick, s.cells, s.dice, s.players.map(func(p: Weight.Player) -> Array: return [p.x, p.y, p.hp, p.face, p.place, p.dash_cd, p.grab_cd]), s.cores.map(func(c: Weight.Core) -> Array: return [c.x, c.y, c.state, c.heat, c.by])])
 
-func fight(seed_: int, big: int) -> Array:
+func fight(seed_: int, big: int, most := 300 * 60) -> Array:
 	var s := Weight.new({"desktop": true, "big": big, "seed": seed_, "arena": seed_ % 5})
 	var b := range(s.PLAYERS).map(func(i: int) -> WeightBot: return WeightBot.new(i, seed_ * 31 + i, 0.7))
 	var worst := 0
-	while not s.over and s.tick < 200 * 60:
+	while not s.over and s.tick < most:
 		s.step(b.map(func(q: WeightBot) -> Array: return q.think(s)))
 		for p: Weight.Player in s.players:
 			if p.alive and s.solid(s.at(p.x / Weight.U, p.y / Weight.U)): worst += 1
@@ -259,10 +315,11 @@ func rest() -> void:
 		var got := s.players.map(func(p: Weight.Player) -> int: return p.place)
 		var want: Array = {3: [1, 2, 2, 4], 2: [2, 2, 3, 3], 1: [2, 2, 2, 2]}[hp[0]]
 		ok("время вышло, здоровье %s: места %s" % [hp, want], got == want and s.over and s.winner == (0 if hp[0] == 3 else -1), [got, s.winner])
-	for big in 2:
-		var a := fight(11 + big, big)
-		var b := fight(11 + big, big)
+	for big in [0, 2]:
+		var a := fight(11 + big, big, 40 * 60)
+		var b := fight(11 + big, big, 40 * 60)
 		ok("одинаковый ввод - одинаковый бой, %s" % ("восемь" if big else "четверо"), a[0] == b[0] and a[1] == b[1], [a, b])
+		a = fight(11 + big, big)
 		ok("бой кончается, в столбах никого, места без дыр", a[3] and a[2] == 0 and a[4].count(1) <= 1 and a[4].min() >= 1, a)
 	var s := Weight.new({"seed": 5})
 	ok("телефон живёт по старым правилам", not s.pc and int(s.rules.walk) == 310 and not s.rules.has("buffer"))

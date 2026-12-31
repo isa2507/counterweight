@@ -609,7 +609,7 @@ func landing(p: Player, dir: Vector2, power: int) -> Vector2i:
 func throw_of(p: Player, power: int) -> int:
 	return int(rules.knock[clampi(power, 1, 3) - 1]) * (100 + p.crack * int(rules.brittle) / 100) / 100
 
-func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0) -> void:
+func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0, _power := 0) -> void:
 	var power := clampi(dmg + extra, 1, 3)
 	p.struck = tick
 	p.hook = false

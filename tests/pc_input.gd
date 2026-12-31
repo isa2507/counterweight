@@ -17,10 +17,10 @@ func point(at: Vector2) -> void:
 	var e := InputEventMouseMotion.new()
 	e.position = at
 	send(e)
-func key(k: Key) -> void:
+func key(k: Key, on := true) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = k
-	e.pressed = true
+	e.pressed = on
 	send(e)
 func axis(a: JoyAxis, v: float) -> void:
 	var e := InputEventJoypadMotion.new()
@@ -88,20 +88,30 @@ func _run() -> void:
 	run(20)
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	run(2)
-	ok("ПКМ при замахе, ничего не летит: отмена без расплаты", s.players[0].core < 0 and s.players[0].grab == 0 and s.players[0].open == 0 and s.players[0].grab_cd == 0, [s.players[0].core, s.players[0].grab])
+	ok("ПКМ при замахе: замах брошен, блок поднят", s.players[0].core < 0 and s.players[0].grab > 0, [s.players[0].core, s.players[0].grab])
+	run(40)
+	ok("держишь ПКМ - блок стоит", s.players[0].grab > 0, s.players[0].grab)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	run(2)
+	ok("отпустил - опустился, без расплаты", s.players[0].grab == 0 and s.players[0].open == 0, [s.players[0].grab, s.players[0].open])
 	run(20)
 	ok("и сама собой раскрутка не начинается", s.players[0].core < 0 and s.players[0].throws == 0, s.players[0].core)
-	for q: Array in [["ПКМ", func() -> void: mouse(MOUSE_BUTTON_RIGHT, true)], ["Q", key.bind(KEY_Q)]]:
+	for q: Array in [["ПКМ", func(on: bool) -> void: mouse(MOUSE_BUTTON_RIGHT, on)], ["Q", func(on: bool) -> void: key(KEY_Q, on)]]:
 		s = fresh()
 		mouse(MOUSE_BUTTON_LEFT, true)
 		run(20)
 		threat(s, 2, 3)
-		q[1].call()
+		q[1].call(true)
 		run(6)
-		ok("%s при замахе, а ядро уже летит: отбор" % q[0], s.players[0].core == 1 and s.players[0].hp == 3, [s.players[0].core, s.players[0].hp, s.players[0].grab])
+		ok("%s в последний миг: ядро поймано" % q[0], s.players[0].core == 1 and s.players[0].hp == int(s.rules.hp), [s.players[0].core, s.players[0].hp, s.players[0].grab])
 		mouse(MOUSE_BUTTON_LEFT, false)
-		run(12)
-		ok("%s: отпустил ЛКМ - пойманное летит назад" % q[0], s.cores[1].by == 0 and s.cores[1].state == Weight.FLY and absi(Weight.turn(s.cores[1].ang)) < 12, [s.cores[1].by, s.cores[1].state, s.cores[1].ang])
+		q[1].call(false)
+		run(3)
+		ok("%s: само пойманное не улетает" % q[0], s.players[0].core == 1, s.players[0].core)
+		mouse(MOUSE_BUTTON_LEFT, true)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		run(3)
+		ok("%s: щёлкнул ЛКМ - пойманное летит назад" % q[0], s.cores[1].by == 0 and s.cores[1].state == Weight.FLY and absi(Weight.turn(s.cores[1].ang)) < 12, [s.cores[1].by, s.cores[1].state, s.cores[1].ang])
 	for k: Key in [KEY_SPACE, KEY_SHIFT]:
 		s = fresh()
 		key(k)

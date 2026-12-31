@@ -69,7 +69,7 @@ func _run() -> void:
 	run(30)
 	click(MOUSE_BUTTON_RIGHT, true)
 	run(3)
-	ok("правая кнопка во время раскрутки отменяет бросок", z.players[0].throws == 0 and z.players[0].core < 0 and z.players[0].grab == 0, [z.players[0].throws, z.players[0].core, z.players[0].grab])
+	ok("правая кнопка во время замаха: бросок отменён, блок поднят", z.players[0].throws == 0 and z.players[0].core < 0 and z.players[0].grab > 0, [z.players[0].throws, z.players[0].core, z.players[0].grab])
 	z = fresh()
 	point(Vector2(600, 700))
 	click(MOUSE_BUTTON_RIGHT, true)

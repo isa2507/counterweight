@@ -55,6 +55,7 @@ var joy_fire := false
 var joy_trigger_held := false
 var grab := false
 var grab_id := NOBODY
+var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
@@ -159,6 +160,7 @@ func reset() -> void:
 	stick_id = NOBODY
 	fire_id = NOBODY
 	grab_id = NOBODY
+	ward = false
 	void_ = true
 	pull = Vector2.ZERO
 	aim = Vector2.ZERO
@@ -194,7 +196,7 @@ func hands() -> Array:
 		var releasing := desk_release_pending and far
 		if releasing: h = false
 		pull = desk_release_dir if desk_release_pending and (releasing or not fire_down) else (joy_dir if gamepad_mode else _desk_direction(mouse))
-		var way := [int(h), pull, false, int(grab), int(leap), int(dash)]
+		var way := [int(h), pull, false, int(grab or _warding()), int(leap), int(dash)]
 		if not h: desk_release_pending = false
 		far = h
 		tap = releasing and fire_down
@@ -203,7 +205,7 @@ func hands() -> Array:
 		dash = false
 		if not h: pull = Vector2.ZERO
 		return way
-	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab), int(leap), int(dash)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, int(grab or _warding()), int(leap), int(dash)]
 	tap = false
 	grab = false
 	leap = false
@@ -212,6 +214,8 @@ func hands() -> Array:
 		pull = Vector2.ZERO
 		far = false
 	return out
+
+func _warding() -> bool: return desk and ward and sim != null and sim.rules.block
 
 ## Медленный палец сглаживается, быстрый слушается сразу. При отрыве палец смазывает прицел на пару градусов: берём, каким он был 50 мс назад.
 func _steady(held: bool) -> Vector2:
@@ -281,7 +285,7 @@ func _desk_direction(at: Vector2) -> Vector2:
 	if at.distance_to(spot) > 12.0: desk_last_dir = (at - spot).normalized()
 	return desk_last_dir
 
-## Мышь и клавиатура: левая - бросок, правая - отбор, пробел - рывок, E - к ядру, Esc - пауза.
+## Мышь и клавиатура: левая - удар (клик лёгкий, зажать сильный), правая - блок, пробел - рывок, E - к ядру, Esc - пауза.
 func _desk(e: InputEvent) -> void:
 	if e is InputEventMouse: mouse = e.position
 	if e is InputEventMouseButton:
@@ -293,28 +297,41 @@ func _desk(e: InputEvent) -> void:
 				fire_id = MOUSE
 				tap = true
 				_desk_direction(e.position)
+				ward = false                       # какая кнопка нажата последней, та и главная
 			elif fire_id == MOUSE:
 				fire_id = NOBODY
 				desk_release_dir = _desk_direction(e.position)
 				desk_release_pending = true
-		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed: _ward(fire_id == MOUSE)
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			ward = e.pressed
+			if e.pressed: _ward(fire_id == MOUSE)
+	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_Q: ward = false
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE, KEY_SHIFT: dash = true
 			KEY_E: leap = true
-			KEY_Q: _ward(fire_id == MOUSE)
+			KEY_Q:
+				ward = true
+				_ward(fire_id == MOUSE)
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
+	if sim != null and sim.rules.block:            # блок важнее замаха: левая кнопка отпускается сама
+		grab = true
+		if charging: _drop_fire()
+		return
 	if not charging or sim == null or sim.players[0].core < 0 and sim.pc or sim.pc and sim.players[0].core == 0 and sim.incoming(sim.players[0], 26) >= 0:
 		grab = true
 		return
+	_drop_fire()
+	void_ = true
+
+func _drop_fire() -> void:
 	fire_id = NOBODY
 	joy_fire = false
 	far = false
 	tap = false
 	desk_release_pending = false
-	void_ = true
 
 ## The last deliberately used device owns gameplay; neutral drift never steals focus.
 func _switch_gamepad(on:bool,id:int=-1) -> void:
@@ -330,7 +347,7 @@ func _switch_gamepad(on:bool,id:int=-1) -> void:
 	tap=false
 	far=false
 	desk_release_pending=false
-	grab=false;dash=false;leap=false
+	grab=false;dash=false;leap=false;ward=false
 	stick=Vector2.ZERO
 	trail.clear()
 	if on:
@@ -386,7 +403,10 @@ func _joy(e:InputEvent) -> void:
 						joy_fire=false
 						desk_release_dir=_sample_joy_dir()
 						desk_release_pending=true
+	elif e is InputEventJoypadButton and not e.pressed:
+		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=false
 	elif e is InputEventJoypadButton and e.pressed:
+		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=true
 		match e.button_index:
 			JOY_BUTTON_A:dash=true
 			JOY_BUTTON_LEFT_SHOULDER:leap=true
@@ -560,7 +580,7 @@ func _draw_pad() -> void:
 		if q[1]: pad.draw_string_outline(ink, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
 	var ache := sting
-	if easel != null and desk and active and not menu.visible and ring == null and sim.players[0].alive and sim.players[0].hp == 1: ache = maxf(ache, 0.20 + (0.0 if menu.calm else 0.07 * sin(Time.get_ticks_msec() / 260.0)))      # последнее здоровье: край экрана тлеет
+	if easel != null and desk and active and not menu.visible and ring == null and sim.players[0].alive and sim.players[0].hp * 3 <= int(sim.rules.hp): ache = maxf(ache, 0.20 + (0.0 if menu.calm else 0.07 * sin(Time.get_ticks_msec() / 260.0)))      # последнее здоровье: край экрана тлеет
 	if ache > 0:
 		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, ache * (0.34 - 0.065 * n) * (0.45 if desk and menu.calm else 1.0)), 9.5)
 	if easel != null and desk:
@@ -695,6 +715,16 @@ func _edges(s: Vector2) -> void:
 		if not seen_.has_point(at):
 			_arrow(at,s,WeightView.hot(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
 			if desk:return # a real incoming core takes priority over nearby enemy direction
+	if desk and p.hp * 2 <= int(sim.rules.hp) and not sim.forges.is_empty():      # побит, вокруг тихо: где ближайшая горячая плита
+		var shop := -1
+		var way := 1e18
+		for c: int in sim.forges:
+			var m := sim.mid(c)
+			var d := Vector2(m.x - p.x, m.y - p.y).length_squared()
+			if sim.can_mend(c) and d < way:
+				way = d
+				shop = c
+		if shop >= 0 and not seen_.has_point(view.on_screen(view.at_cell(shop))): _mark(view.on_screen(view.at_cell(shop)), s)
 	var best := -1
 	var gap := 1e18
 	for q in sim.players:
@@ -705,6 +735,19 @@ func _edges(s: Vector2) -> void:
 			gap = d
 			best = q.id
 	if best > 0: _arrow(view.on_screen(view.pos(best)), s, Color(team[best], 0.85), 12.0 if desk else 20.0,not desk)
+
+## Ремонтная плита за краем экрана: её знак у края и уголок в ту сторону.
+func _mark(to: Vector2, s: Vector2) -> void:
+	var room := view._combat_box().grow(-34.0)
+	var d := (to - spot).normalized()
+	var k := 1e9
+	for a in 2:
+		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - spot[a]) / d[a])
+	var at := spot + d * maxf(0.0, k)
+	_disc(at, 19, INK)
+	WeightView.hoop(pad, atlas, at, 18, BONE)
+	_icon(at, WeightView.PLATE, 26)
+	_arrow(to, s, BONE, 10.0, false)
 
 func _arrow(to: Vector2, s: Vector2, col: Color, size: float,filled:=true) -> void:
 	var d := (to - spot).normalized()

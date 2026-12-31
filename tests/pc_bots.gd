@@ -95,7 +95,7 @@ func aim() -> void:
 	p.aim = bank
 	s._throw(p, false)
 	for i in 80: s.step(idle(s))
-	ok("и он попадает силой 2", q.hp == 1, q.hp)
+	ok("и он попадает", q.hp < int(s.rules.hp), q.hp)
 	var heavy := bot(make(), 0, 0.8)
 	heavy.load_ = [0.0, 0.2, 6.0]
 	var quick := bot(make(), 0, 0.8)
@@ -148,7 +148,7 @@ func back() -> void:
 	inp[0] = [0, 0, 1, 0, 0, 0, 0]
 	s.step(inp)
 	for i in 35: s.step(idle(s))
-	ok("и бьёт силой 1, как у всех", q.hp == 2, q.hp)
+	ok("и бьёт силой 1, как у всех", q.hp == int(s.rules.hp) - 1, q.hp)
 	b.pause = 0.3
 	s = make()
 	p = s.players[0]
@@ -192,7 +192,7 @@ func places() -> void:
 	var shifts := []
 	var fine := true
 	for m in 8:
-		var rules := {"desktop": true, "big": 1, "seed": 400 + m, "arena": m % 5, "map": m % 2}
+		var rules := {"desktop": true, "big": 2, "seed": 400 + m, "arena": m % 5, "map": m % 3}
 		var a := Weight.new(rules.duplicate())
 		var shift := Weight.spawn_shift(400 + m)
 		shifts.append(shift)

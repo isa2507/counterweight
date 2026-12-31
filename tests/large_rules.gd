@@ -37,6 +37,7 @@ func _run() -> void:
 	ok("десять карт: четыре четверти одинаковы, добыча тоже", even)
 	ok("из середины можно дойти до любой клетки", open)
 	ok("каждый из восьми стоит свободно, выходов не меньше двух", starts)
+	_huge()
 	var z := Weight.new({"big": 1, "seed": 1, "arena": 0})
 	var apart := []
 	for p in z.players:
@@ -114,3 +115,48 @@ func _run() -> void:
 		ok("экран %d на %d: боец не прячется под кнопкой броска и стиком" % [size.x, size.y], under.is_empty(), under)
 	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
 	quit(mini(bad, 1))
+
+## Поле компьютера, 31 на 19: пять арен по три расстановки из weight/fields.gd.
+func _huge() -> void:
+	var bad_ := {"симметрия": [], "карманы": [], "места": [], "середина": [], "плиты": [], "тупики": [], "теснота": []}
+	for a in 5:
+		for m in 3:
+			var name_ := "%d/%d" % [a, m]
+			var s := Weight.new({"desktop": true, "big": 2, "arena": a, "map": m, "seed": a * 3 + m})
+			if s.W != 31 or s.H != 19 or s.PLAYERS != 8: bad_["середина"].append(name_ + " размер")
+			var stone := [Weight.PILLAR, Weight.POST, Weight.BOILER]
+			var full := 0
+			for i in s.cells.size():
+				full += int(s.cells[i] != Weight.FREE)
+				for q: Vector2i in s.mirrors(Vector2i(i % s.W, i / s.W)):
+					var j := q.y * s.W + q.x
+					if s.cells[j] != s.cells[i] or s.grates.has(i) != s.grates.has(j) or s.forges.has(i) != s.forges.has(j) or s.ice.has(i) != s.ice.has(j):
+						if not name_ in bad_["симметрия"]: bad_["симметрия"].append(name_)
+			if full < 40 or full > 120: bad_["теснота"].append([name_, full])
+			var seen := {s.HUB: true}
+			var line := [s.HUB]
+			while not line.is_empty():
+				var i: int = line.pop_back()
+				for d in Weight.DIRS:
+					var v := Vector2i(i % s.W, i / s.W) + d
+					var j := v.y * s.W + v.x
+					if v.x < 0 or v.y < 0 or v.x >= s.W or v.y >= s.H or seen.has(j) or s.cells[j] in stone: continue
+					seen[j] = true
+					line.append(j)
+			for i in s.cells.size():
+				if s.cells[i] in stone: continue
+				if not seen.has(i): bad_["карманы"].append([name_, i % s.W, i / s.W])
+				var ways := 0
+				for d in Weight.DIRS:
+					var v := Vector2i(i % s.W, i / s.W) + d
+					if v.x >= 0 and v.y >= 0 and v.x < s.W and v.y < s.H and not s.cells[v.y * s.W + v.x] in stone: ways += 1
+				if ways < 2: bad_["тупики"].append([name_, i % s.W, i / s.W])
+			for y in range(7, 12):
+				for x in range(11, 20):
+					if s.cells[y * s.W + x] != Weight.FREE: bad_["середина"].append([name_, x, y])
+			for p in s.players:
+				var free := 0
+				for d in Weight.DIRS: free += int(s.empty(p.x / Weight.U + d.x, p.y / Weight.U + d.y))
+				if s._blocked(p.x, p.y) or free < 3 or s.grates.has(s.cell(p.x, p.y)): bad_["места"].append([name_, p.id])
+			if s.forges.size() != 4 or s.forges.keys().any(func(i: int) -> bool: return s.cells[i] != Weight.FREE or s.grates.has(i)): bad_["плиты"].append([name_, s.forges])
+	for what: String in bad_: ok("большое поле компьютера: %s в порядке" % what, bad_[what].is_empty(), bad_[what])

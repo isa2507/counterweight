@@ -51,17 +51,20 @@ var side := 1
 var picks := true             # для замеров: собирает ли усиления
 var grabs := true
 var calm := false             # разминка: бродит и не нападает
+var heavy := false            # учебный соперник бьёт сильно: учим уходить рывком
 var tutor := false            # разминка: иногда бросает в игрока слабо, чтобы он учился отбору
 # PC: наблюдения, а не знание будущего ввода. Ошибка и время перехвата выбраны один раз для каждого видимого броска.
 var pc := false
 var guard_lead := {}
 var guard_miss := {}
 var parry_miss := {}
+var guard_till := 0           # до какого тика держит блок
+var two := false              # средней силы нет: бьёт либо легко, либо в полную
 var lost_target := 0
 var _target_id := -1
 # ПК: направление/уязвимость соперника наблюдаем с задержкой реакции.
 # Снимок каждые 3 тика, а не чтение только что нажатыx чужих кнопок.
-enum { SX, SY, SVX, SVY, SHP, SSAFE, SHOLD, SHOME, SOPEN, STIED, SRECOVER, SDASH_CD, SSHIELD, SKNOCK, SDASH }
+enum { SX, SY, SVX, SVY, SHP, SSAFE, SHOLD, SHOME, SOPEN, STIED, SRECOVER, SDASH_CD, SSHIELD, SKNOCK, SDASH, SGUARD }
 var _frames: Array = []
 var _observed: Array = []
 var _observed_at := -99
@@ -83,8 +86,14 @@ func _init(id: int, s: int, k: float) -> void:
 	_mood()
 
 func _mood() -> void:
-	want = 1 + rng.rand_weighted([1.0 * load_[0], 1.7 * load_[1], (0.5 + 1.2 * skill) * load_[2]])
+	want = _strength([1.0 * load_[0], 1.7 * load_[1], (0.5 + 1.2 * skill) * load_[2]])
 	miss = int(rng.randfn(0.0, lerpf(200, 25, skill)))
+
+## Сила следующего броска по весам для 1, 2 и 3. Когда средней нет, её вес делят крайние.
+func _strength(w: Array) -> int:
+	if not two: return 1 + rng.rand_weighted(w)
+	if w[2] <= 0.0: return 1
+	return 1 if rng.randf() * (w[0] + w[1] + w[2]) < w[0] + 0.55 * w[1] else 3
 
 func think(sim: Weight) -> Array:
 	var p := sim.players[me]
@@ -93,6 +102,7 @@ func think(sim: Weight) -> Array:
 	W = sim.W
 	H = sim.H
 	pc = bool(sim.rules.get("desktop", false))
+	two = sim.rules.steps[1] == sim.rules.steps[2]
 	if pc:
 		_observe(sim)
 		for e: Dictionary in sim.events:
@@ -132,7 +142,9 @@ func think(sim: Weight) -> Array:
 			jump = false
 			aim = (sim.guard_angle(p, c) + int(guard_miss.get(c.id, 0))) & (Weight.N - 1)
 			var entry := _impact(p, c, Weight.CR + Weight.PR + int(sim.rules.grab_reach))
-			if p.grab == 0 and entry >= 0 and entry <= float(guard_lead.get(c.id, 4)): grab = 1
+			if p.grab == 0 and entry >= 0 and entry <= float(guard_lead.get(c.id, 4)):
+				grab = 1
+				guard_till = sim.tick + int(entry) + 8
 			# Если ядро пройдёт мимо даже радиуса перехвата — не стой зря.
 			if entry < 0 and p.grab == 0: go = _aside(sim, p, c, Vector2(c.vx, c.vy))
 		elif not pc and brave.get(c.id, false) and p.core < 0 and p.grab_cd == 0:
@@ -157,6 +169,7 @@ func think(sim: Weight) -> Array:
 	if pc and dash == 0 and grab == 0 and foe != null and _lunges(sim, p, foe, c):
 		dash = 1
 		if c == null: go = (_position(sim, foe) - Vector2(p.x, p.y)).normalized()
+	if sim.rules.block and p.grab > 0 and sim.tick < guard_till: grab = 1
 	if dash == 1:
 		var way := _dive(sim, p, go) if dashes and sim.can_dash(p) else Vector2.ZERO
 		if way == Vector2.ZERO: dash = 0
@@ -190,7 +203,7 @@ func _look(sim: Weight, p: Weight.Player, foe: Weight.Player, go: Vector2) -> in
 
 ## Кадры наблюдения для PC. Движение цели оценивается по старой видимой скорости, не по её следующему вводу.
 func _sample(sim: Weight, q: Weight.Player) -> Array:
-	return [q.x, q.y, q.vx, q.vy, q.hp, q.safe, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash]
+	return [q.x, q.y, q.vx, q.vy, q.hp, q.safe, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash, int(q.grab > 0)]
 
 func _observe(sim: Weight) -> void:
 	if _frames.is_empty() or sim.tick - int(_frames.back()[0]) >= 3:
@@ -336,9 +349,18 @@ func _impact(p: Weight.Player, c: Weight.Core, radius: int) -> float:
 	return entry
 
 ## Выбор соперника для продвижения: близкая видимая уязвимость, а не случайное блуждание.
+## Большой бой разгорается: сперва ящики и редкие стычки, к первому обвалу пола все уже ищут драки.
+func _fury(sim: Weight) -> float:
+	return clampf(0.35 + 0.65 * sim.tick / (60.0 * int(sim.rules.press[0])), 0.35, 1.0) if pc and sim.PLAYERS == 8 and sim.duel == 0 else 1.0
+
 func _seeks_exchange(sim: Weight) -> bool:
-	var patience := (270 if sim.duel>0 else int(lerpf(510,340,skill))) + int(maxf(0.0,greed-1.0)*45.0)
+	var patience := (270 if sim.duel>0 else int(lerpf(510,340,skill) / _fury(sim))) + int(maxf(0.0,greed-1.0)*45.0)
 	return pc and sim.tick-exchange_at>patience
+
+## Уже занят другим: соперник ближе к нему, чем я. Третьим без нужды не лезут ни к кому, и к человеку тоже.
+func _taken(sim: Weight, p: Weight.Player, q: Weight.Player) -> bool:
+	var d := Vector2(q.x - p.x, q.y - p.y).length()
+	return d > 26000 and sim.players.any(func(r: Weight.Player) -> bool: return r.id != me and r.id != q.id and r.alive and Vector2(q.x - r.x, q.y - r.y).length() < minf(d, 52000))
 
 func _focus(sim: Weight, p: Weight.Player) -> Weight.Player:
 	var out: Weight.Player = null
@@ -351,7 +373,8 @@ func _focus(sim: Weight, p: Weight.Player) -> Weight.Player:
 			var state := _state(sim,q)
 			if _remaining(sim,state,SSAFE) > 25: v *= 1.35
 			if _remaining(sim,state,SOPEN) > 6 or _remaining(sim,state,STIED) > 12 or _remaining(sim,state,SRECOVER) > 10: v *= 0.72
-			if int(state[SHP]) == 1 and not bool(state[SSHIELD]): v *= 0.83
+			if int(state[SHP]) * 3 <= int(sim.rules.hp) and not bool(state[SSHIELD]): v *= 0.83
+		if sim.PLAYERS > 2 and _taken(sim, p, q): v *= 1.8
 		if v < best:
 			out = q
 			best = v
@@ -434,7 +457,9 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 	var impatient := armed and foe != null and _seeks_exchange(sim)
 	var foe_pos := Vector2(foe.x,foe.y)/U if foe != null else Vector2.ZERO
 	var start_gap := Vector2(float(p.x)/U,float(p.y)/U).distance_to(foe_pos) if impatient else 0.0
-	var weak := p.hp == 1 and not p.shield
+	var weak := p.hp * 3 <= int(sim.rules.hp) and not p.shield
+	var hurt: int = int(sim.rules.hp) - p.hp
+	var quiet := foe == null or Vector2(foe.x - p.x, foe.y - p.y).length() > 60000
 	var war: float = clampf((sim.tick - int(sim.rules.gate)) / 600.0, 0, 1)      # стены открыты: дальше главное - драка
 	var sly := (yanks > 3.0 or pc and skill >= 0.68) and foe != null and core.by == me and (core.state == Weight.FLY or core.state == Weight.LIE) and core.stuck == 0
 	var recall_foe := _position(sim,foe) if sly and pc else (Vector2(foe.x,foe.y) if sly else Vector2.ZERO)
@@ -459,6 +484,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 	# of candidate cell; preserve the exact opponent order, arithmetic, and RNG.
 	# No cross-tick caches or changed decisions.
 	var enemies:= []
+	var fury := _fury(sim)
 	for q in sim.players:
 		if q.id==me or not q.alive:continue
 		var theirs := sim.level(sim.cores[q.core].heat) if q.core >= 0 else 0
@@ -466,7 +492,10 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 		var need:float=(5.4 if weak else 4.6)-1.4*late_+gap+0.5*p.up[Weight.CHAIN]+(0.8 if skill>0.65 and theirs>0 else 0.0)
 		var pull:float=rush+3.0*war+6.0*late_+0.7*power+(2.0 if q.hp<p.hp else 0.0)+(3.0 if sim.cores[q.id].by!=q.id or not sim.cores[q.id].state in [Weight.HOME,Weight.HOLD] else 0.0)
 		if sim.duel>0:pull+=4.0
-		enemies.append([q.x/10000.0,q.y/10000.0,avoid,need,pull])
+		elif pc and q!=foe and _taken(sim,p,q):
+			pull*=0.25
+			need=8.0
+		enemies.append([q.x/10000.0,q.y/10000.0,avoid,need,pull*fury])
 	var ready_foe:=false
 	var exposed:=false
 	var range_:=0.0
@@ -501,6 +530,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 				elif pressure:v+=7.0*clampf(1.0-absf(approach-3.4)/6.0,0.0,1.0)
 		if fight and i == here: v -= 3.0                   # в бою стоять нельзя
 		if sim.grates.has(i): v -= 2.5
+		if hurt >= 2 and sim.can_mend(i): v += (4.0 + 2.2 * hurt) * (1.0 if quiet else 0.35) + (12.0 if i == here and p.mend > 0 else 0.0)
 		if sly:                                              # выход на линию возврата, а не бег в случайный угол
 			var ball := Vector2(core.x,core.y)
 			var dest := Vector2(x*U+U/2,y*U+U/2)
@@ -525,7 +555,7 @@ func _choose(sim: Weight, p: Weight.Player, here: int) -> int:
 			# Cache the result locally within this candidate, not across movement.
 			var d := at.distance_to(foe_pos)
 			if armed:
-				v += (6.0 + 5.0 * skill) * clampf(1.0 - absf(d - range_) / 5.0, 0.0, 1.0)
+				v += (6.0 + 5.0 * skill) * fury * clampf(1.0 - absf(d - range_) / 5.0, 0.0, 1.0)
 				if d < 5.2 and skill > 0.5:
 					if visibility<0:visibility=int(_sees(sim,at,foe_pos))
 					v += (2.5 + skill * 2.5 + (1.5 if exposed else 0.0)) if visibility==1 else -2.0
@@ -764,7 +794,7 @@ func _leap(sim: Weight, p: Weight.Player, c: Weight.Core, foe: Weight.Player) ->
 	if foe == null: return false
 	var far := Vector2(foe.x - c.x, foe.y - c.y).length()
 	var bare := sim.cores[foe.id].by != foe.id or not sim.cores[foe.id].state in [Weight.HOME, Weight.HOLD]
-	return far < (70000 if leaps > 3.0 else 48000) and (bare or p.hp > foe.hp or p.hp == 3 or leaps > 3.0) and foe.safe < 40
+	return far < (70000 if leaps > 3.0 else 48000) and (bare or p.hp > foe.hp or p.hp == int(sim.rules.hp) or leaps > 3.0) and foe.safe < 40
 
 func _start(p: Weight.Player, foe: Weight.Player) -> void:
 	press = true
@@ -781,7 +811,7 @@ func _desktop_plan(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 	var enemy_shield := bool(state[SSHIELD])
 	var weights := PackedFloat32Array([float(load_[0]), 1.7 * float(load_[1]), (0.5 + 1.2 * skill) * float(load_[2])])
 	var factors := Vector3(1.0, 1.0, 1.0)
-	if enemy_shield or enemy_hp == 1: factors = Vector3(4.0, 1.1, 0.32)
+	if enemy_shield or enemy_hp == 1 and not two: factors = Vector3(4.0, 1.1, 0.32)
 	elif _remaining(sim,state,SOPEN) > 0 or _remaining(sim,state,STIED) > 8 or _remaining(sim,state,SRECOVER) > 12: factors = Vector3(2.6, 2.0, 0.75)
 	elif bool(state[SHOLD]) and close: factors = Vector3(2.2, 1.3, 0.62)
 	elif _remaining(sim,state,SDASH_CD) <= 4: factors = Vector3(1.9, 1.35, 0.72)
@@ -790,7 +820,8 @@ func _desktop_plan(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 	for i in 3: weights[i] *= factors[i]
 	# У тяжёлого Колокола не случайная общая мета: он сохраняет длинный и читаемый замах.
 	if float(load_[2]) >= 3.0 and enemy_hp >= 3 and not enemy_shield: weights[2] *= 2.0
-	want = maxi(1,1 + rng.rand_weighted(weights))
+	if two and bool(state[SGUARD]): weights[2] *= 3.0      # закрылся блоком: его пробивает только сильный
+	want = maxi(1,_strength(weights))
 
 func _loose() -> void:
 	press = false
@@ -818,7 +849,7 @@ func _target(sim: Weight, p: Weight.Player) -> int:
 		var from_ := Vector2(p.x,p.y)
 		var predicted := _position(sim,q) if pc else Vector2(q.x,q.y)
 		var d := predicted - from_
-		var worth := d.length() * (1.0 + 0.4 * int(state[SHP])) * (0.5 if _remaining(sim,state,STIED) > 15 else 1.0)
+		var worth := d.length() * (1.0 + 1.2 * int(state[SHP]) / int(sim.rules.hp)) * (0.5 if _remaining(sim,state,STIED) > 15 else 1.0)
 		if skill > 0.65 and (bool(state[SHOLD]) or not bool(state[SHOME])): worth *= 0.7
 		if d.length() > sim.reach(p) + 6000: continue
 		var t := d.length() / speed_
@@ -1002,7 +1033,13 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 			seen[c.id] = sim.tick
 			parry[c.id] = parries and rng.randf() < (0.45 if skill < 0.65 else (0.75 if p.core == me else 0.45)) * skill + parry_      # с ядром в руках уйти трудно: опытный отбивает
 			duck[c.id] = rng.randf() < 0.15 + 0.6 * skill
-			if pc:
+			if pc and sim.rules.block:                  # блок: от лёгкого почти всегда, сильный его пробьёт; перехват в последний миг удаётся опытному
+				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.15, 0.80, skill) + brave_, 0.05, 0.95) * (1.0 if c.power < 2 else 0.30)
+				var keen := rng.randf() < clampf(lerpf(-0.10, 0.40, skill) + brave_ * 0.5, 0.0, 0.6)
+				guard_lead[c.id] = clampi(roundi(rng.randfn(4.0, 2.0) if keen else rng.randfn(17.0, 5.0)), 1, 30)
+				guard_miss[c.id] = roundi(rng.randfn(0.0, lerpf(420.0, 90.0, skill)))
+				parry_miss[c.id] = roundi(rng.randfn(0.0,lerpf(160.0,28.0,skill)))
+			elif pc:
 				brave[c.id] = grabs and rng.randf() < clampf(lerpf(-0.12, 0.62, skill) + brave_, 0.0, 0.90)
 				guard_lead[c.id] = clampi(roundi(rng.randfn(lerpf(8.5, 2.3, skill), lerpf(4.0, 1.4, skill))), 1, 14)
 				guard_miss[c.id] = roundi(rng.randfn(0.0, lerpf(340.0, 70.0, skill)))
@@ -1095,7 +1132,7 @@ func _lesson(sim: Weight, p: Weight.Player) -> void:
 			# Ученик должен получить повторяемую слабую подачу для отбива/перехвата.
 			var held := sim.cores[p.core]
 			var rate := int(sim.rules.heat)*int(sim.rules.heat_up[p.up[Weight.HEAT]])*sim.heat_rate()/10000
-			release_ = held.wound>=int(sim.rules.wind) and (steady>=24 or held.heat+rate>=int(sim.rules.steps[1]))
+			release_ = sim.level(held.heat) >= 3 if heavy else held.wound>=int(sim.rules.wind) and (steady>=24 or held.heat+rate>=int(sim.rules.steps[1]))
 		if release_:
 			press = false
 			steady = 0

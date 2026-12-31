@@ -157,7 +157,7 @@ func _mark(e:Dictionary,at:int)->void:
 				detail={"early":"Слишком рано","late":"Слишком поздно","side":"Не лицом к ядру"}.get(str(e.get("why","")),"Нет контакта")
 				mood=-1
 		"whiff":
-			if id==0:title="Промах силой 3";detail="Цепь удерживает бойца";mood=-1
+			if id==0:title="Сильный удар мимо";detail="Цепь удерживает бойца";mood=-1
 		"dodge":
 			if id==0:title="Уклонение";detail=_name(q);mood=1
 		"clash":
@@ -187,7 +187,7 @@ func coaching(stats:Dictionary,place:int) -> String:
 	if int(causes.get("miss:early",0))>=2:
 		return "Совет: ПКМ жми в последний миг, когда ядро уже почти у тебя."
 	if int(causes.get("whiff:",0))>=2:
-		return "Совет: враг ушёл с линии? Сбрось раскрутку ПКМ, не кидай силу 3 в пустоту."
+		return "Совет: враг ушёл с линии? Подними блок, и замах сбросится. Не бей сильно в пустоту."
 	if int(causes.get("hit:back",0))>=2:
 		return "Совет: не стой между врагом и его ядром. Возвращаясь, оно тоже бьёт."
 	if int(causes.get("hit:steam",0))>0 or int(causes.get("hit:blast",0))>0:
@@ -199,5 +199,5 @@ func coaching(stats:Dictionary,place:int) -> String:
 	if int(stats.get("precise",0))>0:
 		return "Совет: поймал чужое ядро, сразу бросай его обратно."
 	if int(stats.get("dodges",0))==0 and place>1:
-		return "Совет: береги рывок для раскалённого ядра."
+		return "Совет: увидел красную дорожку, уходи рывком. Сильный удар блок не держит."
 	return "Совет: попал, сразу меняй место. Пока ядро возвращается, ты открыт."

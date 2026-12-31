@@ -10,7 +10,8 @@ const EMBER := Color("ff8a5c")
 const COLD := Color("9be7ef")
 const CELL := 192.0                    # клетка листа лиц
 const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
-const SAYS := ["Бросок", "Рывок", "Перехват", "К ядру"]
+const SAYS := ["Удар", "Рывок", "Блок", "К ядру"]
+const SAYS_RING := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
 const BALLS := [WeightView.CORE, WeightView.RIBS, WeightView.THORN, WeightView.STONE, WeightView.FACET]
 const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
@@ -172,7 +173,7 @@ func _strip(s: Vector2) -> void:
 	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 50), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
 	for i in n:
 		var k := half - 1 - i if i < half else i - half
-		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r)
+		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой
 
 ## Дуэль: два больших лица по сторонам от часов, под часами выигранные раунды.
 func _versus(s: Vector2) -> void:
@@ -186,8 +187,9 @@ func _versus(s: Vector2) -> void:
 		var x := at.x + way * 46.0
 		_text(h.bold, Vector2(x, 25), h.names[i], 22, BONE, 2 if i == 0 else 1, 8)
 		var n := int(h.sim.rules.hp)
+		var w := 200.0 / n
 		for k in n:
-			var q := Rect2(x + way * (k * 40.0) - (36.0 if i == 0 else 0.0), 44, 36, 9)
+			var q := Rect2(x + way * (k * w) - (w - 4.0 if i == 0 else 0.0), 44, w - 4.0, 9)
 			_pip(q, i, k)
 		for k in 2:                                      # раунды: две лунки у часов
 			var won := k < (h.duel_score.x if i == 0 else h.duel_score.y)
@@ -302,7 +304,10 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 		var lv := sim.level(sim.cores[p.core].heat)
 		_spr(ball, at, 47)
 		_spr(WeightView.CRACKS, at, 47, h.view.clock * 2.0, WeightView.hot(lv))
-		for n in 3:
+		if sim.rules.block:                            # одно кольцо, как у бойца: замкнулось - удар сильный
+			var full := clampf(heat / sim.rules.steps[2], 0.0, 1.0)
+			WeightView.arc(on_, at, R + 1.0, -PI / 2, -PI / 2 + TAU * maxf(full, 0.03), WeightView.POWER[1] if full >= 1.0 else BONE, 6.0, 30)
+		else: for n in 3:
 			var a: float = sim.rules.steps[n]
 			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0
 			var from := -PI / 2 + n * TAU / 3 + 0.08
@@ -318,18 +323,19 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	at.x += _shy(1)
 	_socket(at, 1, can, 1.0 - p.dash_cd / float(sim.rules.dash_cd), h.urge == 2 or falling and can and not sim.can_pull(p), Weight.SPEED, p)
 	_spr(WeightView.TOOL_RAM if p.forge == Weight.SPEED else WeightView.SPEED, at, 46, 0.0, Color.WHITE if can else dim)
-	# перехват; пока крутишь своё, та же кнопка гасит замах
+	# блок держат зажатым; во втором режиме это перехват
 	at.x += step - _shy(1) + _shy(2)
 	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
-	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), false, Weight.SHIELD, p)
+	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), h.urge == 3, Weight.SHIELD, p)
 	var cold := Color.WHITE if can else dim
-	_spr(WeightView.GRATE, at, 44, 0.0, cold)
+	_spr(WeightView.SHIELD if sim.rules.block else WeightView.GRATE, at, 44, 0.0, cold)
+	if sim.rules.block and p.grab > 0: WeightView.hoop(on_, h.atlas, at, R + 1.0, WeightView.STEEL, true)
 	# к ядру
 	at.x += step - _shy(2) + _shy(3)
 	can = sim.can_pull(p) or p.hook or p.pull > 0
 	_socket(at, 3, can, 1.0 - p.pull_cd / float(sim.rules.pull_cd), falling and can, Weight.CHAIN, p)
 	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)
-	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), SAYS[n], 13, BONE, 0, 6)
+	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), (SAYS if sim.rules.block else SAYS_RING)[n], 13, BONE, 0, 6)
 
 ## Прицел для геймпада: у него нет курсора.
 func _aim(p: Weight.Player) -> void:
@@ -363,7 +369,7 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 		_line(h.font, s.y - (128.0 if h.novice else 104.0) - tall, s, t, 18, BONE)
 	if h.word_t > 0:
 		var half := h.bold.get_string_size(h.word, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x / 2 + 14
-		var at := h.spot - Vector2(0, 70 + 26 * (0.8 - h.word_t))
+		var at := h.spot - Vector2(0, (h.view.zoom * 1.28 + 14 if h.sim.rules.block else 70.0) + 26 * (0.8 - h.word_t))      # над полоской здоровья
 		_text(h.bold, Vector2(clampf(at.x, half, s.x - half), maxf(at.y, 96)), h.word, 27, Color(h.word_col, minf(1, h.word_t * 4)), 0, 8)
 	if h.urge > 0 and h.active and p.alive:               # летит ядро: какую клавишу жать, прямо у бойца
 		var at := h.spot + Vector2(0, 76)
