@@ -309,6 +309,21 @@ func walk(size: Vector2, book: Dictionary) -> void:
 			await tap("lab_%s_2" % k)
 			layout("lab")
 		await tap("lab_league_1")
+		# «Всё открыто» действует на настоящую запись и снимается без следа
+		var real: WeightLadder = game.own
+		await tap("lab_full_1")
+		check(real.full and real.has_trick(10) and real.has_suit(4) and real.has_cloth(7) and real.has_metal(7) and real.has_core(4) and real.has_helm(8), "в профиле открылось не всё")
+		check(real.lots().size() == WeightSkins.pool().size() - real.skins.filter(func(w: String) -> bool: return WeightSkins.pool().has(w)).size(), "переключатель записал вещи как заработанные")
+		var again := WeightLadder.new()
+		again.keep = false
+		check(again.unpack(real.pack()) and again.full and again.has_trick(5), "«всё открыто» не пережило сохранение")
+		real.trick = 5
+		again.unpack(real.pack())
+		check(again.trick == 5, "выбранная способность не сохранилась")
+		await tap("lab_full_1")
+		check(not real.full and real.has_trick(5) == real.skins.has("trick_5"), "профиль не вернулся")
+		check(real.trick == (5 if real.skins.has("trick_5") else -1), "снятая способность осталась выбранной")
+		real.trick = int(JSON.parse_string(record).trick)
 		if await tap("lab_out") and layout("home"): check(game.ladder.pack() == record, "мастерская изменила прогресс")
 	layout("home")
 	# выход спрашивает, Esc возвращает

@@ -16,7 +16,7 @@ const OPENS := 0.62              # столько трясётся сундук
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
 static var BLACK := Assets.typeface("res://assets/weight/menu/SofiaBlack.ttf")       # вкладки и выбор
-const VERSION := "25"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "26"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["Обычные", "Сильные", "Чемпионские"]
 static var TOUR := ["По очереди"] + WeightLadder.ARENAS
 enum { ALL, DUEL, EDGE, FREE, DRILL }                # что выбрано на главном экране
@@ -174,8 +174,8 @@ var ink := INK
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
 var newer := 0                   # вышла версия новее, встанет при следующем запуске
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "rest": 0, "foes": 1}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
-const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 12, "rest": 2, "foes": 3}
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "rest": 0, "foes": 1, "full": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
+const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 12, "rest": 2, "foes": 3, "full": 2}
 const BUILD := ["Пустой", "Таран", "Взрыв", "Рикошет", "Все усиления"]
 var bell: Callable                    # звук: имя, громкость, высота
 
@@ -440,6 +440,7 @@ func _tap(what: String) -> void:
 		var k := what.get_slice("_", 1)
 		lab[k] = posmod(lab[k] + (1 if n == 1 else -1), LAB[k])
 		if k == "league": ladder.jump(lab.league)
+		elif k == "full": go.emit("lab_full")
 	elif what.begins_with("settings_tab_"):
 		if tail in ["audio","play","controls"] or tail=="display" and _desktop_settings(): settings_tab=tail
 	elif what.begins_with("volume_"):                # ноль выключает, громкость при этом помнится
@@ -1002,7 +1003,7 @@ func _looks() -> void:
 	if chest: _buttons(["ОТКРЫТЬ СУНДУК", "chest", true])
 	else:
 		var left := ladder.lots().size()
-		_text(SOFIA, Vector2(X0, size.y - 30), "Собрано всё, что бывает в сундуках" if left == 0 else "Доспехи, накидки и краски металла лежат в сундуках за победу. Осталось собрать %d" % left, 21, ink, 1, X1 - X0)
+		_text(SOFIA, Vector2(X0, size.y - 30), "Всё открыто в мастерской" if ladder.full else "Собрано всё, что бывает в сундуках" if left == 0 else "Доспехи, накидки и краски металла лежат в сундуках за победу. Осталось собрать %d" % left, 21, ink, 1, X1 - X0)
 
 ## Способность берут в бой одну. Что она делает, написано и у той, которой ещё нет.
 func _feats(tabs: Array, worn: int, seen: int) -> void:
@@ -1020,7 +1021,7 @@ func _feats(tabs: Array, worn: int, seen: int) -> void:
 	if ladder.chests > 0: _buttons(["ОТКРЫТЬ СУНДУК", "chest", true])
 	else:
 		var got := range(Trick.NAMES.size()).filter(ladder.has_trick).size()
-		_text(SOFIA, Vector2(X0, size.y - 30), "Собраны все способности" if got == Trick.NAMES.size() else "Способность лежит в одном сундуке за победу из двенадцати, чистая удача. Собрано %d из %d" % [got, Trick.NAMES.size()], 21, ink, 1, X1 - X0)
+		_text(SOFIA, Vector2(X0, size.y - 30), "Всё открыто в мастерской" if ladder.full else "Собраны все способности" if got == Trick.NAMES.size() else "Способность лежит в одном сундуке за победу из двенадцати, чистая удача. Собрано %d из %d" % [got, Trick.NAMES.size()], 21, ink, 1, X1 - X0)
 
 func _mark(n: int, at: Vector2, half: float, col: Color) -> void:
 	var tex := WeightView.sheet("poster/tricks")
@@ -1429,10 +1430,11 @@ func _lab() -> void:
 	_lay(_paper_of(lab.arena))
 	_nav([["МЕНЮ ЛИГИ", "home"], ["ДОСПЕХИ", "looks"]], "", ["ВЫЙТИ", "lab_out"])
 	_text(DELA, Vector2(X0, 104), "МАСТЕРСКАЯ", 44, pal.big, 1)
-	_text(SOFIA, Vector2(X0, 142), "Открыты все скины и способности. Твой настоящий ранг не меняется", 22, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, 142), "Здесь открыто всё. Первая строка открывает все скины и способности и в обычной игре", 22, ink, 1, X1 - X0)
 	var rows := [["Лига", WeightLadder.LEAGUES[lab.league], "league"], ["Арена", WeightLadder.ARENAS[lab.arena], "arena"], ["Боец на старте", BUILD[lab.forge], "forge"],
 		["Бой", ["8 бойцов", "Выбей с арены", "4 бойца и стены"][lab.ring], "ring"], ["Бессмертие", "Включено" if lab.god else "Выключено", "god"], ["Счётчик кадров", "Включён" if lab.meter else "Выключен", "meter"]]
 	if WeightView.PC: rows.append_array([["Твоя способность", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
+	rows.push_front(["Обычный профиль", "Всё открыто" if lab.full else "Что заработано", "full"])
 	var h := minf((BY - 180.0) / rows.size(), 76.0)
 	for i in rows.size(): _stepper(168.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
 	_buttons(["В БОЙ", "play_lab"])

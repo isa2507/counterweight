@@ -69,6 +69,7 @@ var cloth := 0
 var skins := []                       # что выпало из сундуков, строками: WeightSkins
 var chests := 0                       # ещё не открытые сундуки
 var sure := 0                         # из них те, где точно способность: вещи кончились раньше
+var full := false                     # всё из доспехов открыто переключателем мастерской; заработанное в skins и taken при этом не меняется
 var hearth := false                   # «Сердце горна» было открыто всем до версии 20: открытое не отнимаем
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
@@ -94,11 +95,11 @@ func has_metal(i: int) -> bool: return i == 0 or (_opened("metal", i) if i < Wei
 func has_suit(i: int) -> bool: return i == 0 or has_skin("suit", i)
 func has_cloth(i: int) -> bool: return i == 0 or has_skin("cloth", i)
 func has_trick(i: int) -> bool: return i >= 0 and has_skin("trick", i)
-func has_skin(kind: String, i: int) -> bool: return all or skins.has(WeightSkins.id(kind, i))
-func has_helm(i: int) -> bool: return i == 0 or all or taken[i - 1] >= TROPHY
+func has_skin(kind: String, i: int) -> bool: return all or full or skins.has(WeightSkins.id(kind, i))
+func has_helm(i: int) -> bool: return i == 0 or all or full or taken[i - 1] >= TROPHY
 func has_arena(i: int) -> bool: return i == HOME[0] or _opened("arena", i) or i == 2 and shop or i == 0 and hearth
 
-func _opened(kind: String, i: int) -> bool: return all or rank >= rank_of(kind, i)
+func _opened(kind: String, i: int) -> bool: return all or full and kind != "arena" or rank >= rank_of(kind, i)
 
 static func rank_of(kind: String, i: int) -> int:
 	for r in RANKS.size():
@@ -205,13 +206,25 @@ static func lab(from: WeightLadder) -> WeightLadder:
 	z.dash = true
 	return z
 
+## Открыть в обычном профиле все скины и способности или вернуть как заработано. Ранг, очки и сундуки не трогает.
+func unlock(on: bool) -> void:
+	newer()
+	full = on
+	if not has_helm(helm): helm = 0
+	if not has_core(core): core = 0
+	if not has_metal(metal): metal = 0
+	if not has_suit(suit): suit = 0
+	if not has_cloth(cloth): cloth = 0
+	if not has_trick(trick): trick = -1
+	save()
+
 func jump(n: int) -> void:                       # сразу в эту лигу
 	rank = clampi(n * 2, 0, RANKS.size() - 1)
 	points = RANKS[rank][1]
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure", "full"]
 
 func pack() -> String:
 	var d := {}

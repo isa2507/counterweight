@@ -197,9 +197,14 @@ func _go(what: String) -> void:
 				ladder = WeightLadder.lab(own)
 				hud.menu.ladder = ladder
 				hud.menu.lab.league = WeightLadder.league(own.rank)
+				hud.menu.lab.full = int(own.full)
 				ladder.jump(hud.menu.lab.league)
 			if mode >= 0: start(-1)
 			hud.menu.open("lab")
+		"lab_full":                                          # единственное, что мастерская меняет в настоящей записи
+			if own != null:
+				own.unlock(hud.menu.lab.full == 1)
+				hud.menu.lab.full = int(own.full)
 		"lab_out":
 			ladder = own
 			own = null
