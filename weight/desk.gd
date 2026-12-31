@@ -14,7 +14,7 @@ const SAYS := ["Удар", "Рывок", "Блок", "К ядру"]
 const SAYS_RING := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
 const BALLS := [WeightView.CORE, WeightView.RIBS, WeightView.THORN, WeightView.STONE, WeightView.FACET]
-const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
+const WARM := [[26, 8, true], [26, 0, true], [19, 0, false], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
 var h: WeightHud
 var heads: Texture2D
 var sight: Image                       # четыре прицела в ряд, по 128 px
@@ -354,15 +354,15 @@ func _line(f: Font, y: float, s: Vector2, t: String, size: int, col: Color) -> f
 func _words(p: Weight.Player, s: Vector2) -> void:
 	if h.lesson_total > 0 and h.active:                    # разминка: что делать сейчас, над кнопками
 		var done := h.lesson_done >= h.lesson_total
-		var y := s.y - 206.0
+		var y := s.y - 216.0
 		var w := h.lesson_total * 16.0
 		for i in h.lesson_total:
 			var q := Vector2(s.x / 2 - w / 2 + 8 + i * 16.0, y - 16)
 			_disc(q, 5.5, Color(INK, 0.85))
 			_disc(q, 3.6, EMBER if i < h.lesson_done else (BONE if i == h.lesson_done else Color("5a4f52")))
 		var title := h.lesson_title + ("" if done or h.lesson_progress == "" else "   " + h.lesson_progress)
-		y += _line(h.bold, y, s, title, 22, BONE) + 6
-		_line(h.font, y, s, h._keys(h.lesson_detail), 16, DIM)
+		y += _line(h.bold, y, s, title, 26, BONE) + 6
+		_line(h.font, y, s, h._keys(h.lesson_detail), 19, BONE)
 	elif h.hint != "":
 		var t := h._keys(h.hint)
 		var tall := h.font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, minf(820.0, s.x - 120.0), 18).y

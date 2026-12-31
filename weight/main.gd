@@ -349,6 +349,7 @@ func start(m: int, edge := false) -> void:
 	if opt.has("map"): rules["map"] = int(opt.map)
 	if opt.has("arena"): rules["arena"] = int(opt.arena)
 	elif m < 0: rules["arena"] = randi() % 2
+	elif m == 0 and not knock and WeightView.PC: rules["arena"] = 1      # учиться на спокойном полу, а не среди лавы
 	elif m == 1: rules["arena"] = ladder.arena
 	elif m == 2:
 		var open := range(WeightLadder.ARENAS.size()).filter(ladder.has_arena)
@@ -620,7 +621,7 @@ func _finish(place: int) -> void:
 		elif p.throws >= 4 and p.hits == 0:
 			tip = "Совет: целься туда, где враг будет, а не туда, где он стоит."
 		elif p.dodges == 0 and place > 1:
-			tip = "Совет: береги рывок для раскалённого ядра."
+			tip = "Совет: береги рывок для сильного удара."
 		if sim.pc:
 			menu.lines.append("Точных перехватов: %d" % p.precisions)
 			if last_replay!=null and last_replay.valid():tip=last_replay.coaching(menu.match_stats,place)
@@ -1094,10 +1095,10 @@ func _react() -> void:
 					if sim is Ring: hud.pop("Отбил!" if sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born else "Сшибка")
 					elif e.win == ME:
 						hud.pop("Пробил!")
-						_nudge("pierce", "Твоё раскручено сильнее: оно сбило чужое и летит дальше, но на ступень слабее")
+						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше, но ослаб")
 					elif e.win >= 0:
 						hud.pop("Пробили!")
-						_nudge("pierced", "Чужое раскручено сильнее, такое не сбить. Уходи рывком")
+						_nudge("pierced", "Чужой удар сильнее, такой не сбить. Уходи рывком")
 					elif sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born: hud.pop("Отбил!")
 			"boom":
 				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)
@@ -1179,6 +1180,7 @@ func _react() -> void:
 					_buzz(60)
 					hud.pop(FORGE[e.kind][0])
 					nudge = FORGE[e.kind][1]
+					if sim.rules.block: nudge = nudge.replace("броска силой 2 и 3", "сильных удара")
 					nudge_t = 130
 			"perfect":
 				_sound("precise" if e.get("precise",false) else "perfect", v)
@@ -1247,7 +1249,7 @@ func _react() -> void:
 				elif mine:
 					_sound("pick", -5, [1.12, 0.94, 0.84, 1.26, 1.0][e.kind])
 					var up: int = p.up[e.kind] if e.kind < 3 else 0
-					hud.pop(["Ход +%d%%" % (int(sim.rules.run_up[up]) - 100), "Раскрутка +%d%%" % (int(sim.rules.heat_up[up]) - 100), "Цепь: дальше и быстрее", "Щит", "Починка"][e.kind])
+					hud.pop(["Ход +%d%%" % (int(sim.rules.run_up[up]) - 100), ("Замах быстрее на %d%%" if sim.rules.block else "Раскрутка +%d%%") % (int(sim.rules.heat_up[up]) - 100), "Цепь: дальше и быстрее", "Щит", "Починка"][e.kind])
 			"warn":
 				_sound("press", -4)
 				if mode > 0 and hud.active:
