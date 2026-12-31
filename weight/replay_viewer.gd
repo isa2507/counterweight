@@ -2,14 +2,12 @@ class_name WeightReplayViewer
 extends Node2D
 ## Optional PC review, separate from the live match and from progression.
 signal closed
-const INK:=Color("171412")
-const BONE:=Color("f2e6d3")
-const DIM:=Color("b6a798")
-const LINE:=Color("55463e")
-const NEG:=Color("e56849")
-const POS:=Color("80c9be")
+const INK:=WeightPoster.INK
+const BONE:=WeightPoster.BONE
+const DIM:=Color("a89f8c")
 static var FONT := WeightMenu.SOFIA
 static var BOLD := WeightMenu.SOFIA
+var pal:Dictionary=WeightPoster.PAPERS[0]      # бумага лиги, на чьей арене был бой
 var tape:WeightReplay
 var sim:Weight
 var view:WeightView
@@ -280,13 +278,13 @@ func _time(n:int)->String:
 	var seconds:=n/Weight.TPS
 	return "%d:%02d"%[seconds/60,seconds%60]
 
-func _button(r:Rect2,caption:String,action:String,emph:=false,enabled:=true)->void:
+func _button(r:Rect2,caption:String,action:String,emph:=false,enabled:=true,ink:=INK)->void:
 	var hover:=r.has_point(panel.get_local_mouse_position()) and enabled
-	var c:=Color("d1432e") if emph else (Color("382c26") if hover else Color("2b241f"))
-	if pressed_action==action and hover:c=c.darkened(0.16)
-	panel.draw_rect(r,c if enabled else Color(0.12,0.11,0.10,1))
-	panel.draw_rect(r,LINE if enabled else Color("332c27"),false,1.0)
-	_text(caption,r.get_center(),15,BONE if enabled else DIM,BOLD,0,r.size.x-8)
+	if emph:
+		var c:Color=pal.plate
+		panel.draw_rect(r,c.darkened(0.22) if pressed_action==action and hover else c.lightened(0.10 if hover else 0.0))
+	elif hover:panel.draw_rect(Rect2(r.position.x+14,r.end.y-7,r.size.x-28,3),ink)
+	_text(caption,r.get_center(),18 if emph else 16,BONE if emph else Color(ink,1.0 if enabled else 0.38),WeightMenu.DELA,0,r.size.x-16)
 	if enabled:areas.append([r,action])
 
 func _nearest_mark(at:int)->Dictionary:
@@ -304,10 +302,11 @@ func _paint()->void:
 	var s:=panel.size
 	if s.x<100 or s.y<100:return
 	areas.clear()
+	var arena:=int(tape.rules.get("arena",0))
+	pal=WeightPoster.PAPERS[WeightLadder.HOME.find(arena)]
 	panel.draw_rect(Rect2(0,0,s.x,60),INK)
-	panel.draw_rect(Rect2(0,59,s.x,1),LINE)
-	_text("ПОВТОР БОЯ",Vector2(22,22),24,BONE,BOLD,1)
-	_text(WeightLadder.ARENAS[int(tape.rules.get("arena",0))]+"  /  "+("%d-е место"%tape.finish_place),Vector2(22,46),15,DIM,FONT,1)
+	_text("ПОВТОР",Vector2(22,22),23,BONE,WeightMenu.DELA,1)
+	_text(WeightLadder.ARENAS[arena]+", "+("%d-е место"%tape.finish_place),Vector2(22,46),17,DIM,FONT,1)
 	# Actual health of the fighters on the frame being reviewed.
 	var left:=minf(240.0,s.x*0.25)
 	var right:=s.x-135
@@ -318,17 +317,21 @@ func _paint()->void:
 		var c:=WeightView.TEAM[p.id]
 		var r:=Rect2(x,5,w,48)
 		areas.append([r,"focus_%d"%p.id])
-		if p.id==view.me or r.has_point(panel.get_local_mouse_position()):panel.draw_rect(r,Color("322922"))
-		if p.id==view.me:panel.draw_rect(Rect2(x+4,49,w-8,2),c)
+		if p.id==view.me:panel.draw_rect(Rect2(x+2,54,w-6,6),c)
+		elif r.has_point(panel.get_local_mouse_position()):panel.draw_rect(Rect2(x+2,57,w-6,3),c)
 		var nm:="Ты" if p.id==0 else tape._name(p.id)
-		_text(nm,Vector2(x+w/2,20),15,BONE if p.alive else DIM,BOLD,0,w-5)
+		var x1:=x+5
+		if w>=96:                                    # лицо, как в бою; на узком экране остаётся одно имя
+			WeightPoster.head(panel,int(view.helms[p.id]),Vector2(x+19,29),32,c if p.alive else Color("5a534a"),INK)
+			x1=x+40
+		_text(nm,Vector2(x1,18),17,BONE if p.alive else DIM,BOLD,1,x+w-6-x1)
 		for i in int(sim.rules.hp):
-			var a:=(w-10)/int(sim.rules.hp)
-			panel.draw_rect(Rect2(x+5+i*a,37,a-2,6),c if p.alive and i<p.hp else Color("50433d"))
-	_button(Rect2(s.x-116,10,96,40),"B · Выход" if gamepad_help else "ESC · Выход","close")
+			var a:=(x+w-6-x1)/int(sim.rules.hp)
+			panel.draw_rect(Rect2(x1+i*a,35,a-2,6),c if p.alive and i<p.hp else Color("4a433c"))
+	_button(Rect2(s.x-124,8,108,42),"НАЗАД","close",false,true,BONE)
 	var top:=s.y-155
-	panel.draw_rect(Rect2(0,top,s.x,155),INK)
-	panel.draw_rect(Rect2(0,top,s.x,1),LINE)
+	var fiber:Texture2D=WeightView.sheet("poster/paper")
+	panel.draw_texture_rect_region(fiber,Rect2(0,top,s.x,155),Rect2(0,0,s.x*1.5,232),pal.paper)
 	var at:=drag_at if dragging else (seek_target if seeking!=null else cursor)
 	var m:Dictionary=tape.marks[selected_mark] if selected_mark>=0 and not dragging else _nearest_mark(at)
 	var left_text:="Выбери кадр для разбора"
@@ -338,33 +341,44 @@ func _paint()->void:
 		left_text=("Далее · " if int(m.at)>at else "")+_time(int(m.at))+"  "+str(m.title)
 		detail=str(m.detail)
 		mood=int(m.mood)
-	_text(left_text,Vector2(22,top+19),20,NEG if mood<0 else (POS if mood>0 else BONE),BOLD,1,s.x*0.57)
-	_text(detail,Vector2(22,top+42),14,DIM,FONT,1,s.x*0.56)
+	var bad:Color=pal.mark
+	var dot:=0.0
+	if mood!=0:                                      # тем же цветом стоит риска на линейке
+		panel.draw_rect(Rect2(22,top+14,11,11),bad if mood<0 else INK)
+		dot=19.0
+	_text(left_text,Vector2(22+dot,top+20),22,INK,BOLD,1,s.x*0.57)
+	_text(detail,Vector2(22,top+43),17,INK,FONT,1,s.x*0.56)
 	if seeking!=null:
-		_text("Переход к кадру…",Vector2(s.x-22,top+22),16,DIM,FONT,2)
-	else:_text(_time(at)+" / "+_time(tape.length()),Vector2(s.x-22,top+23),24,BONE,BOLD,2)
+		_text("Переход к кадру…",Vector2(s.x-22,top+22),18,INK,FONT,2)
+	else:_text(_time(at)+" / "+_time(tape.length()),Vector2(s.x-22,top+22),22,INK,WeightMenu.DELA,2)
 	if not tape.marks.is_empty() and s.x>=960:
-		panel.draw_rect(Rect2(s.x-245,top+38,7,7),NEG)
-		_text("Ошибка / урон",Vector2(s.x-232,top+42),12,DIM,FONT,1)
-		panel.draw_rect(Rect2(s.x-132,top+38,7,7),POS)
-		_text("Удачный приём",Vector2(s.x-119,top+42),12,DIM,FONT,1)
+		panel.draw_rect(Rect2(s.x-252,top+39,9,9),bad)
+		_text("ошибка, урон",Vector2(s.x-237,top+44),16,INK,FONT,1)
+		panel.draw_rect(Rect2(s.x-134,top+39,9,9),INK)
+		_text("удачный приём",Vector2(s.x-119,top+44),16,INK,FONT,1)
 	timeline=Rect2(22,top+62,s.x-44,13)
-	panel.draw_rect(timeline,Color("3b322c"))
+	var line:=timeline.position.y+3.0
+	var seconds:=maxi(1,tape.length()/Weight.TPS)
+	var step:=1 if seconds<=90 else 5
+	for n in range(0,seconds+1,step):                # линейка, как в меню: деление - секунда
+		var x:=timeline.position.x+timeline.size.x*float(n*Weight.TPS)/maxf(1,tape.length())
+		panel.draw_rect(Rect2(x,line,2.0 if n%10==0 else 1.0,16.0 if n%10==0 else 7.0),INK)
+	panel.draw_rect(Rect2(timeline.position.x,line-1.5,timeline.size.x,3),INK)
 	var frac:=float(at)/maxf(1,tape.length())
-	panel.draw_rect(Rect2(timeline.position,Vector2(timeline.size.x*frac,timeline.size.y)),Color("a07b62"))
+	panel.draw_rect(Rect2(timeline.position.x,line-7,timeline.size.x*frac,7),bad)
 	for q in tape.marks:
+		if q.mood==0:continue
 		var xx:=timeline.position.x+timeline.size.x*float(q.at)/maxf(1,tape.length())
-		var c:=NEG if q.mood<0 else (POS if q.mood>0 else DIM)
-		panel.draw_rect(Rect2(xx-1,timeline.position.y-4,2,timeline.size.y+8),c)
-	var head:=timeline.position+Vector2(timeline.size.x*frac,timeline.size.y/2)
-	panel.draw_rect(Rect2(head-Vector2(3,12),Vector2(6,24)),BONE)
-	var bw:=minf(132.0,(s.x-70)/6.0)
+		panel.draw_rect(Rect2(xx-2,line-11,4,24),bad if q.mood<0 else INK)
+	var head:=Vector2(timeline.position.x+timeline.size.x*frac,line)
+	panel.draw_colored_polygon(PackedVector2Array([head+Vector2(0,2),head+Vector2(9,20),head+Vector2(-9,20)]),bad)
+	var bw:=minf(168.0,(s.x-70)/6.0)
 	var gap:=8.0
 	var x0:=s.x/2-(6*bw+5*gap)/2
 	var y:=top+91
-	var buttons:=[["К началу","start"],["‹ Событие","prev"],["Пауза" if playing or seeking!=null and resume_after_seek else "Смотреть","toggle"],["Событие ›","next"],["%.1f×"%RATES[rate_index],"speed"],["Крупно" if not view.close_camera else "Обзор","camera"]]
+	var buttons:=[["В НАЧАЛО","start"],["‹ СОБЫТИЕ","prev"],["ПАУЗА" if playing or seeking!=null and resume_after_seek else "СМОТРЕТЬ","toggle"],["СОБЫТИЕ ›","next"],[["МЕДЛЕННО","ОБЫЧНО","БЫСТРО"][rate_index],"speed"],["КРУПНО" if not view.close_camera else "ВСЯ АРЕНА","camera"]]
 	for i in buttons.size():
 		var enabled:=(_event_index(false)>=0 if i==1 else (_event_index(true)>=0 if i==3 else true))
 		_button(Rect2(x0+i*(bw+gap),y,bw,40),buttons[i][0],buttons[i][1],i==2,enabled)
-	var help:="A · воспроизведение    ← → · 5 секунд    ↑ ↓ · события    X · скорость    Y · камера    LB/RB · боец" if gamepad_help else "SPACE · воспроизведение    ← → · 5 секунд    ↑ ↓ · события    V · камера    1–8 · боец"
-	_text(help,Vector2(s.x/2,s.y-11),12,DIM,FONT,0,s.x-20)
+	var help:="A смотреть     ← → на 5 секунд     ↑ ↓ события     X скорость     Y камера     LB, RB боец" if gamepad_help else "Пробел смотреть     ← → на 5 секунд     ↑ ↓ события     V камера     1-8 боец     Esc назад"
+	_text(help,Vector2(s.x/2,s.y-12),16,INK,FONT,0,s.x-20)

@@ -372,7 +372,7 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 	if h.big_t > 0:
 		var round_ := h.duel_round > 0 and h.big.begins_with("РАУНД ")
 		var k := 1.0 + 0.45 * pow(maxf(0.0, 1.0 - (h.big_len - h.big_t) / 0.15), 2)
-		if h.big_at == 0.0:                              # не закрывать собой бойца: он ищет себя глазами
+		if h.big_at == 0.0 or h.big_len - h.big_t < 0.07:      # не закрывать собой бойца: он ищет себя глазами. Первые кадры камера ещё встаёт на место
 			var y := s.y * 0.25
 			h.big_at = 0.30 if round_ else 0.62 if absf(h.spot.x - s.x / 2) < 320.0 and absf(h.spot.y - y) < 120.0 else 0.25
 		on_.draw_set_transform(Vector2(s.x / 2, s.y * h.big_at), 0, Vector2(k, k))

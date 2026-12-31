@@ -1,5 +1,5 @@
 #!/bin/bash
-# Вся печатная графика «Противовеса» заново: art/weight/print/make.sh [men|small|arenas|poster]; без слова - всё. Около 5 минут на 4 ядрах.
+# Вся печатная графика «Противовеса» заново: art/weight/print/make.sh [men|small|arenas|poster]; без слова - всё. Около 3 минут на 4 ядрах.
 # Нужен python с bpy (Blender), numpy, scipy, pillow: PY=/путь/к/python. Снимки моделей складываются в PRINT_TMP (по умолчанию /tmp/print).
 # 1) модели снимаются в Blender: snap.py (вещи арен и боец сверху), hero.py (боец для афиши)
 # 2) снимки становятся оттиском: ink.py (бой, краски лиги) и engrave.py (гравюра афиши)
@@ -25,7 +25,7 @@ top tail t/t_tail"; for i in 0 1 2 3 4 5 6 7 8; do echo "top helm$i t/h$i"; done
 	"$PY" sheets.py men
 fi
 if [ "$what" = all ] || [ "$what" = poster ]; then
-	printf '%s\n' suit0 suit1 suit2 suit3 suit4 cloth helm0 helm1 helm2 helm3 helm4 helm5 helm6 helm7 helm8 ball0 ball1 ball2 ball3 ball4 chest0 chest1 | xargs -P 4 -I{} "$PY" hero.py {} "$PRINT_TMP/f" 190 > /dev/null
+	printf '%s\n' suit0 suit1 suit2 suit3 suit4 cloth helm0 helm1 helm2 helm3 helm4 helm5 helm6 helm7 helm8 ball0 ball1 ball2 ball3 ball4 chest0 chest1 | xargs -P 4 -I{} sh -c '"$PY" hero.py {} "$PRINT_TMP/f" 190 > "$PRINT_TMP/f/{}.log" 2>&1 || echo "не снялось: {}"'
 	"$PY" parts.py "$PRINT_TMP/f"
 fi
 "$PY" signs.py
