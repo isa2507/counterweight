@@ -120,6 +120,7 @@ static func tick(s: Weight, p: Weight.Player, inp: Array) -> void:
 		p.trick_cd -= 1
 		if p.trick_cd == 0 and p.uses > 0: s.events.append({"e": "trick_ready", "p": p.id, "x": p.x, "y": p.y})
 	if p.armed > 0:
+		if p.core == p.id: s.cores[p.id].heat = mini(s.cores[p.id].heat, int(s.rules.steps[1]) - 300)      # особый бросок не раскручивается
 		p.armed -= 1
 		if p.armed == 0: s.events.append({"e": "trick_off", "p": p.id, "kind": p.trick, "x": p.x, "y": p.y})
 	if p.mirror > 0:

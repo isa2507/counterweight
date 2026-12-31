@@ -180,5 +180,10 @@ def epic():                                           # великан: тот �
     strip('omen_2','ceh',(('ep_loco',0,0,512,dict(iron=.62,per=11,line=1.8,knock=4,cols=dict(d=(206,192,152),t=(206,192,152),a=(198,164,78),k=(24,20,22)),depth=420)),('ep_wagon',0,512,512,dict(iron=.60,per=11,line=1.8,knock=4,cols=dict(d=(206,192,152),a=(198,164,78),k=(24,20,22)),depth=420)),('ep_rail',1024,512,512)),1280,1024,per=9)
     strip('omen_0','gor',(('ep_lava',0,0,960),),960,960)
     strip('omen_1','cop',(('ep_pipe',0,0,320),('ep_pipe2',320,0,320)),640,320)
+def trick():                                          # вещи способностей: чёрное железо, кость и холодная медь
+    B=dict(iron=.66,per=12,line=1.9,knock=5,cols=dict(MANC,a=(126,208,204),l=(226,240,238),k=(24,20,22)),depth=420); C=512; sh=np.zeros((C*2,C*3,4),np.float32)
+    for i,(n,z) in enumerate((('tr_hook',500),('tr_snare',500),('tr_snap',500),('tr_slab',500),('tr_clasp',500),('tr_mirror',500))):
+        a=np.rot90(print_('e/'+n,None,z,**dict(B,iron=.84 if n in('tr_slab','tr_clasp') else .66)),1); o=(C-z)//2; sh[i//3*C+o:i//3*C+o+z,i%3*C+o:i%3*C+o+z]=a
+    save(sh,R+'rich/trick.webp')
 w=sys.argv[1]
-{'men':men,'small':small,'epic':epic}[w]() if w in('men','small','epic') else (floor(w),deep(w),kit(w))
+{'men':men,'small':small,'epic':epic,'trick':trick}[w]() if w in('men','small','epic','trick') else (floor(w),deep(w),kit(w))

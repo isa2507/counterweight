@@ -738,7 +738,7 @@ func _edges(s: Vector2) -> void:
 	var best := -1
 	var gap := 1e18
 	for q in sim.players:
-		if q.id == 0 or not q.alive: continue
+		if q.id == 0 or not q.alive or view.magic.veiled[q.id]: continue
 		if desk and q.core == q.id and sim.cores[q.id].heat > int(sim.rules.steps[1]) + 600 and sim.rules.block and not seen_.has_point(view.on_screen(view.pos(q.id))) and absi(Weight.turn(Weight.angle(p.x - q.x, p.y - q.y) - q.way())) < 200 and sim.near(p, q.x, q.y, 90000):
 			_arrow(view.on_screen(view.pos(q.id)), s, WeightView.FATAL, 20.0 + 4.0 * sin(Time.get_ticks_msec() / 60.0))      # из-за края экрана целятся насмерть
 			return

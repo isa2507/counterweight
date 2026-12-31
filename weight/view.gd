@@ -192,6 +192,7 @@ func start(s: Weight) -> void:
 	abyss.region_rect = Rect2(Vector2.ZERO, (Vector2(s.W, s.H) + SEA * 2.0) * deep)
 	_shore()
 	epic.start()
+	magic.start()
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	ebb.clear(); parry.clear()
@@ -263,6 +264,7 @@ func sync() -> void:
 			if v.length() > 0.055 and leg[i].length() > 0.055 and v.dot(leg[i]) < 0.15 * v.length() * leg[i].length(): _smoke(cur[i] - v * 2.0, 1, 0.42)
 			if v.length() > 0.055: leg[i] = v
 	epic.tick()
+	magic.tick()
 	_react()
 
 func pos(i: int) -> Vector2:
@@ -669,6 +671,7 @@ func _process(dt: float) -> void:
 		return
 	clock += dt
 	epic.pass_time(dt)
+	magic.age(dt)
 	shake = maxf(0, shake - dt * (0.25 + shake * 3.0))
 	for i in sim.PLAYERS:
 		flash[i] = maxf(0, flash[i] - dt * 5.0)
@@ -848,7 +851,10 @@ func on_screen(at: Vector2) -> Vector2: return world.position + at * world.scale
 
 var men: Texture2D
 var epic := Epic.new(self)            # великан и события арен
-func _paint_epic(l: Node2D) -> void: epic.over(l)
+var magic := Show.new(self)           # способности
+func _paint_epic(l: Node2D) -> void:
+	epic.over(l)
+	magic.over(l)
 func _paint_gates(l: Node2D) -> void: epic.gates(l)
 var blown := {}
 const BIG := 1.16
@@ -1037,6 +1043,7 @@ func _paint_signals(l: Node2D) -> void:
 		arc(l, Vector2.ZERO, 1.05, -PI / 2, -PI / 2 + TAU * k, Color("f0d596"), 0.09, 36)
 	for i: int in sim.forges: _shop(l, i)
 	epic.signals(l)
+	magic.floor_(l)
 	_lanes(l)
 	l.draw_set_transform(Vector2.ZERO)
 	var p := sim.players[me]
@@ -1150,6 +1157,13 @@ func _lanes(l: Node2D) -> void:
 			if on >= 0 and way.pts.size() > 1:
 				aim_dir = (way.pts[-1] - way.pts[-2]).normalized()
 				aim_power = power
+			if p.armed > 0:                            # особый бросок: полоса холодная, у веера их три
+				for q: int in ([-1, 1] if p.trick == Trick.TRIPLE else []):
+					var more_: PackedVector2Array = sim.lane(p, (to + q * Trick.FAN) & (Weight.N - 1), 1).pts
+					more_[0] = pos(p.id) * Weight.U
+					_lane(l, more_, Show.VOLT, 0.34, true)
+				_lane(l, way.pts, Show.VOLT, 0.60 if on >= 0 else 0.45, true)
+				continue
 			_blow(l, way.pts, sim.mark(p, power), trace(power), 0.24)
 			_lane(l, way.pts, trace(power), 0.54 if on >= 0 else 0.40, true)
 			for i: int in way.crates:
@@ -1289,6 +1303,7 @@ func _paint_blocks(l: Node2D) -> void:
 		var k := sim.cells[i]
 		if k == Weight.FREE or k == Weight.HOLE: continue
 		if k == Weight.PILLAR and not sim.boxes.is_empty() and epic.boxed(i): continue
+		if k == Weight.PILLAR and not sim.tricks.is_empty() and magic.slab(l, i): continue
 		var at := at_cell(i)
 		var up := 1.0
 		if not quakes.is_empty():
@@ -1317,14 +1332,15 @@ func _paint_actors(l: Node2D) -> void:
 		if _shown(c):
 			put(l, SHADOW, ball(i) + (Vector2(0.24, 0.3) if c.state == Weight.BACK or c.state == Weight.DRAG else Vector2(0.1, 0.13)), 0, 0.72, Color(1, 1, 1, 0.8))
 	for p in sim.players:
-		if (p.alive or p.wreck > 0) and p.fall == 0: put(l, SHADOW, pos(p.id) + Vector2(0.12, 0.16), 0, MAN * 1.42)
+		if (p.alive or p.wreck > 0) and p.fall == 0 and not magic.veiled[p.id]: put(l, SHADOW, pos(p.id) + Vector2(0.12, 0.16), 0, MAN * 1.42)
 	for c in sim.cores:                              # цепь всегда идёт к тому, кто держит ядро
 		var p := sim.players[c.by]
-		if p.alive and c.state != Weight.HOLD:
+		if p.alive and c.state != Weight.HOLD and not magic.veiled[p.id]:
 			_rope(l, pos(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
 	for i in sim.PLAYERS: if sim.cores[i].state != Weight.HOLD: _core(l, i)
+	magic.actors(l)
 	for p in sim.players:
-		if p.alive or p.wreck > 0: _man(l, p)
+		if (p.alive or p.wreck > 0) and not magic.veiled[p.id]: _man(l, p)
 	for i in sim.PLAYERS: if sim.cores[i].state == Weight.HOLD: _core(l, i)
 	l.draw_set_transform(Vector2.ZERO)
 
@@ -1339,7 +1355,7 @@ func _paint_signs(l: Node2D) -> void:
 			if part <= 0.0: hoop(l, atlas, pos(p.id), r + 0.03 * pulse(14.0), Color(1.0, 0.24, 0.10, 0.75 + 0.25 * pulse(14.0)), true)
 			else: arc(l, pos(p.id), r, -PI / 2, -PI / 2 + TAU * part, plating(part), 0.075, maxi(3, int(16 * part)))
 	for p in sim.players:
-		if not p.alive: continue
+		if not p.alive or magic.veiled[p.id]: continue
 		if p.forge >= 0: put(l, DIAL, pos(p.id), clock * 0.7, 1.02, Color(TINT[p.forge], 0.55))      # перекован: разорванное кольцо цвета приёма
 		if p.tied > 0:                                 # промахнулся: цепь держит, сейчас по нему бьют больнее
 			var k: float = p.tied / float(sim.rules.whiff)
@@ -1349,12 +1365,13 @@ func _paint_signs(l: Node2D) -> void:
 			l.draw_set_transform(Vector2.ZERO)
 			arc(l, pos(p.id), 0.70, -PI / 2, -PI / 2 + TAU * k, BONE, 0.07, 20)
 	for p in sim.players:                            # на цепи ядро великана: светлая дуга тает двадцать секунд
-		if not p.alive or p.titan <= 0: continue
+		if not p.alive or p.titan <= 0 or magic.veiled[p.id]: continue
 		l.draw_set_transform(Vector2.ZERO)
 		arc(l, pos(p.id), 1.14, 0, TAU, Color("161415", 0.75), 0.17, 40)
 		arc(l, pos(p.id), 1.14, -PI / 2, -PI / 2 + TAU * maxf(0.02, p.titan / float(sim.rules.titan[0])), BONE if p.titan > 240 or p.titan % 20 > 8 else Color("8a8079"), 0.09, 40)
-	for i in sim.PLAYERS: _heat(l, i)
+	for i in sim.PLAYERS: if _shown(sim.cores[i]): _heat(l, i)
 	for p in sim.players:
+		if magic.veiled[p.id]: continue
 		if sim.rules.block:
 			if p.alive and p.tired > 0 and p.tied == 0: _winded(l, p)
 			if p.alive and p.grab > 0: _aegis(l, p)
@@ -1399,12 +1416,14 @@ func _aegis(l: Node2D, p: Weight.Player) -> void:
 func _bars(l: Node2D) -> void:
 	var n := int(sim.rules.hp)
 	l.draw_set_transform(Vector2.ZERO)
-	for p in sim.players:
-		if not p.alive or p.fall > 0: continue
+	var who := []
+	for p in sim.players: if p.alive and p.fall == 0 and not magic.veiled[p.id]: who.append([p.id, pos(p.id)])
+	for q: Array in who + magic.doubles():            # у двойника полоска как у хозяина
+		var p := sim.players[q[0]]
 		var wide := 1.24 if p.id == me else 1.06
 		var high := 0.15 if p.id == me else 0.13
-		var at := pos(p.id) + Vector2(-wide / 2, -1.02 - high)
-		if at.y < sim.y0 / float(Weight.U) - 1.3: at.y = pos(p.id).y + 0.95
+		var at: Vector2 = q[1] + Vector2(-wide / 2, -1.02 - high)
+		if at.y < sim.y0 / float(Weight.U) - 1.3: at.y = q[1].y + 0.95
 		var col := TEAM[p.id].lightened(0.18)
 		if p.id == me: l.draw_rect(Rect2(at, Vector2(wide, high)).grow(0.085), BONE)      # свою видно по светлой рамке
 		l.draw_rect(Rect2(at, Vector2(wide, high)).grow(0.045), Color("161415"))
@@ -1435,7 +1454,7 @@ func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -
 		l.draw_line(m - e, m + e, col.lightened(0.28) if i % 2 else col.darkened(0.15), (0.082 if i % 2 else 0.055) * fat)
 
 ## Ядро выбитого бойца пропадает с поля, как только перестало быть опасным.
-func _shown(c: Weight.Core) -> bool: return sim.players[c.id].alive or c.live()
+func _shown(c: Weight.Core) -> bool: return (sim.players[c.id].alive or c.live()) and not (magic.veiled[c.by] and not c.hits())
 
 ## Ядро. Тёмное безвредно, цветное бьёт.
 func _core(l: Node2D, i: int) -> void:
@@ -1643,6 +1662,7 @@ func _paint_fire(l: Node2D) -> void:
 			arc(l, r.p, wide, 0, TAU, r.c, 0.085 * (1.0 - k), n)
 			continue
 		put(l, RING, r.p, 0, r.s * (1.0 - pow(1.0 - k, 3)) / 0.7, Color(r.c, (1.0 - k) * 0.55))
+	magic.clouds(l)
 	l.draw_set_transform(Vector2.ZERO)
 
 func _paint_walls(l: Node2D) -> void:

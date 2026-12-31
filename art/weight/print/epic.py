@@ -128,6 +128,49 @@ def ep_lava():                                      # выплеск лавы: �
         x,y=R[i]; 
         if i and math.hypot(x-R[last][0],y-R[last][1])<.36: continue
         last=i; prism([(x+a,y+b) for a,b in ngon(6,random.uniform(.20,.31),i,.22)],-.05,random.uniform(.12,.22),OBS,.72,(x,y),.015)
+# ---------- вещи способностей: чёрное железо с холодной медью ----------
+def tr_hook():                                      # гарпун: гранёное жало, два зубца назад, обойма и кольцо цепи; смотрит на -y
+    global W_,H_; W_=H_=3.0
+    prism([(0,-1.28),(.34,-.34),(.20,-.12),(-.20,-.12),(-.34,-.34)],-.16,.20,IRON,.42,(0,-.5),.03)
+    for q in(-1,1): prism([(q*.22,-.40),(q*.86,.30),(q*.62,.36),(q*.16,.02)],-.10,.14,IRON,.72,(q*.42,.02),.03)
+    tube([V(0,-.14,0),V(0,.92,0)],[(.15,.15)]*2,IRON,nv=16)
+    for y in(.04,.30,.56): tor(V(0,y,0),.17,.055,COPPER,(math.pi/2,0,0))
+    tor(V(0,1.10,.02),.20,.075,EDGE,(0,0,0)); box(V(0,-.72,.17),(.05,.62,.05),EDGE,bev=.01)
+def jaw_(open_):                                    # капкан: две дуги с зубьями, пластина посередине, две пружины
+    global W_,H_; W_=H_=3.0
+    for q in(-1,1): box(V(q*1.08,0,-.06),(.50,.26,.10),IRON,bev=.04); tor(V(q*1.16,0,.02),.15,.055,COPPER,(0,0,0)); ball(V(q*.88,0,.04),.09,EDGE)
+    if open_:
+        tor(V(0,0,0),.80,.085,IRON,(0,0,0)); cyl(V(0,0,-.02),.30,.10,IRON,bev=.03,v=8); tor(V(0,0,.05),.22,.045,COPPER,(0,0,0)); ball(V(0,0,.07),.08,EDGE)
+        for q in(-1,1): box(V(0,q*.53,-.05),(.10,.50,.06),IRON,bev=.02)
+        for k in range(16):
+            if k%8==0: continue
+            g=math.tau*k/16; bpy.ops.mesh.primitive_cone_add(radius1=.115,radius2=.01,depth=.40,location=(math.cos(g)*.66,math.sin(g)*.66,.10),vertices=12); o=bpy.context.object; done(o,BONE); o.rotation_mode='QUATERNION'; o.rotation_quaternion=V(0,0,1).rotation_difference(V(-math.cos(g),-math.sin(g),.35).normalized())
+    else:
+        for q in(-1,1):
+            tube([V(-.86,0,.05),V(-.60,q*.17,.26),V(0,q*.24,.36),V(.60,q*.17,.26),V(.86,0,.05)],[(.10,.10)]*5,IRON,nv=24)
+            for k in range(-3,4):
+                x=k*.21+(.05 if q>0 else -.05); bpy.ops.mesh.primitive_cone_add(radius1=.09,radius2=.01,depth=.42,location=(x,q*.07,.40),vertices=12); o=bpy.context.object; done(o,BONE); o.rotation_mode='QUATERNION'; o.rotation_quaternion=V(0,0,1).rotation_difference(V(0,-q,.18).normalized())
+def tr_snare(): jaw_(True)
+def tr_snap(): jaw_(False)
+def tr_slab():                                      # железная стена: щит на клетку, рама, косынки, заклёпки
+    global W_,H_; W_=H_=2.4
+    box(V(0,0,0),(1.90,1.90,.50),IRON,bev=.06); frame(1.90,.24,.14,.30,EDGE,.03); n=len(made)
+    for q in(-1,1): box(V(0,0,.30),(2.05,.20,.10),COPPER,(0,0,q*math.pi/4),.02)
+    cyl(V(0,0,.36),.34,.16,IRON,bev=.04,v=8); cyl(V(0,0,.46),.17,.10,COPPER,bev=.03,v=6); corners(.80,.40,.085,EDGE)
+    for a in(-1,1):
+        for b in(-.27,.27): ball(V(a*.80,b,.40),.055,EDGE); ball(V(b,a*.80,.40),.055,EDGE)
+def tr_clasp():                                     # ошейник связки: кольцо вокруг бойца, замок впереди
+    global W_,H_; W_=H_=4.0
+    tor(V(0,0,0),1.32,.12,IRON,(0,0,0),(1,1,1.4))
+    for k in range(12): g=math.tau*(k+.5)/12; ball(V(math.cos(g)*1.32,math.sin(g)*1.32,.14),.055,EDGE)
+    prism([(-.32,-1.72),(.32,-1.72),(.38,-1.20),(-.38,-1.20)],-.16,.24,IRON,.90,(0,-1.45),.05); cyl(V(0,-1.46,.26),.13,.10,COPPER,bev=.02,v=6); tor(V(0,-1.80,.04),.16,.06,EDGE,(0,0,0))
+    box(V(0,1.32,.04),(.46,.34,.26),COPPER,bev=.05)
+def tr_mirror():                                    # зеркало: восемь полированных пластин в железной оправе вокруг бойца
+    global W_,H_; W_=H_=4.4
+    for k in range(8):
+        g=math.tau*(k+.5)/8; u=V(math.cos(g),math.sin(g),0); w=V(-u.y,u.x,0); f=lambda r,t:(u.x*r+w.x*t,u.y*r+w.y*t)
+        prism([f(1.42,-.52),f(1.42,.52),f(1.86,.68),f(1.86,-.68)],-.10,.12,IRON,.98,(u.x*1.6,u.y*1.6),.03); prism([f(1.50,-.44),f(1.50,.44),f(1.78,.55),f(1.78,-.55)],.12,.18,ICE2,.96,(u.x*1.64,u.y*1.64),.02)
+        g=math.tau*k/8; ball(V(math.cos(g)*1.70,math.sin(g)*1.70,.12),.10,COPPER)
 globals()[WHAT]()
 area((0,0,14),(0,0,0),5.0,1250,(.97,.97,1))
 shoot(OUT,PCT,IDS,90,(0,0,0),W_,H_,.75)
