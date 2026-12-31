@@ -1,6 +1,7 @@
 extends Node
 ## Обновление приложения: спросить номер версии, скачать новую и запустить уже её. Нет сети - играем в ту, что есть.
 ## Классов игры здесь нет намеренно: они не должны загрузиться раньше новой версии.
+## Сразу после обновления в памяти остаётся прежний update.gd, а игра уже новая: из неё можно звать только fine и ask. Новое - в renew.gd.
 const FEED := "https://raw.githubusercontent.com/isa2507/counterweight/main/app/"      # телефон; пусто - обновлений нет
 const FEED_PC := "https://raw.githubusercontent.com/isa2507/counterweight/pc/"           # компьютер: лежит рядом с архивами (pc/build.sh). В магазине обновляет магазин: там сделать пустым
 const DIR := "user://update"
@@ -208,19 +209,6 @@ static func fine() -> void:
 	s.save(STATE)
 	for f in DirAccess.get_files_at(DIR):
 		if f.ends_with(".pck") and f != "%d.pck" % int(s.get_value("pack", "build", 0)): DirAccess.remove_absolute(DIR + "/" + f)
-
-## Почему в прошлый раз не обновились: {build, why}; пусто - всё в порядке.
-static func missed() -> Dictionary:
-	var s := ConfigFile.new()
-	if s.load(STATE) != OK or not s.has_section("miss"): return {}
-	return {"build": int(s.get_value("miss", "build", 0)), "why": str(s.get_value("miss", "why", ""))}
-
-## Кнопка «Обновить»: попробовать заново с чистого листа, даже если эта версия уже не запускалась.
-static func again() -> void:
-	var s := ConfigFile.new()
-	s.load(STATE)
-	s.set_value("pack", "bad", 0)
-	s.save(STATE)
 
 ## Приложение вернули на экран, не закрывая: нет ли новой версии. Встанет она при следующем запуске.
 static func ask(host: Node, own: int, then: Callable) -> void:

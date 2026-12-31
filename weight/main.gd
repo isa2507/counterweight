@@ -96,7 +96,7 @@ func _ready() -> void:
 	if WeightView.PC: hud.easel = WeightDesk.new(hud)
 	if not OS.has_feature("web"):
 		get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
-		var miss: Dictionary = UPDATE.missed()
+		var miss: Dictionary = RENEW.missed()
 		if not miss.is_empty():                          # при запуске не дождались: спросим ещё раз, уже не задерживая
 			if int(miss.build) > int(WeightMenu.VERSION):
 				hud.menu.newer = miss.build
@@ -232,7 +232,7 @@ func _go(what: String) -> void:
 		"resume": _resume()
 		"exit_confirm": _quit_cleanly()
 		"renew":                                             # закрыться и открыться: новую версию ставит первый экран
-			UPDATE.again()
+			RENEW.again()
 			OS.set_restart_on_exit(true, OS.get_cmdline_args())
 			_quit_cleanly()
 		"retry_practice":
@@ -264,6 +264,7 @@ func _fresh(n: int) -> void:
 	hud.menu.queue_redraw()
 
 const UPDATE := preload("res://weight/update.gd")
+const RENEW := preload("res://weight/renew.gd")
 var asked := 0                   # когда последний раз спрашивали о новой версии
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and OS.has_feature("pc") and is_node_ready():
