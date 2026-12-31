@@ -279,7 +279,7 @@ func _ability(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core)
 		var eta := _impact(p, c, Weight.CR + Weight.PR + 2500)
 		var key := "m%d:%d" % [c.id, c.born]
 		if eta < 0.0 or not _once(key, (0.30 + 0.60 * skill) * (1.0 if c.power >= 2 else 0.3)): return false
-		if not _said.has(key + "t"): _said[key + "t"] = clampf(rng.randfn(9.0, lerpf(9.0, 3.0, skill)), 0.0, 30.0)
+		if not _said.has(key + "t"): _said[key + "t"] = clampf(rng.randfn(8.0, lerpf(10.0, 5.0, skill)), 0.0, 30.0)
 		trick_aim = p.face
 		return eta <= float(_said[key + "t"])
 	if sim.tick < trick_at: return false
@@ -299,7 +299,7 @@ func _ability(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core)
 	match p.trick:
 		Trick.BANK: if ready and d < 52000: luck = 0.05 if _to >= 0 else 0.22
 		Trick.TRIPLE: if ready and d < 31000: luck = 0.10 + (0.25 if int(state[SHP]) == 1 else 0.0)
-		Trick.SWAP: if ready and d < 42000 and _clear(sim, p, to): luck = 0.40 if stuck else (0.14 if hot.has(here) or int(state[SHP]) == 1 or _remaining(sim, state, SDASH_CD) > 20 else 0.015) if d < 34000 else 0.0
+		Trick.SWAP: if ready and d < 42000 and _clear(sim, p, to): luck = 0.60 if stuck else (0.16 if hot.has(here) or int(state[SHP]) == 1 or _remaining(sim, state, SDASH_CD) > 40 else 0.004) if d < 30000 else 0.0
 		Trick.HOOK:
 			if ready and not full and d > 18000 and d < 56000 and _clear(sim, p, to):
 				luck = 0.45 if stuck else 0.0 if d > 42000 else 0.14 if _remaining(sim, state, SDASH_CD) > 20 else 0.015
@@ -913,7 +913,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		# Стиль важнее скрытой общей меты: Колокол действительно копит 3, Шип не копит.
 		# Чужое пойманное ядро остаётся исключением: от него надо избавиться.
 		var permitted := not pc or p.core != me or float(load_[lv - 1]) > 0.0 or p.armed > 0
-		sure = sure or p.armed > 0 and (p.trick != Trick.SWAP or p.armed < 60)      # рокировку бережёт до верного броска
+		sure = sure or p.armed > 0 and (p.trick != Trick.SWAP or p.armed < Trick.ARMED - 45)      # рокировку придержит на миг до верного броска, но не стоит с ней
 		var bite: int = sim.rules.hurt[lv - 1]
 		var signature := not pc or float(load_[2]) < 3.0 or lv >= 3 or p.armed > 0
 		if pc and foe != null:
