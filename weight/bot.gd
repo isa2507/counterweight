@@ -455,7 +455,7 @@ static func tide(second: float) -> float:
 	return 1.0
 
 func _fury(sim: Weight) -> float:
-	if not pc or sim.PLAYERS != 8 or sim.duel > 0: return 1.0
+	if not pc or sim.PLAYERS != 8 or sim.duel > 0 or sim.players[me].titan > 60: return 1.0      # с ядром великана не прячутся: времени двадцать секунд
 	var left := 0
 	for q in sim.players: left += int(q.alive)
 	var war := 0.4 if sim.giant != null and sim.giant.alive() else 1.0      # пока великан на поле, всем есть чем заняться
