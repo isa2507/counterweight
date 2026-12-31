@@ -1,0 +1,2 @@
+cd /tmp/claude-0/s/708568244548/scratchpad/chibi3; mkdir -p r
+printf '%s\n' "diver 24 r/diver" "ringer -24 r/ringer" "clock 20 r/clock" "convict 18 r/convict" "saw -22 r/saw" "diver 200 r/diverB" "b_mine 10 r/b_mine" "b_bell 0 r/b_bell" "b_clock 0 r/b_clock" "b_convict 20 r/b_convict" "b_saw 0 r/b_saw" | grep "${1:-.}" | xargs -P 4 -I{} sh -c '/opt/bl/v/bin/python model.py {} 2>&1 | grep -A3 Error'
