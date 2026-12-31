@@ -70,6 +70,7 @@ var cloth := 0
 var skins := []                       # что выпало из сундуков, строками: WeightSkins
 var chests := 0                       # ещё не открытые сундуки
 var sure := 0                         # из них те, где точно способность: вещи кончились раньше
+var taught := []                     # какие уроки туториала отработаны
 var full := false                     # всё из доспехов открыто переключателем мастерской; заработанное в skins и taken при этом не меняется
 var hearth := false                   # «Сердце горна» было открыто всем до версии 20: открытое не отнимаем
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
@@ -179,6 +180,12 @@ func grant() -> bool:
 	sure += 1
 	return true
 
+## Урок туториала отработан: рядом с ним встанет галочка.
+func learn(id: String) -> void:
+	if taught.has(id): return
+	taught.append(id)
+	save()
+
 ## Первая способность достаётся каждому, но какая - решает лотерея: у всех двенадцати шанс равный. Остальные из сундуков.
 func owed() -> bool: return not full and not all and not WeightSkins.crafts().is_empty() and crafts().size() == WeightSkins.crafts().size()
 
@@ -238,7 +245,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure", "full"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth", "trick", "sure", "full", "taught"]
 
 func pack() -> String:
 	var d := {}
@@ -269,8 +276,8 @@ func unpack(t: String) -> bool:
 	for k: String in KEYS:
 		if not d.has(k): continue
 		var now = get(k)
-		if k == "skins":                         # незнакомые вещи из новой версии не выбрасываем
-			if d[k] is Array: skins = d[k].filter(func(w: Variant) -> bool: return w is String and w.length() < 24).slice(0, 400)
+		if k == "skins" or k == "taught":        # незнакомое из новой версии не выбрасываем
+			if d[k] is Array: set(k, d[k].filter(func(w: Variant) -> bool: return w is String and w.length() < 24).slice(0, 400))
 		elif now is Array:
 			if d[k] is Array and d[k].size() == now.size():
 				var fixed:= []

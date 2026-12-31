@@ -27,6 +27,7 @@ var opt := {}
 var lesson := 0
 var thump := 0                         # до следующего удара сердца в финале
 var precision_drill := false
+var practice: WeightPractice         # «Попробовать» из туториала: разминка на одном приёме
 var fresh := true            # первый бой: показать подсказку
 var streak := 0
 var felled := {}                 # кого выбил я, пока тело ещё летит: что крикнуть
@@ -176,6 +177,12 @@ func _layout() -> void:
 	hud.nook = 30.0 if opt.has("notch") or OS.has_feature("mobile") and not OS.has_feature("web") and DisplayServer.get_display_safe_area().position.x > 0 else 0.0
 
 func _go(what: String) -> void:
+	if what.begins_with("try_"):
+		for l: Dictionary in WeightLessons.all():
+			if l.id == what.trim_prefix("try_"): practice = WeightPractice.new(l, ladder.arena)
+		precision_drill = false
+		start(0)
+		return
 	match what:
 		"replay": _open_replay()
 		"fight": start(1)
@@ -183,12 +190,15 @@ func _go(what: String) -> void:
 		"play_edge": start(2, true)
 		"duel": _new_duel()
 		"drill":
+			practice = null
 			precision_drill = false
 			start(0)
 		"precision_drill":
+			practice = null
 			precision_drill = true
 			start(0)
 		"drill_edge":
+			practice = null
 			precision_drill = false
 			start(0, true)
 		"home": start(-1)
@@ -215,7 +225,15 @@ func _go(what: String) -> void:
 		"resume": _resume()
 		"exit_confirm": _quit_cleanly()
 		"retry_practice":
-			if mode==0 and paused:start(0,knock)
+			if mode==0 and paused:
+				if practice != null: practice.got = 0
+				start(0,knock)
+		"to_school", "next_school":                          # из пробы назад к урокам, на тот же или на следующий
+			var all := WeightLessons.all()
+			for n in all.size():
+				if practice != null and all[n].id == practice.lesson.id: hud.menu.topic = mini(n + int(what == "next_school"), all.size() - 1)
+			start(-1)
+			hud.menu.open("school")
 		"quit":
 			paused = false
 			hud.menu.close()
@@ -248,6 +266,7 @@ func _pause() -> void:
 	# stream keeps the deterministic match tape exact, even across pause/resume.
 	hud.reset()
 	hud.menu.mode = mode
+	hud.menu.practice = practice
 	hud.menu.open("pause")
 
 func _resume() -> void:
@@ -320,7 +339,9 @@ func start(m: int, edge := false) -> void:
 		_new_duel()
 		return
 	mode = m
-	if m != 0: precision_drill = false
+	if m != 0:
+		precision_drill = false
+		practice = null
 	knock = m != 4 and (edge or opt.has("ring") or m == 3 and hud.menu.lab.ring == 1)
 	paused = false
 	var menu := hud.menu
@@ -376,7 +397,7 @@ func start(m: int, edge := false) -> void:
 		rules["desktop"] = true
 		if m == 0: rules["god"] = ME # nonlethal practice: mistakes can be retried.
 		elif eight and m in [1,2]: rules["spawn_shift"] = Weight.spawn_shift(int(rules.seed))
-	sim = Ring.new(rules) if knock else Weight.new(rules)
+	sim = practice.field() if practice != null else Ring.new(rules) if knock else Weight.new(rules)
 	if m == 3: _outfit(sim.players[ME], menu.lab.forge)
 	if m > 0 and int(rules.arena) == 4: frozen += 1
 	felled.clear()
@@ -444,7 +465,7 @@ func start(m: int, edge := false) -> void:
 	lesson = (PC_LAST if sim.rules.block else LAST) if precision_drill else int(opt.get("lesson", "0"))
 	view.coach = false
 	_watch(m if m > 0 and hud.active else 0)
-	if not knock and lesson >= HUNT: sim.sweep()
+	if not knock and lesson >= HUNT and practice == null: sim.sweep()
 	if m < 0:
 		if opt.get("screen") == "result":                   # проверка: как выглядит итог
 			menu.mode = 1
@@ -455,7 +476,9 @@ func start(m: int, edge := false) -> void:
 	else:
 		menu.close()
 		wait = 0 if opt.has("auto") else 40
-		if wait and precision_drill:
+		if practice != null:
+			if practice.got == 0 and wait: hud.shout(practice.lesson.name, 1.1)
+		elif wait and precision_drill:
 			hud.shout("ТРЕНАЖЁР ПЕРЕХВАТА",1.1)
 		elif wait and m == 4:
 			_sound("round",-9,1.0,true)
@@ -604,7 +627,8 @@ func _physics_process(_dt: float) -> void:
 		return
 	streak_t = maxi(0, streak_t - 1)
 	_mix()
-	if after > 0:
+	if practice != null and _rehearse(): return
+	if after > 0 and practice == null:
 		after -= 1
 		if after == 0: _finish(sim.players[ME].place)
 	if sim.over:
@@ -616,11 +640,12 @@ func _physics_process(_dt: float) -> void:
 		return
 	var inp := []
 	for i in sim.PLAYERS:
-		inp.append(_human() if i == ME and hud.active else bots[i].think(sim))
+		inp.append(_human() if i == ME and hud.active else practice.foe(sim) if practice != null else bots[i].think(sim))
 	sim.step(inp)
 	if recording != null: recording.capture(inp,sim.events,sim)
 	if mode == 0 and sim is Ring:                      # в разминке жизни не кончаются
 		for p in sim.players: p.hp = sim.rules.hp
+	elif practice != null: practice.watch(sim)
 	elif mode == 0:                                      # в разминке здоровье возвращается
 		for p in sim.players:
 			if p.hp < sim.rules.hp and p.safe == 1: p.hp = sim.rules.hp
@@ -629,7 +654,28 @@ func _physics_process(_dt: float) -> void:
 	_react()
 	_teach()
 	if mode == 3 and hud.menu.lab.god and sim.players[ME].safe == 1: sim.players[ME].hp = sim.rules.hp
-	if sim.over and after == 0 and not hud.menu.visible: after = 70
+	if sim.over and after == 0 and not hud.menu.visible and practice == null: after = 70
+
+## Проба: площадку собирают заново, когда на ней больше нечего делать, а отработанный приём ведёт к выбору, что дальше.
+func _rehearse() -> bool:
+	if after > 0:
+		after -= 1
+		if after == 0 and hud.active:
+			paused = true
+			hud.reset()
+			hud.menu.mode = mode
+			hud.menu.practice = practice
+			hud.menu.open("pause")
+			return true
+	if sim.over and sim.coast():
+		view.sync()
+		_react()
+		return true
+	if not practice.stale: return false
+	sim = practice.field()
+	hud.sim = sim
+	view.start(sim)
+	return false
 
 ## Итог показывается сразу, как выбыл: место уже известно, остальные доигрывают за экраном.
 func _finish(place: int) -> void:
@@ -856,6 +902,16 @@ func _teach() -> void:
 	hud.hint = ""
 	if not hud.active: return
 	var p := sim.players[ME]
+	if practice != null:
+		hud.set_lesson(practice.got, practice.need(), "%s   %d / %d" % [practice.lesson.name, practice.got, practice.need()], practice.say())
+		if practice.word == "": return
+		hud.shout(practice.word, 1.4 if practice.done() else 0.8)
+		if practice.good: _sound("perfect", -6)
+		practice.word = ""
+		if not practice.done(): return
+		ladder.learn(practice.lesson.id)
+		after = 100
+		return
 	if precision_drill and mode == 0:
 		# Пять точных перехватов с подсказкой, без изменения рейтинговых достижений.
 		var count := p.precisions

@@ -272,8 +272,9 @@ func sync() -> void:
 	magic.tick()
 	_react()
 
+var blend := -1.0                 # доля шага, если показ идёт не со скоростью боя (туториал)
 func pos(i: int) -> Vector2:
-	return prev[i].lerp(cur[i], Engine.get_physics_interpolation_fraction())
+	return prev[i].lerp(cur[i], blend if blend >= 0.0 else Engine.get_physics_interpolation_fraction())
 
 ## Где рисовать ядро: раскрученное кружит вплотную к бойцу.
 func ball(i: int) -> Vector2:

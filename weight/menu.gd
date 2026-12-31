@@ -431,7 +431,7 @@ func _tap(what: String) -> void:
 	var n := int(tail)
 	if what.begins_with("topic_") or what.begins_with("chapter_"):
 		if school == null: return
-		var all := school.all()
+		var all := WeightLessons.all()
 		for i in all.size():
 			if what.begins_with("topic_") and i == n or what.begins_with("chapter_") and all[i].part == n:
 				topic = i
@@ -523,6 +523,7 @@ func _tap(what: String) -> void:
 		trial = -1
 		open("looks")
 	elif what == "modes": open("modes")
+	elif what == "school": open("school")
 	elif what == "back":
 		if screen == "chest" and chest_return == "looks": open("looks")
 		elif screen in ["league", "looks", "chest"] and league_return == "result":
@@ -652,11 +653,12 @@ func _nav(items: Array, current: String, way: Array) -> void:
 	var z := 18
 	var gap := 31.0
 	var room := X1 - X0 - (_wide(DELA, way[0], z) + 40.0 if not way.is_empty() else 0.0)
-	var sum := 0.0
-	for it: Array in items: sum += _wide(DELA, it[0], z)
-	if sum + gap * items.size() > room:
-		z = 15
-		gap = 22.0
+	for pair: Array in [[18, 31.0], [15, 22.0], [14, 17.0], [13, 13.0]]:      # сколько влезет: с мастерской строка длиннее всего
+		z = pair[0]
+		gap = pair[1]
+		var sum := 0.0
+		for it: Array in items: sum += _wide(DELA, it[0], z) + gap
+		if sum <= room: break
 	var x := X0
 	for it: Array in items: x = _word(it, x, z, gap, current)
 	if not way.is_empty(): _word(way, X1 - _wide(DELA, way[0], z), z, gap, current)
@@ -673,11 +675,12 @@ func _word(it: Array, x: float, z: int, gap: float, current: String) -> float:
 		_text(SOFIA, c, str(it[2]), 16, BONE, 0)
 	return x + w + gap
 
-const SECTIONS := [["РЕЖИМЫ", "modes"], ["ДОСПЕХИ", "looks"], ["ЛИГИ", "league"], ["НАСТРОЙКИ", "settings"]]
+const SECTIONS := [["РЕЖИМЫ", "modes"], ["ТУТОРИАЛ", "school"], ["ДОСПЕХИ", "looks"], ["ЛИГИ", "league"], ["НАСТРОЙКИ", "settings"]]
 func _sections(current := "") -> void:
 	var items := []
 	for it: Array in SECTIONS:
 		if league_return == "result" and current != "" and not it[1] in ["looks", "league"]: continue
+		if it[1] == "school" and not WeightView.PC: continue
 		items.append(it + ([ladder.chests] if it[1] == "looks" else []))
 	if master and current == "": items.append(["МАСТЕРСКАЯ", "lab"])
 	_nav(items, current, ["НАЗАД", "back"] if current != "" else ["ВЫХОД", "exit_game"] if _own_window() else [])
@@ -1344,10 +1347,17 @@ func _pause() -> void:
 	draw_rect(Rect2(page.strip, 0, 5, size.y), INK)
 	var x := 64.0
 	var w := page.strip - x - 24.0
-	_big("ПАУЗА", x, 84.0, w, 104.0, pal.big)
+	var passed: bool = mode == 0 and practice != null and practice.done()
+	_big("ПАУЗА" if not passed else "ГОТОВО!", x, 84.0, w, 104.0, pal.big)
 	var items := [["Продолжить", "resume"], ["Настройки", "settings"]]
 	var note := ""
 	match mode:
+		0 when practice != null:
+			if passed:
+				items = [["Следующий урок", "next_school"], ["Ещё раз", "retry_practice"]]
+				note = "«%s» отработано" % practice.lesson.name
+			else: items.append(["Начать заново", "retry_practice"])
+			items.append(["К урокам", "to_school"])
 		0: items.append_array([["Начать заново", "retry_practice"], ["В меню", "quit"]])
 		1:
 			items.append(["Завершить бой", "quit"])
@@ -1357,7 +1367,7 @@ func _pause() -> void:
 			items.append(["Сдаться", "quit"])
 			note = "Дуэль будет проиграна"
 		_: items.append(["В меню", "quit"])
-	var lit := "resume" if not items.any(func(it: Array) -> bool: return _focus() == it[1]) else _focus()
+	var lit: String = items[0][1] if not items.any(func(it: Array) -> bool: return _focus() == it[1]) else _focus()
 	for n in items.size():
 		var r := Rect2(0, 208.0 + n * 78.0, page.strip, 78)
 		areas.append([r, items[n][1]])
@@ -1502,6 +1512,7 @@ func _result_plain() -> void:
 # ---------- туториал ----------
 var school: WeightSchool              # живой показ; есть, только пока открыта вкладка
 var topic := 0
+var practice: WeightPractice          # что пробуют сейчас: от этого зависит, что предложить на паузе
 
 func _drop_school() -> void:
 	if school == null: return
@@ -1509,8 +1520,10 @@ func _drop_school() -> void:
 	school.queue_free()
 	school = null
 
-## Слева приёмы, справа окно с настоящим боем: кнопки загораются, когда их жмут, подпись говорит, что происходит.
+## Слева приёмы главы, справа окно с настоящим боем: кнопки загораются, когда их жмут, подпись говорит, что происходит.
 func _school() -> void:
+	var all := WeightLessons.all()
+	var on: Dictionary = all[topic]
 	if school == null:
 		school = WeightSchool.new()
 		school.arena = ladder.arena
@@ -1518,49 +1531,56 @@ func _school() -> void:
 		add_child(school)
 		add_child(school.glass)
 		school.turned_page.connect(queue_redraw)
-		school.show_(school.all()[topic])
+		school.show_(on)
 	page.hero = false
-	var all := school.all()
-	var on: Dictionary = all[topic]
 	_sections("school")
 	var tabs := []
 	for n in WeightSchool.CHAPTERS.size(): tabs.append([WeightSchool.CHAPTERS[n], "chapter_%d" % n])
 	_tabs(tabs, "chapter_%d" % on.part)
-	# список приёмов
-	var y := 136.0
+	# список приёмов главы, отработанные с галочкой
+	var from := 66.0
+	var to := X0 - 30.0
+	var passed := all.filter(func(l: Dictionary) -> bool: return ladder.taught.has(l.id)).size()
+	_text(SOFIA, Vector2(from + 18, 101), "Отработано %d из %d" % [passed, all.size()], 23, ink, 1)
+	var many := all.filter(func(l: Dictionary) -> bool: return l.part == on.part).size()
+	var step_ := minf(54.0, (size.y - 130.0 - 16.0) / many)
+	var y := 130.0
 	for n in all.size():
+		if all[n].part != on.part: continue
 		var action := "topic_%d" % n
-		var r := Rect2(66, y, X0 - 66 - 30, 50)
+		var r := Rect2(from, y, to - from, step_ - 4.0)
 		areas.append([r, action])
 		var k := _hover_amount(action)
+		var c := (BONE if ink == INK else INK) if n == topic else ink
 		if n == topic: draw_rect(r, INK if ink == INK else BONE)
-		elif k > 0.0: draw_rect(Rect2(r.position.x + 18, r.end.y - 9, (r.size.x - 36) * k, 3), ink)
-		_text(DELA, Vector2(r.position.x + 18, r.get_center().y), all[n].name, 23, (BONE if ink == INK else INK) if n == topic else ink, 1, r.size.x - 36)
-		y += 54.0
-	# окно
+		elif k > 0.0: draw_rect(Rect2(r.position.x + 18, r.end.y - 7, (r.size.x - 36) * k, 3), ink)
+		var learnt: bool = ladder.taught.has(all[n].id)
+		_text(DELA, Vector2(from + 18, r.get_center().y), all[n].name, 22, c, 1, r.size.x - (74.0 if learnt else 36.0))
+		if learnt: page.sign_(self, WeightPoster.TICK, Vector2(r.end.x - 26, r.get_center().y), 30, c)
+		y += step_
+	# окно, под ним подпись и плашка «Попробовать» до края листа
 	var wide := X1 - X0
-	var win := Rect2(X0, 136, wide, roundf(wide * WeightSchool.HALF.y / WeightSchool.HALF.x))
+	var win := Rect2(X0, 130, size.x - X0, roundf(minf(wide * WeightSchool.HALF.y / WeightSchool.HALF.x, (size.y - 130.0) * 0.555)))
+	var bar := 58.0
+	var cut := X1 - 262.0
+	draw_rect(Rect2(win.position - Vector2(4, 4), win.size + Vector2(8, bar + 4)), INK)
 	school.fit(win, get_viewport_transform().get_scale().x)
-	draw_rect(Rect2(win.position - Vector2(4, 4), win.size + Vector2(8, 58)), INK)
-	var x := win.position.x + 14.0
-	var base := win.end.y + 27.0
-	for n in on.keys.size():
-		var w := _wide(BLACK, on.keys[n], 24) + 26.0
-		var down_: bool = school.pressed[n]
-		var chip := Rect2(x, base - 18.0 + 2.0 * float(down_), w, 36)
-		draw_rect(chip, RED if down_ else Color("3b353a"))
-		_text(BLACK, chip.get_center() + Vector2(0, 1), on.keys[n], 24, BONE if down_ else Color(BONE, 0.55), 0)
-		x += w + 8.0
-	_text(BLACK, Vector2(x + 12, base), school.caption(), 29, BONE, 1, win.end.x - x - 24)
+	_text(BLACK, Vector2(X0 + 14, win.end.y + bar / 2.0 + 1), school.caption(), 29, BONE, 1, cut - X0 - 30)
+	var try_ := "try_" + str(on.id)
+	var plate := Rect2(cut, win.end.y + 4, size.x - cut, bar - 4)
+	var hot: Color = pal.plate if pal.plate != INK else RED
+	areas.append([plate, try_])
+	draw_rect(plate, hot.darkened(0.22) if down == try_ else hot.lightened(0.10 * _hover_amount(try_)))
+	_text(DELA, Vector2(cut + 22 + 8.0 * _hover_amount(try_), plate.get_center().y), "ПОПРОБОВАТЬ", 27, BONE, 1, X1 - cut - 22)
 	# словами и числами
-	y = win.end.y + 84.0
-	draw_multiline_string(SOFIA, Vector2(X0, y), on.say, HORIZONTAL_ALIGNMENT_LEFT, wide, 23, 2, ink)
-	y += 44.0
-	var h: float = (size.y - 14.0 - y) / on.facts.size()
+	y = win.end.y + bar + 26.0
+	draw_multiline_string(SOFIA, Vector2(X0, y), on.say, HORIZONTAL_ALIGNMENT_LEFT, wide, 22, 3, ink)
+	y += 63.0
+	var h: float = minf(46.0, (size.y - 14.0 - y) / on.facts.size())
 	for f: Array in on.facts:
 		_rule(y, 1.6)
-		_text(BLACK, Vector2(X0, y + h / 2.0 + 1), f[0], 22, ink, 1, wide * 0.44)
-		_text(SOFIA, Vector2(X0 + wide * 0.46, y + h / 2.0 + 1), f[1], 22, ink, 1, wide * 0.54)
+		_text(BLACK, Vector2(X0, y + h / 2.0 + 1), f[0], 21, ink, 1, wide * 0.31)
+		_text(SOFIA, Vector2(X0 + wide * 0.33, y + h / 2.0 + 1), f[1], 21, ink, 1, wide * 0.67)
 		y += h
 
 func _exit() -> void:

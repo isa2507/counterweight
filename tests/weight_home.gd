@@ -128,6 +128,57 @@ func play(action: String, mode: int, how := 0) -> void:
 			await tap("home")
 	layout("home")
 
+## Туториал: каждый урок открывается и помещается, «Попробовать» уводит в пробу и возвращает к тому же уроку.
+func lessons(full: bool) -> void:
+	var all := WeightLessons.all()
+	await tap("school")
+	if not layout("school"): return
+	await reach()
+	for part in WeightSchool.CHAPTERS.size():
+		await tap("chapter_%d" % part)
+		for n in all.size():
+			if all[n].part != part: continue
+			await tap("topic_%d" % n)
+			layout("school")
+			check(menu.school.lesson.id == all[n].id and has("try_" + str(all[n].id)), "открылся не тот урок: " + all[n].name)
+			for take: Dictionary in all[n].takes:
+				for m: Array in take.marks: check(WeightMenu.BLACK.get_string_size(m[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x < menu.X1 - menu.X0 - 262.0 - 30.0, "подпись не влезла: " + m[1])
+			check(WeightMenu.SOFIA.get_multiline_string_size(all[n].say, HORIZONTAL_ALIGNMENT_LEFT, menu.X1 - menu.X0, 22).y < 27.0 * 3.2, "объяснение длиннее трёх строк: " + all[n].name)
+	var n := all.size() - 1 if full else 2
+	await tap("chapter_%d" % all[n].part)
+	await tap("topic_%d" % n)
+	await tap("try_" + str(all[n].id))
+	if not check(game.mode == 0 and game.practice != null and game.sim.PLAYERS == 2 and game.hud.active, "проба не началась"): return
+	game._pause()
+	await redraw()
+	if not layout("pause"): return
+	check(has("to_school") and has("retry_practice") and has("resume") and not has("quit"), "на паузе пробы не те кнопки")
+	await reach()
+	await tap("settings")
+	await tap("back")
+	layout("pause")
+	await tap("to_school")
+	if not layout("school"): return
+	check(menu.topic == n, "вернулись не к тому уроку")
+	# отработал: галочка и выбор, что дальше
+	await tap("try_" + str(all[n].id))
+	game.practice.got = game.practice.need() - 1
+	game.practice.step = game.practice.task.steps.size()
+	game.practice.pend = 99
+	game.wait = 0
+	for i in 140:
+		game._physics_process(0.0)
+		if game.paused: break
+	await redraw()
+	if not layout("pause"): return
+	check(game.ladder.taught.has(all[n].id), "урок не записан")
+	check(has("next_school") and has("retry_practice") and has("to_school") and not has("resume"), "после урока не те кнопки")
+	await reach()
+	await tap("next_school")
+	if not layout("school"): return
+	check(menu.topic == mini(n + 1, all.size() - 1), "следующий урок не открылся")
+	await tap("back")
+
 func walk(size: Vector2, book: Dictionary) -> void:
 	game = load("res://weight/main.tscn").instantiate()
 	root.add_child(game)
@@ -168,6 +219,8 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	if not layout("home"): return
 	await tap("modes")
 	await tap("mode_0")
+	await lessons(book.is_empty())
+	if not layout("home"): return
 	# доспехи
 	await tap("looks")
 	for p in WeightMenu.PART.size():
@@ -262,7 +315,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "looks", "league", "settings"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "school", "looks", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
 	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")
@@ -376,6 +429,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "looks", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "modes", "school", "looks", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)
