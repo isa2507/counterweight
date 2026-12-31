@@ -21,7 +21,6 @@ func check(condition: bool, message: String) -> bool:
 
 func redraw() -> void:
 	menu.t = 5.0                         # мимо защиты от случайного нажатия и мимо счёта очков
-	menu.cover = 0.0
 	menu.queue_redraw()
 	await process_frame
 	await process_frame
@@ -41,14 +40,13 @@ func layout(screen: String) -> bool:
 	words += menu.text_bounds.size()
 	for i in menu.text_bounds.size():
 		var one: Dictionary = menu.text_bounds[i]
-		var box: Rect2 = one.bounds.grow_individual(0, -one.bounds.size.y * 0.24, 0, -one.bounds.size.y * 0.24)      # только сами буквы
+		var box: Rect2 = one.bounds
 		check(room.encloses(box), "надпись за краем: " + one.text)
 		check(one.width <= 0.0 or one.bounds.size.x <= one.width + 1.0, "надпись не влезла: " + one.text)
 		check(one.size >= one.preferred * 0.74, "надпись сжата вчетверо: %s, %d вместо %d" % [one.text, one.size, one.preferred])
 		for j in i:
 			var other: Dictionary = menu.text_bounds[j]
-			var two: Rect2 = other.bounds.grow_individual(0, -other.bounds.size.y * 0.24, 0, -other.bounds.size.y * 0.24)
-			check(not box.intersects(two), "надписи налезли: «%s» и «%s»" % [one.text, other.text])
+			check(not box.intersects(other.bounds), "надписи налезли: «%s» и «%s»" % [one.text, other.text])
 	return true
 
 func has(action: String) -> bool: return menu.areas.any(func(a: Array) -> bool: return a[1] == action)
@@ -148,36 +146,81 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	if not layout("home"): return
 	await reach()
 	check(has("drill") == (book.is_empty()), "строка про разминку только новичку")
-	# режимы: каждый висит на цепи и остаётся выбранным
-	await tap("modes")
+	# режимы: выбранный сразу печатается на главном листе
 	for n in WeightMenu.MODES.size():
-		await tap("mode_%d" % n)
+		await tap("modes")
 		if not layout("modes"): return
+		if n == 0: await reach()
+		await tap("mode_%d" % n)
+		if not layout("home"): return
 		check(menu.pick == n and has(menu._fight()), "режим %d не выбрался" % n)
 		await reach()
-		for step: String in ["power_1", "power_2", "tour_1", "tour_1", "tour_2", "lesson_1", "lesson_2"]:
+		var steps := 0
+		for step: String in ["power_1", "power_2", "tour_1", "tour_1", "tour_1", "tour_1", "tour_1", "tour_2", "lesson_1", "lesson_1", "lesson_2"]:
 			if has(step):
+				steps += 1
 				await tap(step)
-				layout("modes")
+				layout("home")
 				check(menu.tour == 0 or game.ladder.has_arena(menu.tour - 1), "выбрана закрытая арена")
-		await tap("back")
-		if not layout("home"): return
-		await tap("modes")
-	await tap("mode_0")
+		check((steps > 0) == (n >= 2), "режим %d: переключателей нажато %d" % [n, steps])
+	await tap("modes")
 	await tap("back")
+	if not layout("home"): return
+	await tap("modes")
+	await tap("mode_0")
 	# доспехи
 	await tap("looks")
-	for p in 3:
+	for p in WeightMenu.PART.size():
 		await tap("part_%d" % p)
 		if not layout("looks"): return
 		await reach()
-		for i in [9, 5, 5][p]:
+		for i in [9, 5, 5, 8, 8][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
 			layout("looks")
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
 	await tap("back")
+	# сундуки: вещь записана сразу, показ можно пропустить, надеть можно тут же
+	var chests: int = game.ladder.chests
+	var had_skins: int = game.ladder.skins.size()
+	game.ladder.chests = 3
+	await redraw()
+	layout("home")
+	await tap("looks")
+	for p in WeightMenu.PART.size():
+		await tap("part_%d" % p)
+		layout("looks")
+	for n in 3:
+		await tap("chest")
+		if not layout("chest"): return
+		var what: String = menu.loot
+		check(game.ladder.chests == 2 - n and game.ladder.skins.size() == had_skins + n + 1 and game.ladder.skins.has(what), "сундук не отдал вещь")
+		menu.loot_t = 0.1
+		await redraw()
+		layout("chest")
+		await reach()
+		await tap("chest_skip")
+		menu.loot_t = 3.0
+		await redraw()
+		layout("chest")
+		await reach()
+		await tap("chest_wear")
+		layout("chest")
+		check(game.ladder.get(WeightSkins.kind(what)) == WeightSkins.number(what), "из сундука не наделось: " + what)
+	check(not has("chest"), "сундуков нет, а кнопка есть")
+	await tap("back")
+	if not layout("looks"): return
+	await tap("back")
+	for what: String in game.ladder.lots() if book == TOP else ([] as Array[String]):      # самые длинные названия
+		menu.loot = what
+		menu.loot_t = 3.0
+		menu.open("chest")
+		await redraw()
+		layout("chest")
+	menu.open("home")
+	await redraw()
+	game.ladder.chests = chests
 	# лиги
 	await tap("league")
 	for p in 3:
@@ -193,12 +236,11 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "looks", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
-	check(menu.sfx_on and menu.sfx_level == 100 and not menu.glow and not menu.calm, "настройки не слушаются")
+	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")
 	await tap("settings_tab_display")
-	await tap("glow_1")
 	await tap("settings_tab_controls")
 	await tap("keys_1")
 	layout("settings")
@@ -210,11 +252,9 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	for n in [1, 2, 3, 4]:
 		await tap("modes")
 		await tap("mode_%d" % n)
-		await tap("back")
 		await play(menu._fight(), [1, 4, 2, 2, 0][n])
 	await tap("modes")
 	await tap("mode_0")
-	await tap("back")
 	# итоги с длинными строками
 	for who in 8:
 		menu.mode = 1
@@ -232,6 +272,12 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await tap("league")
 		if layout("league"): await tap("back")
 		layout("result")
+		if menu.won.chest and has("chest"):              # сундук прямо из итога и обратно в итог
+			await tap("chest")
+			menu.loot_t = 3.0
+			await redraw()
+			if layout("chest"): await tap("back")
+			layout("result")
 	for n in 14:                          # дуэли: и победы, и поражения, и бой за щит
 		menu.mode = 4
 		menu.head = "Победа" if n % 4 != 3 else "Поражение"
@@ -289,6 +335,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "looks", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "modes", "looks", "chest", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

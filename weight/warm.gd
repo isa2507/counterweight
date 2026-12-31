@@ -8,15 +8,10 @@ var pics: Array[Texture2D] = []
 var left := FRAMES
 
 static func over(host: Node, list: Array[Texture2D]) -> void:
-	for add in 2:
-		var n := WeightWarm.new()
-		n.pics = list
-		n.z_index = 100
-		if add:
-			var m := CanvasItemMaterial.new()
-			m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-			n.material = m
-		host.add_child(n)
+	var n := WeightWarm.new()
+	n.pics = list
+	n.z_index = 100
+	host.add_child(n)
 
 func _process(_dt: float) -> void:
 	left -= 1

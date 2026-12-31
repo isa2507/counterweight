@@ -8,10 +8,9 @@ const DIM:=Color("b6a798")
 const LINE:=Color("55463e")
 const NEG:=Color("e56849")
 const POS:=Color("80c9be")
-static var FONT := WeightMenu.FONT
-static var BOLD := WeightMenu.BOLD
+static var FONT := WeightMenu.SOFIA
+static var BOLD := WeightMenu.SOFIA
 var tape:WeightReplay
-var source_view:WeightView
 var sim:Weight
 var view:WeightView
 var overlay:CanvasLayer
@@ -49,8 +48,6 @@ func _ready()->void:
 	overlay=CanvasLayer.new()
 	panel=Control.new()
 	sound=AudioStreamPlayer.new()
-	view.shared_art=source_view
-	source_view=null
 	add_child(view)
 	view.tactical=true
 	view.bare=true
@@ -60,6 +57,8 @@ func _ready()->void:
 	view.helms=tape.equipment.get("helms",[0,1,2,3]).duplicate()
 	view.balls=tape.equipment.get("balls",[0,0,0,0]).duplicate()
 	view.metals=tape.equipment.get("metals",[0,0,0,0]).duplicate()
+	view.suits=tape.equipment.get("suits",[0,0,0,0]).duplicate()
+	view.cloths=tape.equipment.get("cloths",[0,0,0,0]).duplicate()
 	sim=tape.new_sim()
 	view.start(sim)
 	overlay.layer=12

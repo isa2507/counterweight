@@ -22,7 +22,7 @@ for file in index.html index.js index.wasm; do
 done
 rm -f $OUT/*.png $OUT/*.pck $OUT/*.import
 PICS=assets/tex/*.png; [ "$1" = fight ] && PICS="assets/fight/*.webp assets/fight/shapes.json assets/tex/face_*.png"
-[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav assets/weight/menu/*.webp assets/weight/menu/*.ttf assets/weight/rich/*.webp"
+[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav assets/weight/menu/*.ttf assets/weight/rich/*.webp assets/weight/poster/*.webp"
 [ "$1" = weight ] && cp art/weight/thumb.jpg art/weight/splash.jpg $OUT/
 # На macOS у cp нет --parents. Для каждого файла сохраняем путь внутри assets/.
 for asset in assets/Rubik.ttf assets/sfx/*.wav $PICS; do

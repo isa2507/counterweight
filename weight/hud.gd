@@ -131,8 +131,8 @@ func _ready() -> void:
 func _face(w: int) -> FontVariation:
 	var f := FontVariation.new()
 	if WeightView.PC:
-		# Same licensed type family as the desktop menu and review.
-		f.base_font=Assets.typeface("res://assets/weight/menu/PlexBold.ttf" if w>=650 else "res://assets/weight/menu/PlexRegular.ttf")
+		# тот же шрифт, что в меню и в повторе
+		f.base_font = Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")
 	else:
 		f.base_font = Assets.typeface("res://assets/Rubik.ttf")
 		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
@@ -555,7 +555,7 @@ func _draw_pad() -> void:
 	var sizes := WeightDesk.WARM if easel != null else WARM
 	if warm < sizes.size():                          # буквы всех размеров рисуются заранее, невидимо: иначе первая надпись в бою даёт заминку
 		var q: Array = sizes[warm]
-		var ink: Font = [font, bold, WeightMenu.HEAD][int(q[2])]
+		var ink: Font = [font, bold, WeightMenu.BLACK][int(q[2])]
 		_text(ink, s / 2, ABC, q[0], Color(1, 1, 1, 0.004), 0, 0)
 		if q[1]: pad.draw_string_outline(ink, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1

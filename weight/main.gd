@@ -43,7 +43,6 @@ var beats := []                   # счётчик кадров: длина по
 var slow := 0                     # кадров дольше 25 мс за бой
 var worst := 0.0
 var beat := 0
-var heavy := 0                 # сколько подряд кадры не успевают
 var rivals := [0, 1, 2]          # кто против тебя; -1 - подмастерье без имени в лестнице
 var beaten := []                 # кого выбил ты
 var killer := -1                 # кто выбил тебя
@@ -91,12 +90,8 @@ func _ready() -> void:
 	hud.desk = WeightView.PC # мышь по умолчанию даже на ПК с сенсорным экраном
 	hud.atlas = view.atlas
 	hud.view = view
-	if WeightView.PC and FileAccess.file_exists("res://assets/weight/rich/heads.webp"): hud.easel = WeightDesk.new(hud)
+	if WeightView.PC: hud.easel = WeightDesk.new(hud)
 	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
-	var first: Array[Texture2D] = [view.atlas, view.seal, view.sides]
-	first.append_array(view.floors)
-	first.append_array(view.abysses)
-	WeightWarm.over(self, first)
 	hud.pause.connect(_pause)
 	hud.menu.go.connect(_go)
 	hud.menu.preferences_changed.connect(_preferences_changed)
@@ -112,7 +107,7 @@ func _ready() -> void:
 		hud.menu.sfx_on=false
 		hud.menu.music_on=false
 	if opt.has("seed"): seed(int(opt.seed))
-	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс, ", "экран компьютера и живой свет" if hud.easel != null and view.light != null else "экран телефона")      # проверка сборок и обновлений
+	if opt.has("say"): print("ИГРАЕТ ВЕРСИЯ ", WeightMenu.VERSION, " через ", Time.get_ticks_msec(), " мс, ", "экран компьютера" if hud.easel != null else "экран телефона")      # проверка сборок и обновлений
 	if opt.has("fake"):                                # проверка: готовая запись вместо своей
 		ladder.keep = false
 		ladder.unpack(opt.fake.replace("'", "\""))
@@ -132,6 +127,7 @@ func _ready() -> void:
 	for k in opt:                                      # проверка: --lab_arena=4 --lab_forge=2 --lab_god=1
 		if k.begins_with("lab_"): hud.menu.lab[k.trim_prefix("lab_")] = int(opt[k])
 	start(int(opt.get("mode", "-1")))
+	WeightWarm.over(self, ([view.atlas, view.seal, view.men] as Array[Texture2D]) + WeightView.prepare(ladder.arena) + WeightPoster.stock(ladder.suit))
 	_layout()
 	if opt.has("profile_start"): print("STARTUP_MS ",JSON.stringify({"art":art_ms-start_ms,"audio":audio_ms-art_ms,"rest":Time.get_ticks_msec()-audio_ms,"ready":Time.get_ticks_msec(),"lobby_without_sim":sim==null}))
 
@@ -139,7 +135,6 @@ func _ready() -> void:
 func _preferences_changed(key:String) -> void:
 	var menu:=hud.menu
 	if key in ["startup","camera_close"]:view.close_camera=menu.camera_close
-	if key in ["startup","glow"]: view.rich = menu.glow
 	if key in ["startup","calm"]:
 		view.motion_scale=0.32 if menu.calm else 1.0
 		view.reduce_flashes=menu.calm and WeightView.PC
@@ -294,6 +289,7 @@ func _duel_over() -> void:
 	menu.replay_ready = false
 	var won := duel_score.x > duel_score.y
 	menu.duel_won = ladder.duels.result(duel_score.x, duel_score.y)
+	menu.duel_won["chest"] = menu.duel_won.fresh and ladder.grant()      # сундук и за взятый щит
 	ladder.save()
 	menu.head = "Победа" if won else "Поражение" if duel_score.x < duel_score.y else "Ничья"
 	menu.match_stats = duel_stats.duplicate(true)
@@ -382,11 +378,11 @@ func start(m: int, edge := false) -> void:
 	bots.clear()
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
 	rivals = rivals.slice(0, sim.PLAYERS - 1)
-	view.helms = [ladder.helm] + rivals.map(func(i: int) -> int: return i + 1)
-	var spare := range(WeightView.HELMS.size()).filter(func(i: int) -> bool: return not view.helms.has(i) or i == 0 and ladder.helm != 0)      # подмастерья донашивают шлемы тех, кого в этом бою нет: восемь разных голов
-	for i in range(1, view.helms.size()): if rivals[i - 1] < 0 and not spare.is_empty(): view.helms[i] = spare.pop_front()
+	view.helms = WeightLadder.heads(ladder.helm, rivals)
 	view.balls = [ladder.core] + rivals.map(func(i: int) -> int: return maxi(0, i) % 5)
 	view.metals = [ladder.metal] + rivals.map(func(i: int) -> int: return 0 if i >= 0 else WeightView.RUST)
+	view.suits = [ladder.suit] + view.helms.slice(1).map(func(h: int) -> int: return WeightView.DRESS[h])
+	view.cloths = [ladder.cloth] + rivals.map(func(i: int) -> int: return maxi(0, i))
 	if m == 4: view.metals[1] = ladder.duels.metal()     # хозяин щита в металле своего щита
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
@@ -405,7 +401,7 @@ func start(m: int, edge := false) -> void:
 	view.clean = hud.clean or m < 0
 	view.start(sim)
 	if m in [1, 2] and not knock and sim.pc and not hud.clean and sim.tick == 0 and int(opt.get("lesson","0")) == 0:
-		recording = WeightReplay.new(sim,hud.names,{"helms":view.helms,"balls":view.balls,"metals":view.metals})
+		recording = WeightReplay.new(sim,hud.names,{"helms":view.helms,"balls":view.balls,"metals":view.metals,"suits":view.suits,"cloths":view.cloths})
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
 	hud.novice = m == 0 or hud.menu.tips and ladder.fights < 4
@@ -473,7 +469,6 @@ func _beat() -> void:
 	var now := Time.get_ticks_usec()
 	var ms := (now - beat) / 1000.0
 	beat = now
-	_ease(ms)
 	if ms > 500.0 or hud.menu.lab.meter == 0 or mode < 1 or hud.menu.visible or wait > 0:
 		if hud.menu.lab.meter == 0: hud.meter = ""
 		return
@@ -485,20 +480,6 @@ func _beat() -> void:
 		var sum := 0.0
 		for v: float in beats: sum += v
 		hud.meter = "Кадров в секунду %d, самый долгий %d мс, заминок %d" % [roundi(1000.0 * beats.size() / sum), int(worst), slow]
-
-## Компьютеру тяжело: живой свет гаснет сам, ровный бой важнее красоты. Отдельные заминки не в счёт, нужно секунд пять подряд.
-func _ease(ms: float) -> void:
-	if not view.lively() or mode < 0 or paused or not hud.active or hud.menu.visible or ms > 500.0 or Engine.max_fps > 0 and Engine.max_fps < 55:
-		heavy = 0
-		return
-	heavy = maxi(0, heavy + (2 if ms > 24.0 else -1))
-	if heavy < 360: return
-	heavy = 0
-	view.rich = false
-	hud.menu.glow = false
-	hud.menu._settings_data(true)
-	nudge = "Живой свет выключен: так бой идёт ровнее. Вернуть его можно в настройках"
-	nudge_t = 260
 
 ## Прицел чуть липнет к врагу: к нему самому или туда, где он будет, когда ядро долетит. Виден на полосе заранее.
 func _magnet(p: Weight.Player, a: int) -> int:
@@ -668,7 +649,6 @@ func _open_replay() -> void:
 	for track in music: track.stream_paused = true
 	replay_viewer = WeightReplayViewer.new()
 	replay_viewer.tape = last_replay
-	replay_viewer.source_view = view
 	replay_viewer.sfx_enabled = hud.menu.sfx_on
 	replay_viewer.sfx_level = hud.menu.sfx_level
 	replay_viewer.reduce_flashes = hud.menu.calm
@@ -888,7 +868,7 @@ func _teach() -> void:
 		if mode == 3 or mode == 1 and ladder.fights > 2: return
 		if fresh: hud.hint = "ЛКМ: зажми, наведи курсор и отпусти." if hud.desk else "Зажми БРОСОК, тяни палец туда, куда бить, и отпусти"
 		elif sim.rules.gate > 0 and sim.tick < 720: hud.hint = "Стены с красным глазком заперты до 0:40. Пока ломай ящики и собирай усиления"
-		elif not steamed and not sim.grates.is_empty() and sim.tick < 1500: hud.hint = "Решётка покраснела? Сойди с неё: сейчас ударит паром"
+		elif not steamed and not sim.grates.is_empty() and sim.tick < 1500: hud.hint = ["Жерло покраснело? Сойди с него: сейчас ударит лава", "Решётка покраснела? Сойди с неё: сейчас ударит паром", "Решётка покраснела? Сойди с неё: сейчас ударит паром", "", "Решётка покраснела? Сойди с неё: сейчас выскочат ледяные иглы"][int(sim.rules.arena)]
 		elif sim.tick > sim.rules.chest and sim.chest_hp > 0 and sim.tick < sim.rules.chest + 480: hud.hint = "Сундук держит силу 4. Внутри три усиления, хватает их любой"
 		if sim.tick > 1500: steamed = true
 		return

@@ -1,7 +1,7 @@
 class_name WeightDesk
 extends RefCounted
 ## Экран боя на компьютере: арена во весь экран, без полос и рамок. Сверху лица бойцов и время, снизу четыре действия.
-## Здоровье видно на броне самого бойца, сила броска на курсоре: одна дуга, две, три. Картинки готовит art/weight/desk.py.
+## Здоровье видно на броне самого бойца, сила броска на курсоре: одна дуга, две, три. Картинки печатает art/weight/print.
 
 const INK := Color("1a1719")
 const BONE := Color("efe6d8")
@@ -12,6 +12,7 @@ const CELL := 192.0                    # клетка листа лиц
 const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
 const SAYS := ["Бросок", "Рывок", "Перехват", "К ядру"]
 const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
+const BALLS := [WeightView.CORE, WeightView.RIBS, WeightView.THORN, WeightView.STONE, WeightView.FACET]
 const WARM := [[26, 8, true], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
 var h: WeightHud
 var heads: Texture2D
@@ -132,7 +133,6 @@ func _draw_high() -> void:
 	on_ = high
 	var s := high.size
 	if veil > 0.0: high.draw_rect(Rect2(Vector2.ZERO, s), Color(0.04, 0.03, 0.03, veil))
-	high.draw_texture_rect(shade, Rect2(0, 0, s.x, 104), false)
 	if h.duel_round > 0 and h.sim.PLAYERS == 2: _versus(s)
 	else: _strip(s)
 	on_ = h.pad
@@ -167,7 +167,8 @@ func _strip(s: Vector2) -> void:
 	var n := h.sim.PLAYERS
 	var r := 19.0 if n > 4 else 25.0
 	var half := (n + 1) / 2
-	_clock(Vector2(s.x / 2, 24), h.sim.tick / Weight.TPS)
+	high.draw_rect(Rect2(s.x / 2 - 42, 8, 84, 34), INK)
+	_clock(Vector2(s.x / 2, 25), h.sim.tick / Weight.TPS)
 	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 50), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
 	for i in n:
 		var k := half - 1 - i if i < half else i - half
@@ -201,9 +202,8 @@ func _pip(q: Rect2, i: int, k: int) -> void:
 	if h.hurt[i] > 0 and k >= p.hp and k < p.hp + h.lost[i]: on_.draw_rect(q.grow(6.0 * (1.0 - h.hurt[i])), Color(1.0, 0.93, 0.84, h.hurt[i]))
 
 func _head(helm: int, metal: int, at: Vector2, r: float, tint := Color.WHITE) -> void:
-	var m := WeightView.METAL[metal]
-	var top := maxf(m.r, maxf(m.g, m.b))
-	on_.draw_texture_rect_region(heads, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Rect2(helm * CELL, 0, CELL, CELL), Color(m.r / top, m.g / top, m.b / top) * tint)
+	var m := WeightView.INKS[metal]
+	on_.draw_texture_rect_region(heads, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Rect2(helm * CELL, 0, CELL, CELL), m * tint)
 
 func face(i: int, at: Vector2, r: float, pips := true) -> void:
 	var p := h.sim.players[i]
@@ -245,7 +245,7 @@ func _feed(s: Vector2) -> void:
 		_text(h.bold, Vector2(x, y), who, 14, Color(h.team[q.who].lightened(0.25), a), 2, 6)
 		_head(h.view.helms[q.who], h.view.metals[q.who], Vector2(x - w1 - 18, y), 12.0, Color(0.62, 0.60, 0.64, a))
 		x -= w1 + 50
-		_spr(HOW.get(q.how, WeightView.CORES[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
+		_spr(HOW.get(q.how, BALLS[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
 		if by != "":
 			x -= 20
 			_text(h.bold, Vector2(x, y), by, 14, Color(h.team[q.by].lightened(0.25), a), 2, 6)
@@ -266,7 +266,7 @@ func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: i
 		var k := fposmod(Time.get_ticks_msec() / 260.0, 1.0)
 		_disc(at, R + 24, Color(EMBER, 0.32))
 		WeightView.hoop(on_, h.atlas, at, R + 8 + 24 * k, Color(1.0, 0.93, 0.80, 1.0 - k), true)
-	_disc(at, R + 4.0, Color(INK, 0.78))
+	_disc(at, R + 4.0, INK)
 	WeightView.hoop(on_, h.atlas, at, R + 1.0, Color(BONE, 0.80) if ready else Color(DIM, 0.25))
 	if not ready and part > 0.0 and part < 1.0: WeightView.arc(on_, at, R + 1.0, -PI / 2, -PI / 2 + TAU * part, BONE, 4.0, 30)
 	var say: String = KEYS[int(h.gamepad_mode)][n]
@@ -296,7 +296,7 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	var at := Vector2(x, y)
 	var part := 1.0 - p.tied / float(sim.rules.whiff) if p.tied > 0 else 0.0
 	_socket(at, 0, can, part, h.urge == 1, Weight.HEAT, p)
-	var ball: int = WeightView.CORES[h.view.balls[0]]
+	var ball: int = BALLS[h.view.balls[0]]
 	if hold:
 		var heat: float = sim.cores[p.core].heat
 		var lv := sim.level(sim.cores[p.core].heat)
@@ -322,9 +322,8 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	at.x += step - _shy(1) + _shy(2)
 	can = p.grab_cd == 0 and p.open == 0 and p.fall == 0
 	_socket(at, 2, can, 1.0 - p.grab_cd / float(sim.rules.grab_cd), false, Weight.SHIELD, p)
-	var cold := Color(0.80, 1.05, 1.12) if can else dim
-	_spr(WeightView.FIST, at + Vector2(-11, 5), 78, -0.62, cold)
-	_spr(WeightView.FIST, at + Vector2(11, 5), 78, PI + 0.62, cold)
+	var cold := Color.WHITE if can else dim
+	_spr(WeightView.GRATE, at, 44, 0.0, cold)
 	# к ядру
 	at.x += step - _shy(2) + _shy(3)
 	can = sim.can_pull(p) or p.hook or p.pull > 0
@@ -341,8 +340,8 @@ func _aim(p: Weight.Player) -> void:
 func _line(f: Font, y: float, s: Vector2, t: String, size: int, col: Color) -> float:      # строка на мягкой тени; возвращает её высоту
 	var most := minf(820.0, s.x - 120.0)
 	var box := f.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, most, size)
-	var w := minf(box.x, most) * 1.35 + 90.0
-	on_.draw_texture_rect(plate, Rect2(s.x / 2 - w / 2, y - 7, w, box.y + 14), false)
+	var w := minf(box.x, most) + 36.0
+	on_.draw_rect(Rect2(s.x / 2 - w / 2, y - 6, w, box.y + 12), Color(INK, col.a))
 	on_.draw_multiline_string(f, Vector2(s.x / 2 - most / 2, y + f.get_ascent(size)), t, HORIZONTAL_ALIGNMENT_CENTER, most, size, -1, col)
 	return box.y
 
@@ -377,7 +376,7 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 			var y := s.y * 0.25
 			h.big_at = 0.30 if round_ else 0.62 if absf(h.spot.x - s.x / 2) < 320.0 and absf(h.spot.y - y) < 120.0 else 0.25
 		on_.draw_set_transform(Vector2(s.x / 2, s.y * h.big_at), 0, Vector2(k, k))
-		_text(WeightMenu.HEAD, Vector2.ZERO, h.big.to_upper(), 92 if round_ else 58, Color(BONE, minf(1, h.big_t * 4)), 0, 20 if round_ else 16)
+		_text(WeightMenu.BLACK, Vector2.ZERO, h.big.to_upper(), 92 if round_ else 58, Color(BONE, minf(1, h.big_t * 4)), 0, 20 if round_ else 16)
 		on_.draw_set_transform(Vector2.ZERO)
 		if round_: _line(h.font, s.y * h.big_at + 60, s, h.round_intro, 17, Color(DIM, minf(1, h.big_t * 4)))
 	if h.camera_notice_t > 0: _text(h.bold, Vector2(s.x / 2, s.y - 128), "Крупный план" if h.view.close_camera else "Вся арена", 22, Color(BONE, minf(1.0, h.camera_notice_t * 4.0)), 0, 8)

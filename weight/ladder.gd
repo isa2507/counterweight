@@ -12,15 +12,16 @@ const RANKS := [
 	["Цепник", 400, 0.66, [["metal", 2]]],
 	["Молотобоец", 540, 0.73, [["arena", 4], ["core", 3]]],
 	["Мастер", 700, 0.80, [["metal", 3]]],
-	["Гроссмейстер", 880, 0.87, [["core", 4]]],
+	["Гроссмейстер", 880, 0.87, [["arena", 0], ["core", 4]]],
 	["Чемпион", 1080, 0.94, [["metal", 4]]],
 ]
 ## Лиги: по два ранга, у каждой свой кубок. Кубок, как и ранг, не отнимают.
 const LEAGUES := ["Медная лига", "Портовая лига", "Механическая лига", "Полярная лига", "Обсидиановая лига"]
 static func league(r: int) -> int: return r / 2
 const CORES := ["Гладкое", "Ребристое", "Шипастое", "Жернов", "Гранёное"]
-const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото"]
-const ARENAS := ["Литейная", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
+const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото", "Патина", "Воронёная сталь", "Побежалость"]      # с шестого - из сундука
+const ARENAS := ["Сердце горна", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
+const HOME := [1, 3, 2, 4, 0]                     # своя арена каждой лиги: бой за очки идёт только на ней
 const PRIZE := [30, 18, 11, 6, 2, -1, -4, -6]     # очки за место из восьми
 const EARLY := [30, 18, 12, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
@@ -59,7 +60,12 @@ var eight := false                    # видел подсказки боя н�
 var edge := false                     # прошёл разминку «Выбей с арены»
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
-var arena := 1
+var arena := 1                        # всегда арена своей лиги
+var suit := 0
+var cloth := 0
+var skins := []                       # что выпало из сундуков, строками: WeightSkins
+var chests := 0                       # ещё не открытые сундуки
+var hearth := false                   # «Сердце горна» было открыто всем до версии 20: открытое не отнимаем
 var shop := false                     # «Цех» открыт ещё по старой лестнице, с 4-го ранга: открытое не отнимаем
 var web := OS.has_feature("web")
 var keep := true                      # для проверок: не сохранять
@@ -80,9 +86,12 @@ func floor_() -> int: return RANKS[rank][1]
 func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
 
 func has_core(i: int) -> bool: return i == 0 or _opened("core", i)
-func has_metal(i: int) -> bool: return i == 0 or _opened("metal", i)
+func has_metal(i: int) -> bool: return i == 0 or (_opened("metal", i) if i < WeightSkins.FIRST_INK else has_skin("metal", i))
+func has_suit(i: int) -> bool: return i == 0 or has_skin("suit", i)
+func has_cloth(i: int) -> bool: return i == 0 or has_skin("cloth", i)
+func has_skin(kind: String, i: int) -> bool: return all or skins.has(WeightSkins.id(kind, i))
 func has_helm(i: int) -> bool: return i == 0 or all or taken[i - 1] >= TROPHY
-func has_arena(i: int) -> bool: return i < 2 or _opened("arena", i) or (i == 2 and shop)
+func has_arena(i: int) -> bool: return i == HOME[0] or _opened("arena", i) or i == 2 and shop or i == 0 and hearth
 
 func _opened(kind: String, i: int) -> bool: return all or rank >= rank_of(kind, i)
 
@@ -103,8 +112,14 @@ func draw_next() -> void:
 	all.shuffle()
 	next = all.slice(0, 2 if foe >= 0 else 3)
 	if foe >= 0: next.push_front(foe)
-	var open := range(ARENAS.size()).filter(func(i): return has_arena(i) and i != arena)
-	arena = open.pick_random()
+	arena = HOME[league(rank)]
+
+## Кто в каком шлеме выйдет: ты, соперники и подмастерья (-1). Подмастерья донашивают шлемы тех, кого в этом бою нет: все головы разные.
+static func heads(mine: int, who: Array) -> Array:
+	var out := [mine] + who.map(func(i: int) -> int: return i + 1)
+	var spare := range(RIVALS.size() + 1).filter(func(i: int) -> bool: return not out.has(i) or i == 0 and mine != 0)
+	for n in who.size(): if who[n] < 0 and not spare.is_empty(): out[n + 1] = spare.pop_front()
+	return out
 
 ## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
 ## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
@@ -138,11 +153,31 @@ func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionar
 		lost[killer] += 1
 	elif foe >= 0 and beaten.has(foe): foe = -1
 	draw_next()
-	if rank > old_rank:                              # открылась арена: следующий бой сразу на ней
-		for g: Array in RANKS[rank][3]:
-			if g[0] == "arena": arena = g[1]
+	var won := place == 1 and grant()
 	save()
-	return {"rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
+	return {"chest": won, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "helms": fresh, "foe": foe, "was": was_foe}
+
+# ---------- сундуки ----------
+## Чего ещё нет у игрока.
+func lots() -> Array[String]: return WeightSkins.pool().filter(func(w: String) -> bool: return not skins.has(w))
+
+## Сундук за победу. Когда собрано всё, сундуков больше нет: пустых не бывает.
+func grant() -> bool:
+	if chests >= lots().size(): return false
+	chests += 1
+	return true
+
+## Что лежало в сундуке. Повторов не бывает.
+func open_chest() -> String:
+	var from := lots()
+	if chests < 1 or from.is_empty(): return ""
+	chests -= 1
+	var what: String = from.pick_random()
+	skins.append(what)
+	save()
+	return what
+
+func wear(what: String) -> void: set(WeightSkins.kind(what), WeightSkins.number(what))
 
 # ---------- мастерская ----------
 ## Ненастоящая лестница для проверки игры: всё открыто, лигу выбирают, запись игрока не трогается.
@@ -161,7 +196,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book"]
+const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "helm", "core", "metal", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "suit", "cloth", "skins", "chests", "hearth"]
 
 func pack() -> String:
 	var d := {}
@@ -192,7 +227,9 @@ func unpack(t: String) -> bool:
 	for k: String in KEYS:
 		if not d.has(k): continue
 		var now = get(k)
-		if now is Array:
+		if k == "skins":                         # незнакомые вещи из новой версии не выбрасываем
+			if d[k] is Array: skins = d[k].filter(func(w: Variant) -> bool: return w is String and w.length() < 24).slice(0, 400)
+		elif now is Array:
 			if d[k] is Array and d[k].size() == now.size():
 				var fixed:= []
 				for i in now.size(): fixed.append(_number(d[k][i],int(now[i])))
@@ -205,12 +242,18 @@ func unpack(t: String) -> bool:
 	points = maxi(0, points)                         # чужая или старая запись не должна уронить игру
 	rank = clampi(rank, 0, RANKS.size() - 1)
 	if not d.has("shop"): shop = rank >= 3           # запись версии 5
+	if not d.has("hearth"): hearth = true            # запись до версии 20
 	foe = clampi(foe, -1, RIVALS.size() - 1)
 	helm = clampi(helm, 0, RIVALS.size())
 	core = clampi(core, 0, CORES.size() - 1)
 	metal = clampi(metal, 0, METALS.size() - 1)
-	arena = clampi(arena, 0, ARENAS.size() - 1)
-	if not has_arena(arena): arena = 0
+	arena = HOME[league(rank)]
+	suit = clampi(suit, 0, WeightSkins.SUITS.size() - 1)
+	cloth = clampi(cloth, 0, WeightSkins.CLOTHS.size() - 1)
+	if not has_suit(suit): suit = 0
+	if not has_cloth(cloth): cloth = 0
+	if metal >= WeightSkins.FIRST_INK and not has_metal(metal): metal = 0
+	chests = clampi(chests, 0, lots().size())
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	for i in taken.size():
 		taken[i]=maxi(0,taken[i])

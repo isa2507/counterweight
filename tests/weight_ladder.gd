@@ -57,23 +57,55 @@ func _init() -> void:
 	var all := {}
 	for q in WeightLadder.RANKS:
 		for g: Array in q[3]: all["%s%d" % g] = all.get("%s%d" % g, 0) + 1
-	ok("каждая награда лестницы одна и ровно раз", all.size() == 11 and all.values().all(func(k): return k == 1), all)
+	ok("каждая награда лестницы одна и ровно раз", all.size() == 12 and all.values().all(func(k): return k == 1), all)
 	var old := fresh()
-	ok("запись версии 5: Цех, открытый на 4-м ранге, остаётся", old.unpack('{"points":200,"rank":3,"arena":2}') and old.shop and old.has_arena(2) and old.arena == 2)
+	ok("запись версии 5: Цех, открытый на 4-м ранге, остаётся в свободном бою, а за очки бьются в своём доке", old.unpack('{"points":200,"rank":3,"arena":2}') and old.shop and old.has_arena(2) and old.arena == 3)
 	var again := fresh()
 	ok("и после новой записи тоже", again.unpack(old.pack()) and again.has_arena(2))
 	var low := fresh()
-	ok("а новичку Цех раньше времени не открыт", low.unpack('{"points":120,"rank":2,"arena":2}') and not low.has_arena(2) and low.arena == 0)
+	ok("а новичку Цех раньше времени не открыт", low.unpack('{"points":120,"rank":2,"arena":2}') and not low.has_arena(2) and low.arena == 3)
 	var now := fresh({"points": 200, "rank": 3})
 	ok("у новой записи Цех открывает 5-й ранг", low.unpack(now.pack()) and not low.has_arena(2))
+	var home := true
+	for n in 10:
+		l = fresh({"rank": n, "points": WeightLadder.RANKS[n][1], "arena": 2})
+		l.draw_next()
+		var back := fresh()
+		home = home and l.arena == WeightLadder.HOME[n / 2] and l.has_arena(l.arena) and back.unpack(l.pack()) and back.arena == l.arena
+	ok("бой за очки всегда на арене своей лиги, и она открыта", home)
+	var early := fresh()
+	ok("«Сердце горна» из записи до 20-й версии остаётся открытым", early.unpack('{"points":0,"rank":0,"arena":0}') and early.has_arena(0) and early.arena == 1 and low.unpack(early.pack()) and low.has_arena(0))
+	ok("а новичку откроется с Обсидиановой лигой", not fresh().has_arena(0) and fresh({"rank": 8}).has_arena(0))
+	# сундуки и скины
+	var pool := WeightSkins.pool()
+	ok("в сундуках 14 разных вещей, у каждой своё имя", pool.size() == 14 and pool.all(func(w: String) -> bool: return pool.count(w) == 1 and WeightSkins.title(w) != "" and WeightSkins.KINDS.has(WeightSkins.kind(w))), pool)
+	l = fresh()
+	ok("поражение без сундука, победа с сундуком", not l.result(2, [], -1).chest and l.chests == 0 and l.result(1, [], -1).chest and l.chests == 1)
+	ok("закрытую вещь не надеть", not l.has_suit(1) and not l.has_cloth(1) and not l.has_metal(5) and l.has_suit(0) and l.has_cloth(0))
+	var got := []
+	for n in 20:
+		l.grant()
+		var what := l.open_chest()
+		if what != "": got.append(what)
+	ok("повторов нет, собирается всё, потом сундуков не дают", got.size() == 14 and got.all(func(w: String) -> bool: return got.count(w) == 1) and l.chests == 0 and not l.grant() and l.open_chest() == "", got)
+	l = fresh()
+	for n in 40: l.grant()
+	ok("невскрытых сундуков не больше, чем вещей в них", l.chests == 14)
+	l.open_chest()
+	l.wear(l.skins[0])
+	var twin := fresh()
+	ok("сундуки, вещи и надетое переживают запись", twin.unpack(l.pack()) and twin.chests == 13 and twin.skins == l.skins and [twin.suit, twin.cloth, twin.metal] == [l.suit, l.cloth, l.metal])
+	ok("чужая вещь из порченой записи не надевается, незнакомая не теряется", twin.unpack('{"points":5,"suit":3,"cloth":9,"metal":7,"skins":["wing_4",7,null],"chests":999}') and [twin.suit, twin.cloth, twin.metal] == [0, 0, 0] and twin.skins == ["wing_4"] and twin.chests == 14 and JSON.parse_string(twin.pack()).skins == ["wing_4"], [twin.suit, twin.cloth, twin.metal, twin.skins, twin.chests])
 	var fair := true
 	for n in 300:
 		l = fresh({"rank": n % 10, "points": WeightLadder.RANKS[n % 10][1], "foe": (n % 9) - 1, "arena": n % 5})
 		l.draw_next()
+		var heads := WeightLadder.heads(n % 9, Array(l.next) + [-1, -1, -1, -1])
+		if heads.size() != 8 or range(9).any(func(i: int) -> bool: return heads.count(i) > 1 + int(i == n % 9 and i > 0 and l.next.has(i - 1))): fair = false
 		var three := {}
 		for i in l.next: three[i] = true
 		if three.size() != 3 or not l.has_arena(l.arena) or l.next.any(func(i): return WeightLadder.RIVALS[i].from > l.rank and i != l.foe): fair = false
-	ok("всегда трое разных соперников по рангу и открытая арена", fair)
+	ok("всегда трое разных соперников по рангу, открытая арена и разные головы", fair)
 	l = fresh({"points": 333, "rank": 4, "helm": 3, "taken": [1, 2, 3, 4, 5, 6, 7, 8]})
 	var m := fresh()
 	ok("запись читается обратно", m.unpack(l.pack()) and m.points == 333 and m.taken == l.taken and m.helm == 3)

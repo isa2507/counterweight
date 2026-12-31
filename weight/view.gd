@@ -12,14 +12,18 @@ enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRA
 	TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE, SPLASH, GHOST, RIFT, ARROW }
 const ICON := [SPEED, HEAT, LINKS, SHIELD, PLATE, TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE]
 const TINT: Array[Color] = [Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a"), Color("cfd8ff"), Color("efe6d8"), Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a")]
-const HELMS := [HORN, GRILL, BELL, WEDGE, VALVE, SPIKE, GEAR, ANVIL, ANCHOR]      # как в WeightLadder: 0 свой, дальше соперники
-const CORES := [CORE, RIBS, THORN, STONE, FACET]
-const METAL: Array[Color] = [Color(1.28, 1.22, 1.24), Color(1.62, 1.02, 0.76), Color(1.55, 1.30, 0.76), Color(1.75, 1.80, 1.88), Color(2.05, 1.52, 0.55), Color(0.98, 0.72, 0.60)]
-const RUST := 5                  # ржавая броня подмастерьев: сразу видно, что это не соперник из лестницы
-const WOOD := Color("d9a273")
-const SHADE := Color(0.72, 0.70, 0.72)      # край арены темнее поля: взгляд остаётся в бою
-const FLOOR_TONES: Array[Color] = [Color(0.70, 0.72, 0.78), Color(0.69, 0.74, 0.78), Color(0.76, 0.72, 0.70), Color(0.70, 0.80, 0.83), Color(0.68, 0.76, 0.88)]
-const BLOCK_TONES: Array[Color] = [Color(0.82, 0.83, 0.88), Color(0.80, 0.85, 0.88), Color(0.88, 0.83, 0.80), Color(0.78, 0.86, 0.85), Color(0.77, 0.83, 0.91)]
+## Чем напечатан металл. Первые пять даёт лестница, три следующих бывают в сундуке, последний носят подмастерья.
+const INKS: Array[Color] = [Color.WHITE, Color(1.0, 0.70, 0.52), Color(1.0, 0.86, 0.50), Color(0.86, 1.0, 1.08), Color(1.0, 0.76, 0.22), Color(0.60, 0.92, 0.78), Color(0.60, 0.68, 0.86), Color(0.92, 0.78, 1.0), Color(0.84, 0.60, 0.50)]
+const RUST := 8                  # ржавая броня подмастерьев: сразу видно, что это не соперник из лестницы
+## Клетки листа rich/men: корпус, битый корпус, рука, шлемы, ядра, доспехи и накидки.
+const M_BODY := 0
+const M_BROKEN := 1
+const M_ARM := 3
+const M_HELM := 5
+const M_BALL := 14
+const M_SUIT := [0, 21, 20, 19, 22]                          # как в WeightSkins.SUITS
+const M_CLOTH := [4, 23, 24, 25, 26, 27, 28, 29]              # как в WeightSkins.CLOTHS
+const DRESS := [0, 2, 1, 0, 3, 2, 1, 4, 2]                   # в каком доспехе ходит хозяин каждого шлема
 const MAN := 0.93                # бойцу нужно место между ящиками
 
 class Layer:
@@ -33,9 +37,7 @@ var sim: Weight
 var ring: Ring                   # тот же бой, если он идёт на открытой плите; иначе null
 var abyss := Sprite2D.new()      # расплав или вода под плитой
 const SEA := Vector2(24, 12)     # на сколько клеток провал тянется за поле: хватает и самому широкому экрану
-var abysses: Array[Texture2D] = []
-const ABYSS := [0, 0, 0, 1, 2]
-const DEEP: Array[Color] = [Color("ff8a3c"), Color("7fd6d6"), Color("bfe4ff")]      # цвет всплеска
+const DEEP: Array[Color] = [Color("ff8a3c"), Color("d8a47c"), Color("d8b45c"), Color("7fd6d6"), Color("bfe4ff")]      # цвет всплеска под каждой ареной
 var slabs := []                  # упавшие плиты
 var lost := []                   # упавшие бойцы
 var ghosts := []                 # тени рывка
@@ -44,12 +46,9 @@ var aim_dir := Vector2.ZERO      # куда понесёт того, кто в �
 var aim_power := 1
 var me := 0
 var atlas: Texture2D
-# Review reuses immutable textures from the live game; never load a second atlas.
-var shared_art: WeightView
+static var art := {}                     # большие рисунки одни на всю игру: повтор боя берёт те же
 var world := Node2D.new()
 var floor_ := Sprite2D.new()
-var floors: Array[Texture2D] = []     # как в WeightLadder.ARENAS
-var sides: Texture2D                  # края арен, по 128 px на арену
 var layers := {}
 var prev := []                   # положения на прошлом тике: бойцы, затем ядра
 var cur := []
@@ -58,7 +57,7 @@ var bits := []                   # летящие частицы
 var scars := []                  # следы на полу
 var litter := []                 # щепки от разбитых ящиков: лежат до конца боя
 var spills := []                 # брызги после тяжёлых ударов, почти чёрные
-const SPILL := Color("2a0d0f")
+const SPILL := Color("161415")
 var rings := []
 var jets := []                   # взрывы котлов: крест из струй
 var flash := [0.0, 0.0, 0.0, 0.0]
@@ -97,9 +96,9 @@ var clean := false
 var helms := [0, 1, 2, 3]        # во что одеты бойцы: на силу не влияет
 var balls := [0, 0, 0, 0]
 var metals := [0, 0, 0, 0]
+var suits := [0, 0, 0, 0]
+var cloths := [0, 0, 0, 0]
 var lens := Rect2()              # показать только часть поля (для съёмки)
-var light: WeightLight          # живой свет, только на компьютере; null - обычная картинка
-var rich := true                 # выключатель в настройках
 var drawn := -1
 
 ## Играют за компьютером: своё приложение или браузер, где есть мышь. На телефоне и планшете прежние правила и кнопки.
@@ -114,27 +113,33 @@ static func picture(name: String) -> Texture2D:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
+## Рисунок из общей кладовой: читается один раз.
+static func sheet(name: String) -> Texture2D:
+	if not art.has(name): art[name] = picture(name)
+	return art[name]
+
+## Остальные рисунки читаются по одному, пока открыто меню: ни вкладка, ни другая арена не ждут диска.
+static func spare() -> bool:
+	for n in 5:
+		for name: String in ["poster/suit%d" % n] + ([("rich/pol_%d" % n), ("rich/ab_%d" % n), ("rich/kit_%d" % n)] if PC else []):
+			if not art.has(name):
+				sheet(name)
+				return true
+	return false
+
+## Всё для арены заранее, под экраном загрузки: первый бой начинается без заминки.
+static func prepare(arena: int) -> Array[Texture2D]:
+	return [sheet("rich/pol_%d" % arena), sheet("rich/ab_%d" % arena), sheet("rich/kit_%d" % arena)]
+
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("120f11"))
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	if shared_art != null and shared_art.atlas != null:
-		atlas=shared_art.atlas
-		floors.assign(shared_art.floors)
-		sides=shared_art.sides
-		seal=shared_art.seal
-		abysses.assign(shared_art.abysses)
-		shared_art=null
-	else:
-		atlas = picture("atlas")
-		floors = [picture("floor"), picture("floor2"), picture("floor3"), picture("floor4"), picture("floor5")]
-		sides = picture("sides")
-		seal = picture("seal")
-		for n in 3: abysses.append(picture("abyss_%d" % n))
+	atlas = sheet("atlas")
+	seal = sheet("seal")
+	men = sheet("rich/men")
 	add_child(world)
-	floor_.texture = floors[0]
 	floor_.centered = false
 	floor_.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR
-	floor_.scale = Vector2(15, 9) / floor_.texture.get_size()
 	abyss.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	abyss.region_enabled = true
 	abyss.centered = false
@@ -142,41 +147,21 @@ func _ready() -> void:
 	world.add_child(abyss)
 	world.add_child(floor_)
 	floor_.region_enabled = true
-	for n: String in ["below", "deck", "frost", "litter", "ambience", "ground", "light", "signals", "blocks", "actors", "signs", "fire", "walls", "marks"]:
+	for n: String in ["below", "deck", "frost", "litter", "ground", "light", "signals", "blocks", "actors", "signs", "fire", "walls", "marks"]:
 		var l := Layer.new()
 		l.paint = Callable(self, "_paint_" + n)
-		if n == "light" or n == "fire":
-			var m := CanvasItemMaterial.new()
-			m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-			l.material = m
 		if n == "below": l.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR
 		world.add_child(l)
 		layers[n] = l
 	world.move_child(floor_, 2)                       # упавшие плиты уходят под пол
-	for l: CanvasItem in [abyss, layers.below, layers.ambience, layers.light, layers.signals, layers.signs, layers.fire, layers.marks]: l.light_mask = 0      # сигналы свет не трогает: цвет ядра - это его сила
-	if WeightLight.ready_for(self) and not has_meta("plain"): _enrich()
-
-## Свет и рельеф: те же рисунки, но с картой выпуклостей (art/weight/relief.py).
-func _enrich() -> void:
-	light = WeightLight.new(self)
-	world.add_child(light)
-	if not atlas is CanvasTexture: atlas = _relief(atlas, "atlas_n")
-	for n in floors.size(): if not floors[n] is CanvasTexture: floors[n] = _relief(floors[n], "floor_n%d" % n)
-static func _relief(t: Texture2D, map: String) -> CanvasTexture:
-	var c := CanvasTexture.new()
-	c.diffuse_texture = t
-	c.normal_texture = picture("rich/" + map)
-	return c
-func lively() -> bool: return light != null and rich
 ## На компьютере осколков, искр и дыма больше, и следы боя дольше лежат на полу.
-func more(n: int) -> int: return ceili(n * 1.7) if light != null else n
+func more(n: int) -> int: return ceili(n * 1.7) if PC else n
 
 ## Lobby no longer runs a hidden bout. Clear visual state, retain shared art.
 func end_match() -> void:
 	for l in layers.values():
 		l.paint_enabled=false
 		l.queue_redraw()
-	if light != null: light.clear()
 	sim=null
 	ring=null
 	prev.clear();cur.clear();trails.clear();bits.clear();rings.clear();jets.clear()
@@ -187,17 +172,19 @@ func end_match() -> void:
 
 func start(s: Weight) -> void:
 	sim = s
-	if light != null: light.clear()
 	for l in layers.values(): l.paint_enabled = true
-	while helms.size() < s.PLAYERS: helms.append(helms.size() % HELMS.size())
+	while helms.size() < s.PLAYERS: helms.append(helms.size() % 9)
 	while balls.size() < s.PLAYERS: balls.append(0)
 	while metals.size() < s.PLAYERS: metals.append(0)
+	while suits.size() < s.PLAYERS: suits.append(DRESS[helms[suits.size()]])
+	while cloths.size() < s.PLAYERS: cloths.append(0)
 	ring = s as Ring
 	slabs.clear(); lost.clear(); ghosts.clear()
 	decked = -1
-	var n: int = ABYSS[int(s.rules.arena)]
-	abyss.texture = abysses[n]
-	var deep := 304.0 / 1.52 if n == 1 else 768.0 / 6.5
+	prepare(int(s.rules.arena))
+	kit = sheet("rich/kit_%d" % int(s.rules.arena))
+	abyss.texture = sheet("rich/ab_%d" % int(s.rules.arena))
+	var deep := 768.0 / 6.5
 	abyss.scale = Vector2.ONE / deep
 	abyss.region_rect = Rect2(Vector2.ZERO, (Vector2(s.W, s.H) + SEA * 2.0) * deep)
 	_shore()
@@ -226,11 +213,12 @@ func start(s: Weight) -> void:
 ## Пол виден только там, где он ещё цел. Провал рисуется, лишь когда он есть.
 func _shore() -> void:
 	floor_.visible = ring == null
-	floor_.texture = floors[int(sim.rules.arena)]
+	floor_.texture = sheet("rich/pol_%d" % int(sim.rules.arena))
+	floor_.scale = Vector2(15, 9) / floor_.texture.get_size()
 	var px := floor_.texture.get_size() / Vector2(15, 9)
 	floor_.position = Vector2(sim.x0, sim.y0) / Weight.U
 	floor_.region_rect = Rect2((floor_.position - _inlay()) * px, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U * px)
-	abyss.visible = tactical or ring != null or sim.x0 > 0 or sim.W != 15      # большая арена стоит над провалом с самого начала
+	abyss.visible = true                             # арена всегда стоит над провалом
 
 ## Рисунок пола 15x9 лежит посередине большого поля, а дальше повторяется зеркально, без шва.
 func _inlay() -> Vector2: return Vector2(sim.W - 15, sim.H - 9) / 2
@@ -261,7 +249,7 @@ func sync() -> void:
 			scuffs.append({"a": prev[i], "b": cur[i], "t": 0.0, "ice": sim.ice.has(sim.cell(p.x, p.y)), "w": 0.10 if p.alive else 0.16})
 			if scuffs.size() > 60: scuffs.pop_front()
 			if sim.tick % 3 == 0: _smoke(cur[i], 1, 0.75)
-		elif light != null and p.alive and p.dash == 0:      # крутой разворот на бегу: пыль из-под сапог
+		elif PC and p.alive and p.dash == 0:      # крутой разворот на бегу: пыль из-под сапог
 			var v: Vector2 = cur[i] - prev[i]
 			if v.length() > 0.055 and leg[i].length() > 0.055 and v.dot(leg[i]) < 0.15 * v.length() * leg[i].length(): _smoke(cur[i] - v * 2.0, 1, 0.42)
 			if v.length() > 0.055: leg[i] = v
@@ -297,8 +285,8 @@ func _impact(at: Vector2, d: Vector2, force: int, mine: bool) -> void:
 func _tear(i: int, d: Vector2, n: int) -> void:       # от брони отлетает наплечник
 	for k in n:
 		var v := d.rotated(randf_range(-1.1, 1.1)) * randf_range(4.0, 8.0)
-		junk.append({"k": SHOULDER, "p": cur[i], "v": v, "r": randf() * TAU, "w": randf_range(-16, 16), "t": 0.0, "c": METAL[metals[i]]})
-	while junk.size() > (22 if light != null else 10): junk.pop_front()
+		junk.append({"k": SHOULDER, "p": cur[i], "v": v, "r": randf() * TAU, "w": randf_range(-16, 16), "t": 0.0, "c": INKS[metals[i]]})
+	while junk.size() > (22 if PC else 10): junk.pop_front()
 
 func _spray(at: Vector2, n: int, power: float, col: Color, dir := Vector2.ZERO) -> void:
 	for i in more(n):
@@ -312,7 +300,7 @@ func _shards(at: Vector2, n: int, col: Color, dir: Vector2) -> void:
 ## Брызги: пятно ложится на пол по ходу удара и остаётся, капли летят следом. Тёмные, чтобы не спорить с цветом опасности.
 func _spill(at: Vector2, d: Vector2, size: float, n: int) -> void:
 	spills.append({"p": at + d * 0.35 * size, "a": d.angle(), "s": size, "t": 0.0, "k": SPLAT if randf() < 0.5 else SPLAT_2, "f": 1.0 if randf() < 0.5 else -1.0})
-	if spills.size() > (26 if light != null else 12): spills.pop_front()
+	if spills.size() > (26 if PC else 12): spills.pop_front()
 	for i in more(n): bits.append({"k": SHARD, "p": at, "v": Vector2.from_angle(d.angle() + randfn(0, 0.45)) * randf_range(3, 10), "t": 0.0, "life": randf_range(0.25, 0.55), "c": SPILL.lightened(randf() * 0.12), "s": randf_range(0.10, 0.24), "drag": 6.0, "r": randf() * TAU, "w": 0.0})
 
 func _smoke(at: Vector2, n: int, size: float) -> void:
@@ -325,15 +313,15 @@ func _ring(at: Vector2, size: float, col: Color, life := 0.35) -> void:
 func _chips(at: Vector2, n: int, power: float, dir := Vector2.ZERO) -> void:
 	for i in more(n):
 		var a := randf() * TAU if dir == Vector2.ZERO else dir.angle() + randfn(0, 0.9)
-		var v := WOOD.darkened(randf_range(0.0, 0.45))
-		bits.append({"k": CHIP if i % 4 else SHARD, "p": at + Vector2.from_angle(a) * randf() * 0.3, "v": Vector2.from_angle(a) * randf_range(0.35, 1.0) * power, "t": 0.0, "life": randf_range(0.4, 0.9), "c": v if i % 4 else Color(0.45, 0.42, 0.45), "s": randf_range(0.3, 0.75) if i % 4 else 0.3, "drag": 5.0, "r": randf() * TAU, "w": randf_range(-14, 14)})
+		var v := CHIPS[int(sim.rules.arena)].darkened(randf_range(0.0, 0.45))
+		bits.append({"k": CHIP if i % 4 and int(sim.rules.arena) != 4 else SHARD, "p": at + Vector2.from_angle(a) * randf() * 0.3, "v": Vector2.from_angle(a) * randf_range(0.35, 1.0) * power, "t": 0.0, "life": randf_range(0.4, 0.9), "c": v if i % 4 else Color(0.45, 0.42, 0.45), "s": randf_range(0.3, 0.75) if i % 4 else 0.3, "drag": 5.0, "r": randf() * TAU, "w": randf_range(-14, 14)})
 
 ## От разбитого ящика на полу остаются доски и щепки. Рисуются один раз, поэтому кадру ничего не стоят.
 func _strew(at: Vector2, n: int, iron: bool) -> void:
-	if light == null: return
+	if not PC: return
 	for i in n:
-		var w := Color(0.62, 0.50, 0.42).darkened(randf_range(0.28, 0.62))      # бледнее целых ящиков и огня: мусор не должен звать взгляд
-		litter.append({"k": CHIP if i % 3 else SHARD, "p": at + Vector2.from_angle(randf() * TAU) * randf_range(0.08, 0.62), "r": randf() * TAU, "s": randf_range(0.45, 0.95) if i % 3 else randf_range(0.22, 0.36), "c": Color(0.36, 0.35, 0.39) if iron and i % 3 == 0 else w})
+		var w := CHIPS[int(sim.rules.arena)].darkened(randf_range(0.34, 0.66))      # бледнее целых ящиков и огня: мусор не должен звать взгляд
+		litter.append({"k": CHIP if i % 3 and int(sim.rules.arena) != 4 else SHARD, "p": at + Vector2.from_angle(randf() * TAU) * randf_range(0.08, 0.62), "r": randf() * TAU, "s": randf_range(0.45, 0.95) if i % 3 else randf_range(0.22, 0.36), "c": Color(0.36, 0.35, 0.39) if iron and i % 3 == 0 else w})
 	while litter.size() > 170: litter.pop_front()
 	layers.litter.queue_redraw()
 
@@ -391,7 +379,7 @@ func _react() -> void:                           # громко звучит т�
 			"sunk":
 				var mine: bool = e.p == me or e.by == me
 				lost.append({"p": at, "id": e.p, "t": 0.0, "r": sim.players[e.p].face * TAU / Weight.N})
-				var deep: Color = DEEP[ABYSS[int(sim.rules.arena)]]
+				var deep: Color = DEEP[int(sim.rules.arena)]
 				_spray(at, 26 if mine else 14, 11.0, deep)
 				_ring(at, 3.0, deep, 0.55)
 				_ring(at, 1.8, BONE, 0.35)
@@ -546,7 +534,7 @@ func _react() -> void:                           # громко звучит т�
 				_shore()
 			"wreck" when e.get("deep", false):         # ушёл вниз вместе с плитой
 				lost.append({"p": at, "id": e.p, "t": 0.0, "r": sim.players[e.p].face * TAU / Weight.N})
-				_ring(at, 2.6, DEEP[ABYSS[int(sim.rules.arena)]], 0.5)
+				_ring(at, 2.6, DEEP[int(sim.rules.arena)], 0.5)
 			"wreck":                                   # тело остановилось: доспех разлетается
 				_shards(at, 16, TEAM[e.p], Vector2.RIGHT.rotated(randf() * TAU))
 				_shards(at, 9, Color(0.5, 0.47, 0.5), Vector2.LEFT.rotated(randf() * TAU))
@@ -571,7 +559,7 @@ func _react() -> void:                           # громко звучит т�
 
 func _scar(at: Vector2, s: float, kind := SCAR) -> void:
 	scars.append({"p": at, "s": s, "r": randf() * TAU, "t": 0.0, "k": kind})
-	if scars.size() > (26 if light != null else 9): scars.pop_front()
+	if scars.size() > (26 if PC else 9): scars.pop_front()
 
 # ---------- кадр ----------
 var motion_scale := 1.0
@@ -636,8 +624,6 @@ func _process(dt: float) -> void:
 	if abyss.visible:
 		var drift := Vector2(clock * 5.0, clock * 3.0) / abyss.scale.x / 60.0
 		abyss.region_rect.position = Vector2(fposmod(drift.x, abyss.texture.get_width()), fposmod(drift.y, abyss.texture.get_height()))
-		var lit := (0.52 if ABYSS[int(sim.rules.arena)] == 0 else 0.72) + 0.025 * sin(clock * 1.3) if tactical else (0.37 if ABYSS[int(sim.rules.arena)] == 0 else 0.60) + 0.025 * sin(clock * 1.3)
-		abyss.modulate = Color(lit, lit, lit)
 		if ring != null and decked != ring.tiled:
 			decked = ring.tiled
 			layers.deck.queue_redraw()
@@ -650,19 +636,16 @@ func _process(dt: float) -> void:
 	if punch < 0.001: punch = 0.0
 	dim = maxf(0.0, dim - dt * 1.9)
 	var dark := Color.WHITE.lerp(Color(0.64, 0.62, 0.68), minf(1.0, dim * 1.1))
-	var arena := int(sim.rules.arena)
-	var base := dark * Color(0.80, 0.81, 0.86) if lively() else dark      # где живой свет, там сам пол темнее
-	floor_.modulate = FLOOR_TONES[arena] * base
-	layers.blocks.modulate = BLOCK_TONES[arena] * dark * (Color(0.90, 0.90, 0.94) if lively() else Color.WHITE)
-	layers.deck.modulate = FLOOR_TONES[arena] * base
-	layers.actors.modulate = Color(0.87, 0.87, 0.91) if lively() else Color.WHITE
-	layers.frost.modulate = Color(0.72, 0.80, 0.91) * dark                       # полосы опасности не темнеют: по ним уворачиваются
+	floor_.modulate = dark
+	layers.blocks.modulate = dark
+	layers.deck.modulate = dark
+	layers.frost.modulate = dark                       # полосы опасности не темнеют: по ним уворачиваются
 	for b: Dictionary in bits:
 		b.t += dt
 		b.p += b.v * dt
 		b.v *= maxf(0.0, 1.0 - b.drag * dt)
 		if b.has("w"): b.r += b.w * dt * maxf(0.0, 1.0 - b.t / b.life)
-	var most := 340 if light != null else 140                          # потолок частиц: телефоны слабее
+	var most := 340 if PC else 140                          # потолок частиц: телефоны слабее
 	if bits.size() > most: bits = bits.slice(bits.size() - most)
 	bits = bits.filter(func(b): return b.t < b.life)
 	for r: Dictionary in rings: r.t += dt
@@ -717,9 +700,6 @@ func _process(dt: float) -> void:
 	stand = area.get_center() + (pos(me) - f.get_center()) * zoom
 	if lens.size.x == 0 and not follow and not desktop: world.position.x -= minf(26.0 if ring == null else 34.0, (box.size.x - f.size.x * zoom) * 0.10)
 	if lens.size.x == 0 and not follow and not desktop: world.position.y -= minf(56.0, maxf(0.0, box.size.y - f.size.y * zoom - 90.0) * 0.35)
-	if light != null:
-		light.visible = rich
-		if rich: light.frame(dt)
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
 		if n != "blocks" and n != "frost" and n != "deck" and n != "litter": layers[n].queue_redraw()
 	if drawn != sim.changed:
@@ -775,14 +755,25 @@ func offscreen_threat(p:Weight.Player,visible:Rect2,soon:=110)->int:
 ## Где точка поля на экране.
 func on_screen(at: Vector2) -> Vector2: return world.position + at * world.scale
 
+var men: Texture2D
+var blown := {}
+const BIG := 1.16
+## Часть бойца из большого листа: клетка 384 точки, 300 точек - размах плеч.
+func piece(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WHITE, flat := Vector2.ONE) -> void:
+	l.draw_set_transform(at, rot, flat * s)
+	l.draw_texture_rect_region(men, Rect2(-0.634, -0.634, 1.268, 1.268), Rect2((k % 4) * 384 + 2, (k / 4) * 384 + 2, 380, 380), col)
+
+var kit: Texture2D                       # вещи этой арены
+enum { BLOCK_, A_, B_, SAFE_, TANK_, TRAP_, HOT_, POST_, WALL_ }
+## Вещь этой арены: у каждой лиги свой лист из девяти рисунков.
+func thing(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WHITE, flat := Vector2.ONE) -> void:
+	l.draw_set_transform(at, rot, flat * s)
+	l.draw_texture_rect_region(kit, Rect2(-0.775, -0.775, 1.55, 1.55), Rect2((k % 3) * 320, (k / 3) * 320, 320, 320), col)
+const CHIPS: Array[Color] = [Color("5a4844"), Color("c47a4c"), Color("a8835f"), Color("a5805c"), Color("bfe0f2")]      # щепки того, из чего ящики
+
 func put(l: Node2D, k: int, at: Vector2, rot := 0.0, s := 1.0, col := Color.WHITE, flat := Vector2.ONE) -> void:
 	l.draw_set_transform(at, rot, flat * s)
 	l.draw_texture_rect_region(atlas, Rect2(-0.775, -0.775, 1.55, 1.55), Rect2((k % 7) * 320 + 5, (k / 7) * 320 + 5, 310, 310), col)     # поля в 5 px: соседний рисунок не просвечивает
-
-## То же без пустых полей рисунка: для того, что лежит на поле десятками. half - половина стороны в клетках.
-func _trim(l: Node2D, k: int, at: Vector2, rot: float, s: float, half: float) -> void:
-	l.draw_set_transform(at, rot, Vector2(s, s))
-	l.draw_texture_rect_region(atlas, Rect2(-half, -half, half * 2, half * 2), Rect2((k % 7) * 320 + 160 - half * 200, (k / 7) * 320 + 160 - half * 200, half * 400, half * 400))
 
 ## Круги, дуги и рамки. Встроенные draw_circle, draw_arc и draw_polyline каждый кадр заводят на видеокарте новые буферы,
 ## и на телефоне это сыплется заминками, поэтому круг - готовый рисунок из атласа, а дуга - короткие отрезки.
@@ -834,7 +825,7 @@ func _paint_below(l: Node2D) -> void:
 	if slabs.is_empty() and lost.is_empty(): return
 	var tex := floor_.texture
 	var px := tex.get_size() / Vector2(15, 9)
-	var deep: Color = DEEP[ABYSS[int(sim.rules.arena)]]
+	var deep: Color = DEEP[int(sim.rules.arena)]
 	for q: Dictionary in slabs:
 		var k: float = maxf(0.0, q.t / 1.1)
 		var c := Vector2(q.c % sim.W, q.c / sim.W)
@@ -845,15 +836,18 @@ func _paint_below(l: Node2D) -> void:
 		if k < 0.5:
 			var small := 0.62 - 0.5 * k
 			var col := Color(1.0 - k, 0.9 - k, 0.9 - k)
-			put(l, BODY_1, q.p, q.r + 5.0 * k, small, col)
-			put(l, HELMS[helms[q.id]], q.p, q.r + 5.0 * k, small, col)
+			piece(l, M_SUIT[suits[q.id]], q.p, q.r + 5.0 * k, small * 1.16, col)
+			piece(l, M_HELM + helms[q.id], q.p, q.r + 5.0 * k, small * 1.2, col)
 		var out := clampf((q.t - 0.16) / 0.5, 0, 1)
 		if out > 0: put(l, SPLASH, q.p, q.r, 0.35 + 1.15 * sqrt(out), Color(deep, 1.0 - out))
 	l.draw_set_transform(Vector2.ZERO)
 
+func _slick(l: Node2D, i: int) -> void:
+	l.draw_set_transform(at_cell(i), PI / 2 * ((i * 7 + i / 15) % 4))
+	l.draw_texture_rect_region(kit, Rect2(-0.505, -0.505, 1.01, 1.01), Rect2(320 + 160 - 103, 640 + 160 - 103, 206, 206), Color(0.98, 1.0, 1.04))
 func _paint_frost(l: Node2D) -> void:
 	for i: int in sim.ice:                           # лёд: светлые плиты, по краю кромка
-		if sim.cells[i] == Weight.FREE: _trim(l, ICE, at_cell(i), PI * ((i * 7 + i / 15) % 2), 1.0, 0.51)      # под ящиком не видно
+		if sim.cells[i] == Weight.FREE: _slick(l, i)      # под ящиком не видно
 	l.draw_set_transform(Vector2.ZERO)
 	for i: int in sim.ice:
 		for n in 4:
@@ -862,32 +856,12 @@ func _paint_frost(l: Node2D) -> void:
 			if j.x < 0 or j.x >= sim.W or j.y < 0 or j.y >= sim.H or sim.ice.has(j.y * sim.W + j.x): continue
 			var c := at_cell(i) + d * 0.485
 			var s := d.orthogonal() * 0.5
-			l.draw_line(c - s, c + s, Color("0b1320"), 0.09)
-			l.draw_line(c - s - d * 0.05, c + s - d * 0.05, Color(0.62, 0.78, 0.90, 0.48), 0.035)
+			l.draw_line(c - s, c + s, Color("161415"), 0.05)
 	l.draw_set_transform(Vector2.ZERO)
 
 ## Есть ли тут пол: следы и брызги над провалом не держатся и падают вместе с плитой.
 func _dry(at: Vector2) -> bool:
 	return ring.deck(floori(at.x), floori(at.y)) if ring != null else sim.x0 == 0 or sim.inside(int(at.x * Weight.U), int(at.y * Weight.U))
-
-## Нейтральный свет и глубина у кромки пола. Никаких игровых сигналов.
-func _paint_ambience(l: Node2D) -> void:
-	if ring != null: return
-	l.draw_set_transform(Vector2.ZERO)
-	var bounds := Rect2(Vector2(sim.x0, sim.y0) / Weight.U, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U)
-	for k in 7:
-		var depth := float(k) * 0.065
-		var edge := bounds.grow(-depth)
-		if edge.size.x < 0.2 or edge.size.y < 0.2: break
-		frame(l, edge, Color(0.04, 0.05, 0.075, 0.18 * (1.0 - float(k) / 7.0)), 0.13)
-	# На доке и в кузне холодный рассеянный свет, в цехах приглушённый стальной.
-	# Мягкая и медленная смена света не похожа на мигающие ловушки.
-	var ambient := Color("738e9d") if int(sim.rules.arena) < 3 else Color("5794a5")
-	var glow := 0.13 + 0.018 * sin(clock * 0.64)
-	for k in 3:
-		var at := bounds.position + Vector2(bounds.size.x * (0.23 + float(k) * 0.27), bounds.size.y * (0.27 if k % 2 == 0 else 0.73))
-		put(l, GLOW, at, 0, minf(5.8, bounds.size.y * 0.65), Color(ambient, glow))
-	l.draw_set_transform(Vector2.ZERO)
 
 func _paint_ground(l: Node2D) -> void:
 	l.draw_set_transform(Vector2.ZERO)
@@ -898,7 +872,7 @@ func _paint_ground(l: Node2D) -> void:
 		for m: Vector2 in [s, -s]:
 			l.draw_line(q.a + m, q.b + m, Color(0.92, 0.98, 1.0, 0.55 * a) if q.ice else Color(0.03, 0.02, 0.03, 0.55 * a), q.w)
 	for i: int in sim.grates:
-		if sim.cells[i] == Weight.FREE: put(l, GRATE, at_cell(i), 0, 1.02)
+		if sim.cells[i] == Weight.FREE: thing(l, TRAP_, at_cell(i), 0, 1.0)
 	for q: Dictionary in stamps:                     # выбит: на полу вспыхивает красный круг с заставки
 		var k: float = minf(1.0, q.t / 0.09)
 		var size: float = q.s * (0.35 + 0.65 * k + 0.10 * sin(k * PI)) * (1.0 + 0.05 * q.t)
@@ -916,7 +890,7 @@ func _paint_ground(l: Node2D) -> void:
 		put(l, SHADOW, q.p + Vector2(0.05, 0.07) * (1.0 + 4.0 * up), q.r, 0.42, Color(1, 1, 1, 0.8))
 		if q.t >= 0.55: put(l, q.k, q.p, q.r, 0.93, Color(q.c.darkened(0.25), minf(1.0, 14.0 - q.t)))
 	for i in gone:
-		if _dry(gone[i]): put(l, HELMS[helms[i]], gone[i] + Vector2(0.12, 0.1), 2.0 + i, 0.95, Color(0.42, 0.38, 0.4))
+		if _dry(gone[i]): piece(l, M_HELM + helms[i], gone[i] + Vector2(0.12, 0.1), 2.0 + i, 1.1, Color(0.55, 0.52, 0.52))
 	for e: Dictionary in sim.drops:                 # тень подвоза растёт до удара
 		var k := clampf(1.0 - e.t / float(Weight.DROP), 0, 1)
 		put(l, SHADOW, at_cell(e.c), 0, 0.5 + 0.9 * k, Color(1, 1, 1, 0.5 + 0.5 * k))
@@ -929,8 +903,8 @@ func _paint_signals(l: Node2D) -> void:
 		var v := sim.vent(i)
 		if v.x == 1:
 			put(l, SOLID, at_cell(i), 0, 0.575, Color(0.95, 0.24, 0.08, 0.08 + 0.34 * v.y))
-			put(l, SLOTS, at_cell(i), 0, 1.02, Color(1.0, 0.30 + 0.35 * v.y, 0.12 + 0.2 * v.y, 0.35 + 0.65 * v.y))
-		elif v.x == 2: put(l, SLOTS, at_cell(i), 0, 1.02, Color(1.0, 0.93, 0.85, (0.55 if light != null else 0.9) * (1.0 - v.y)))
+			thing(l, HOT_ if int(sim.rules.arena) != 4 else TRAP_, at_cell(i), 0, 1.0, Color(1.0, 0.55 + 0.45 * v.y, 0.4 + 0.6 * v.y, 0.15 + 0.85 * v.y))
+		elif v.x == 2: thing(l, HOT_, at_cell(i), 0, 1.0 if int(sim.rules.arena) != 4 else 0.9 + 0.22 * minf(1.0, v.y * 9.0), Color(1.25, 1.2, 1.15, minf(1.0, 3.0 - 3.0 * v.y)) if int(sim.rules.arena) != 0 else Color(1.35, 1.5, 1.3, minf(1.0, 3.0 - 3.0 * v.y)))
 	if ring != null:
 		for i: int in ring.doom:                       # плита краснеет, трескается и падает
 			var k: float = 1.0 - ring.doom[i] / float(sim.rules.glow)
@@ -1122,6 +1096,9 @@ func _lane(l: Node2D, pts: PackedVector2Array, col: Color, a: float, full: bool)
 		hoop(l, atlas, line[line.size() - 1], 0.33, Color(col, 0.95), true)
 
 func _paint_light(l: Node2D) -> void:
+	if int(sim.rules.arena) == 0:
+		for i in sim.cells.size():
+			if sim.cells[i] == Weight.CRATE: put(l, GLOW, at_cell(i), 0, 1.75, Color(1.0, 0.20, 0.05, 0.13 + 0.05 * sin(clock * 1.7 + i * 2.1)))
 	for i in sim.PLAYERS:
 		var c := sim.cores[i]
 		if c.live():                                  # раскалённое ядро освещает пол
@@ -1151,7 +1128,6 @@ func _sway(at: Vector2) -> Vector3:
 func _paint_blocks(l: Node2D) -> void:
 	for i in sim.cells.size():
 		if sim.cells[i] != Weight.FREE: put(l, UNDER, at_cell(i))
-	var cold: bool = sim.rules.arena == 4
 	for i in sim.cells.size():
 		var k := sim.cells[i]
 		if k == Weight.FREE: continue
@@ -1161,16 +1137,15 @@ func _paint_blocks(l: Node2D) -> void:
 			var w := _sway(at)
 			at += Vector2(w.x, w.y)
 			up += w.z
-		if k == Weight.POST: put(l, MOOR, at, 0, up, Color(0.92, 0.92, 0.92))
-		elif k == Weight.PILLAR: put(l, PUMP if sim.rules.arena == 1 else (CRYSTAL if cold else PILLAR), at, 0, up, Color.WHITE.darkened(0.14 if sim.rules.arena == 1 else 0.0))
-		elif k == Weight.IRON: put(l, IRON, at, 0, 1.02 * up)
+		if k == Weight.POST: thing(l, POST_, at, 0, up)
+		elif k == Weight.PILLAR: thing(l, BLOCK_, at, 0, up)
+		elif k == Weight.IRON: thing(l, SAFE_, at, 0, up)
 		elif k == Weight.GATE: put(l, LOCKED, at, 0, up)
 		elif k == Weight.CHEST: continue
-		elif k == Weight.BOILER or k == Weight.LIT: put(l, BOILER, at, 0, up)
+		elif k == Weight.BOILER or k == Weight.LIT: thing(l, TANK_, at, 0, up)
 		else:
-			var kind := CRATE_B if (i * 7 + i / 15 * 3) % 5 < 2 else CRATE_A      # рисунок досок чередуется, на игру не влияет
-			put(l, kind, at, PI / 2 * ((i * 5 + i / 15) % 4) if kind == CRATE_A else 0.0, 1.02 * up, Color.WHITE.darkened(((i * 13) % 7) * 0.028))
-		if cold and k != Weight.GATE and (i * 11 + i / 15) % 5 < 3: _trim(l, SNOW, at, PI / 2 * ((i * 3) % 4), up, 0.57)      # снег на трёх из пяти
+			var kind := B_ if (i * 7 + i / 15 * 3) % 5 < 2 else A_
+			thing(l, kind, at, PI / 2 * ((i * 5 + i / 15) % 4), up, Color.WHITE.darkened(((i * 13) % 7) * 0.022))
 	if sim.chest_hp > 0:                             # чем меньше держит, тем больше трещин
 		var hurt: float = 1.0 - sim.chest_hp / float(sim.rules.chest_hp)
 		put(l, CHEST, at_cell(sim.HUB), 0, 1.14)
@@ -1183,7 +1158,7 @@ func _paint_actors(l: Node2D) -> void:
 		if _shown(c):
 			put(l, SHADOW, ball(i) + (Vector2(0.24, 0.3) if c.state == Weight.BACK or c.state == Weight.DRAG else Vector2(0.1, 0.13)), 0, 0.72, Color(1, 1, 1, 0.8))
 	for p in sim.players:
-		if (p.alive or p.wreck > 0) and p.fall == 0: put(l, SHADOW, pos(p.id) + Vector2(0.10, 0.13), 0, MAN)
+		if (p.alive or p.wreck > 0) and p.fall == 0: put(l, SHADOW, pos(p.id) + Vector2(0.12, 0.16), 0, MAN * 1.42)
 	for c in sim.cores:                              # цепь всегда идёт к тому, кто держит ядро
 		var p := sim.players[c.by]
 		if p.alive and c.state != Weight.HOLD:
@@ -1233,7 +1208,7 @@ func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -
 		var k := float(i) / n
 		pts.append(a + d * lerpf(0.34, full, k) + side * sin(k * PI) * sin(k * 9.0 + clock * 7.0) * slack)
 	var fat := 1.0 + 0.28 * up
-	for i in n: l.draw_line(pts[i], pts[i + 1], Color("0d0b0d"), 0.14 * fat)
+	for i in n: l.draw_line(pts[i], pts[i + 1], Color("161415"), 0.15 * fat)
 	for i in n:                                      # звенья цепи
 		var m := pts[i].lerp(pts[i + 1], 0.5)
 		var e := (pts[i + 1] - pts[i]) * 0.36
@@ -1248,7 +1223,7 @@ func _core(l: Node2D, i: int) -> void:
 	var own := sim.players[i]
 	if not _shown(c): return
 	var at := ball(i)
-	put(l, CORES[balls[i]], at, at.x * 1.4 + at.y if balls[i] > 0 else 0.0, _bulk(c), Color.WHITE if own.alive else Color(0.55, 0.55, 0.55))
+	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее
 
@@ -1305,7 +1280,7 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	var col := TEAM[p.id]
 	var a := safe_alpha(p)
 	var hit_flash:float=flash[p.id]*(0.42 if tactical and reduce_flashes else 1.0)
-	var tint := Color(METAL[metals[p.id]], a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
+	var tint := Color(INKS[metals[p.id]], a).lerp(Color(3, 2.6, 2.2, a), hit_flash)
 	var spin := p.core >= 0
 	if spin and p.aim >= 0 and not sim.pc: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
 	rot += tumble[p.id]
@@ -1317,23 +1292,33 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 		have = 3 - ceili(p.crack / 34.0)
 	for k in n:
 		var r := rot + PI + (k - (n - 1) / 2.0) * 1.05
-		if k < have: put(l, ARMOR, at, r, man, Color(col, a).lerp(Color(3, 3, 3, a), hit_flash))
-		else: put(l, GAP, at, r, man, Color(1, 1, 1, a))
-	var walk := sin(step_[p.id] * 5.5) * 0.07 if not spin else 0.0
-	var fists := [Vector2(0.23 + walk, 0.31), Vector2(0.23 - walk, -0.31)]
-	if spin: fists = [Vector2(0.38, 0.10), Vector2(0.34, -0.11)]
-	elif p.grab > 0: fists = [Vector2(0.42, 0.18), Vector2(0.42, -0.18)]
-	for f: Vector2 in fists:
-		put(l, FIST, at + (f * man).rotated(rot), rot, 1.05 * man, tint)
-	put(l, BODY if have >= n else (BODY_2 if have == n - 1 else BODY_1), at, rot + walk * 1.6, man, tint)      # броня ломается на глазах: треснула, потом наплечник сорван
-	put(l, HELMS[helms[p.id]], at, rot, 0.98 * man, tint)
-	put(l, SLIT, at, rot, 1.05 * man, Color(col.lightened(0.25), a))
+		if k < have: put(l, ARMOR, at, r, man * 1.24, Color(col, a).lerp(Color(3, 3, 3, a), hit_flash))
+		else: put(l, GAP, at, r, man * 1.24, Color(1, 1, 1, a))
+	var walk := sin(step_[p.id] * 5.5) if not spin else 0.0
+	var v: Vector2 = cur[p.id] - prev[p.id] if p.id < cur.size() and p.id < prev.size() else Vector2.ZERO
+	var run := clampf(v.length() * 22.0, 0.0, 1.0)
+	blown[p.id] = lerpf(blown.get(p.id, 0.0), run, 0.18)
+	var wind: float = blown[p.id]
+	var back := rot + PI + clampf(wrapf(v.angle() - rot, -PI, PI) if run > 0.1 else 0.0, -0.45, 0.45) + sin(clock * 5.0 + p.id * 1.7) * (0.04 + 0.05 * wind)
+	var cloth := Color(1, 1, 1, a).lerp(Color(3, 3, 3, a), hit_flash) * col
+	piece(l, M_CLOTH[cloths[p.id]], at + Vector2(-0.10, 0).rotated(rot) + Vector2(0.33 * (0.55 + 0.45 * wind), 0).rotated(back), back + PI, BIG * man * 1.12, cloth, Vector2(0.55 + 0.45 * wind, 1.0 - 0.10 * wind + 0.03 * sin(clock * 7.0 + p.id)))
+	var fists := [Vector2(0.46 + walk * 0.10, 0.27), Vector2(0.46 - walk * 0.10, -0.27)]
+	if spin: fists = [Vector2(0.56, 0.10), Vector2(0.47, -0.13)]
+	elif p.grab > 0: fists = [Vector2(0.62, 0.20), Vector2(0.62, -0.20)]
+	for k in 2:
+		var f: Vector2 = fists[k]
+		var from := Vector2(0.02, 0.33 * signf(f.y))
+		var d := (f - from).normalized()
+		piece(l, M_ARM, at + ((f - d * 0.28) * man).rotated(rot), rot + d.angle(), BIG * man * 0.86, tint, Vector2(1.0, 1.0 if k == 0 else -1.0))
+	var suit: int = suits[p.id]
+	piece(l, M_BROKEN if suit == 0 and have < n else M_SUIT[suit], at, rot + walk * 0.07, BIG * man, tint)
+	piece(l, M_HELM + helms[p.id], at + Vector2(0.03, 0).rotated(rot), rot - walk * 0.03, BIG * man * 1.04, tint)
 	if p.shield:
 		put(l, DOME, at, clock * 0.9, 1.12 + 0.03 * sin(clock * 4.0), Color(0.78, 0.84, 1.0, 0.85))
 
 func _paint_fire(l: Node2D) -> void:
 	for i: int in boing:
-		if sim.cells[i] == Weight.POST: put(l, MOOR, at_cell(i), 0, 1.0 + 0.13 * boing[i] * sin(boing[i] * 19.0), Color.WHITE.lerp(Color(1.5, 1.4, 1.2), boing[i]))
+		if sim.cells[i] == Weight.POST: thing(l, POST_, at_cell(i), 0, 1.0 + 0.13 * boing[i] * sin(boing[i] * 19.0), Color.WHITE.lerp(Color(1.5, 1.4, 1.2), boing[i]))
 	for i in sim.PLAYERS:                                    # короткий огненный след только за опасным ядром
 		var c := sim.cores[i]
 		if not c.hits(): continue
@@ -1349,7 +1334,7 @@ func _paint_fire(l: Node2D) -> void:
 	for i: int in sim.grates:                       # отсвет под паром
 		var v := sim.vent(i)
 		if v.x < 2 or sim.cells[i] != Weight.FREE: continue
-		put(l, GLOW, at_cell(i), 0, 1.2, Color(1.0, 0.80, 0.62, 0.35 * minf(1.0, v.y * 8.0) * (1.0 - v.y * v.y)))
+		put(l, GLOW, at_cell(i), 0, 2.4 if int(sim.rules.arena) == 0 else 1.2, Color(1.0, 0.36 if int(sim.rules.arena) == 0 else 0.80, 0.08 if int(sim.rules.arena) == 0 else 0.62, 0.35 * minf(1.0, v.y * 8.0) * (1.0 - v.y * v.y)))
 	for j: Dictionary in jets:                      # струи пара и огня крестом
 		var k: float = j.t / 0.5
 		var out := minf(1.0, j.t / 0.07)
@@ -1364,7 +1349,6 @@ func _paint_fire(l: Node2D) -> void:
 		put(l, GLOW, j.p, 0, 3.4 * wide, Color(1.0, 0.75, 0.45, 0.95))
 	for p in sim.players:
 		if p.alive:
-			put(l, GLOW, pos(p.id) + Vector2(0.14, 0).rotated(p.face * TAU / Weight.N), 0, 0.42, Color(TEAM[p.id], 0.24))
 			if p.pull > 0:                             # летит на цепи
 				for s: float in [-0.26, 0.0, 0.26]:
 					var back := Vector2(p.vx, p.vy).angle()
@@ -1375,6 +1359,7 @@ func _paint_fire(l: Node2D) -> void:
 					put(l, SPARK, pos(p.id) + Vector2(-0.66, s).rotated(way), way, 0.55 + 0.12 * p.up[0], Color(TINT[0], 0.30 + 0.13 * p.up[0]))
 	for q: Dictionary in bursts:                    # вспышка в точке удара: белая, по краю цвет силы
 		var k: float = q.t / q.life
+		put(l, BURST, q.p + Vector2(0.07, 0.09), q.a, q.s * (0.78 + 0.5 * k), Color(0.086, 0.078, 0.082, 1.0 - k * k))
 		put(l, BURST, q.p, q.a, q.s * (0.7 + 0.5 * k), Color(q.c, 1.0 - k * k))
 		put(l, BURST, q.p, q.a, q.s * 0.62 * (0.8 + 0.4 * k), Color(1, 1, 1, (1.0-k)*(0.55 if tactical and reduce_flashes else 1.0)))
 	for b: Dictionary in bits:
@@ -1391,10 +1376,16 @@ func _paint_walls(l: Node2D) -> void:
 		var v := sim.vent(i)
 		if v.x < 2 or sim.cells[i] != Weight.FREE: continue
 		var a := minf(1.0, v.y * 8.0) * (1.0 - v.y * v.y)
-		var puffs := 7 if light != null else 4
+		var puffs := 7 if PC else 4
 		for n in puffs:
 			var grow := fposmod(clock * 2.4 + n / float(puffs), 1.0)
-			put(l, SMOKE, at_cell(i) + Vector2.from_angle(n * 2.4 + i) * (0.52 if light != null else 0.16) * grow, n * 2.1 + clock * 1.5, 0.40 + (0.95 if light != null else 0.62) * grow, Color(0.90, 0.93, 0.95, a * (0.72 * pow(1.0 - grow, 0.6) if light != null else 1.0 - grow)))
+			if int(sim.rules.arena) == 4: break
+			if int(sim.rules.arena) == 0:
+				var way := Vector2.from_angle(n * 2.4 + i * 1.3)
+				var fly := fposmod(v.y * 1.6 + n * 0.13, 1.0)
+				put(l, SHARD, at_cell(i) + way * (0.2 + 0.75 * fly), n * 1.7 + fly * 4.0, 0.34 * (1.0 - 0.5 * fly), Color(2.4, 1.15, 0.35, a * (1.0 - fly * fly)))
+				continue
+			put(l, SMOKE, at_cell(i) + Vector2.from_angle(n * 2.4 + i) * (0.52 if PC else 0.16) * grow, n * 2.1 + clock * 1.5, 0.40 + (0.95 if PC else 0.62) * grow, Color(0.90, 0.93, 0.95, a * (0.72 * pow(1.0 - grow, 0.6) if PC else 1.0 - grow)))
 	for q: Dictionary in junk:                      # летящий кусок брони ближе к зрителю
 		if q.t < 0.55: put(l, q.k, q.p, q.r, 0.93 + 0.5 * sin(PI * q.t / 0.55), q.c)
 	for b: Dictionary in bits:
@@ -1404,7 +1395,7 @@ func _paint_walls(l: Node2D) -> void:
 	for e: Dictionary in sim.drops:                 # падает сверху: уменьшается к полу
 		if e.t < 34:
 			var k := maxf(0, e.t / 34.0)
-			put(l, BOILER if e.kind == Weight.BOILER else CRATE_A, at_cell(e.c) - Vector2(0.5, 0.9) * k * k, 0, 1.0 + 1.1 * k * k, Color(1, 1, 1, 1.0 - k * 0.6))
+			thing(l, TANK_ if e.kind == Weight.BOILER else A_, at_cell(e.c) - Vector2(0.5, 0.9) * k * k, 0, 1.0 + 1.1 * k * k)      # падает своя вещь
 	var due: int = sim.rules.chest - sim.tick
 	if sim.rules.chest > 0 and due > 0 and due < 40 and sim.duel == 0:
 		var k := due / 40.0
@@ -1413,51 +1404,28 @@ func _paint_walls(l: Node2D) -> void:
 	if ring != null: return                          # бортов нет
 	var a := Vector2.ZERO
 	var b := Vector2(sim.W, sim.H)
-	var src := Rect2(2 * 320 + 8, 3 * 320 + 8, 304, 304)
-	const M := 7.0                                   # борта уходят за край экрана
-	var n_ := int(sim.rules.arena)
-	var over := sim.W != 15 or tactical              # плита висит над провалом: узкий борт, дальше глубина
-	if over: _rim(l, a, b, src)
-	elif n_ == 3:                                    # док стоит в воде
-		for k in 5:                                     # плитки идут от борта наружу, поэтому на настил не заходят
-			for y in (7 if sim.H < 10 else 10):
-				for q: Rect2 in [Rect2(a.x - 1.52 * (k + 1), 1.52 * y - 0.8, 1.53, 1.53), Rect2(b.x + 1.52 * k, 1.52 * y - 0.8, 1.53, 1.53)]:
-					l.draw_texture_rect_region(atlas, q, Rect2((WATER % 7) * 320 + 8, (WATER / 7) * 320 + 8, 304, 304))
-	for r: Rect2 in [Rect2(-M, -M, b.x + 2 * M, a.y + M), Rect2(-M, b.y, b.x + 2 * M, M)] if not over else []:
-		var x := r.position.x
-		while x < r.end.x:
-			l.draw_texture_rect_region(atlas, Rect2(x, r.position.y, 1.6, r.size.y), Rect2(src.position, Vector2(304, 304)))
-			x += 1.6
-	if n_ != 3 and not over:
-		for r: Rect2 in [Rect2(-M, a.y, a.x + M, b.y - a.y), Rect2(b.x, a.y, M, b.y - a.y)]:
-			l.draw_texture_rect_region(atlas, r, src)
-	var SIDE := 1.2 * (sim.H + 0.6) / 9.6             # край арены с карты: 1024 px на всю высоту
-	var from := Rect2(n_ * 128 + 1, 1024 * (a.y + 0.3) / (sim.H + 0.6), 126, 1024 * (b.y - a.y) / (sim.H + 0.6))
-	var shade := Color(0.36, 0.43, 0.46) if n_ == 1 else SHADE      # огонь на краю котельной не спорит с огнём удара
-	l.draw_texture_rect_region(sides, Rect2(a.x - SIDE - 0.18, a.y, SIDE, b.y - a.y), from, shade)
-	l.draw_set_transform(Vector2(b.x + 0.18, 0), 0, Vector2(-1, 1))
-	l.draw_texture_rect_region(sides, Rect2(-SIDE, a.y, SIDE, b.y - a.y), from, shade)
-	l.draw_set_transform(Vector2.ZERO)
+	_edge(l, a, b)
 	frame(l, Rect2(a, b - a).grow(0.07), Color("0c0a0c"), 0.16)
-	frame(l, Rect2(a, b - a).grow(0.17), Color("6d6163"), 0.07)
-	frame(l, Rect2(a, b - a).grow(0.215), Color("a3958f"), 0.02)
+	frame(l, Rect2(a, b - a).grow(0.17), Color("ece2cb"), 0.045)
 	if sim.x0 > 0:                                   # островок: низкий борт по кромке, дальше провал
 		var left := Rect2(Vector2(sim.x0, sim.y0) / Weight.U, Vector2(sim.x1 - sim.x0, sim.y1 - sim.y0) / Weight.U)
 		frame(l, left.grow(0.07), Color("0c0a0c"), 0.16)
-		frame(l, left.grow(0.17), Color("6d6163"), 0.07)
-		frame(l, left.grow(0.215), Color("c9b6a6"), 0.03)
+		frame(l, left.grow(0.17), Color("ece2cb"), 0.045)
 
-## Большая арена: снаружи не стена до края экрана, а узкий борт, за ним провал.
-func _rim(l: Node2D, a: Vector2, b: Vector2, src: Rect2) -> void:
+## Борт из отрезков в 1.55 клетки: по длине подгоняется целым числом, углы накрывают столбы.
+func _edge(l: Node2D, a: Vector2, b: Vector2) -> void:
 	const T := 0.62
-	var over := 1.2 * (sim.H + 0.6) / 9.6 + 0.18      # до края бокового рисунка, чтобы углы сошлись
-	for y in [a.y - T, b.y]:
-		var x := a.x - over
-		while x < b.x + over - 0.01:
-			var w := minf(1.6, b.x + over - x)
-			l.draw_texture_rect_region(atlas, Rect2(x, y, w, T), Rect2(src.position, Vector2(304 * w / 1.6, 118)))
-			x += 1.6
-		l.draw_rect(Rect2(a.x - over, y - 0.05 if y < 0 else y + T, b.x + 2 * over, 0.05), Color("0c0a0c"))
+	for side in 4:
+		var flat_ := side < 2
+		var long := (b.x - a.x if flat_ else b.y - a.y) + 0.36
+		var n := roundi(long / 1.55)
+		var w := long / n
+		for i in n:
+			var at := Vector2(a.x - 0.18 + (i + 0.5) * w, (a.y - 0.22 - T / 2) if side == 0 else (b.y + 0.22 + T / 2)) if flat_ else Vector2((a.x - 0.22 - T / 2) if side == 2 else (b.x + 0.22 + T / 2), a.y - 0.18 + (i + 0.5) * w)
+			l.draw_set_transform(at, [0.0, PI, -PI / 2, PI / 2][side])
+			l.draw_texture_rect_region(kit, Rect2(-w / 2 - 0.004, -0.33, w + 0.008, 0.66), Rect2(640, 640 + 160 - 68, 320, 136), Color(0.90, 0.90, 0.90))
+	for c in 4: thing(l, BLOCK_, Vector2(a.x - 0.5 if c % 2 == 0 else b.x + 0.5, a.y - 0.5 if c < 2 else b.y + 0.5), 0, 1.05, Color(0.92, 0.92, 0.92))
+	l.draw_set_transform(Vector2.ZERO)
 
 ## Куда улетит враг от моего броска: стрелки до места, где он остановится. Красные - вылетит с арены.
 func _flight(l: Node2D) -> void:

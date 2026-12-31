@@ -14,7 +14,7 @@ func _run() -> void:
 	var open := true
 	var starts := true
 	for m in 60:
-		var s := Weight.new({"big": 1, "arena": m % 5, "map": m / 5 % 2, "seed": m})
+		var s := Weight.new({"big": 1, "arena": m % 5, "map": m / 5 % 3, "seed": m})
 		for i in s.cells.size():
 			for q: Vector2i in s.mirrors(Vector2i(i % s.W, i / s.W)):
 				var j := q.y * s.W + q.x
