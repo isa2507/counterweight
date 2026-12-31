@@ -179,6 +179,19 @@ func grant() -> bool:
 	sure += 1
 	return true
 
+## Первая способность достаётся каждому, но какая - решает лотерея: у всех двенадцати шанс равный. Остальные из сундуков.
+func owed() -> bool: return not full and not all and not WeightSkins.crafts().is_empty() and crafts().size() == WeightSkins.crafts().size()
+
+func draw_lot() -> String:
+	if not owed(): return ""
+	var what: String = crafts().pick_random()
+	skins.append(what)
+	sure = mini(sure, crafts().size())
+	chests = mini(chests, lots().size() + sure)
+	wear(what)
+	save()
+	return what
+
 ## Что лежало в сундуке. Повторов не бывает.
 func open_chest() -> String:
 	var things := lots()

@@ -476,7 +476,7 @@ func _arm(m: int) -> void:
 	got.resize(sim.PLAYERS)
 	got.fill(-1)
 	got[ME] = lab.trick - 1 if m == 3 else ladder.trick if ladder.has_trick(ladder.trick) else -1
-	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(ladder.duels.feat())}[m]
+	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(got[ME] >= 0)}[m]      # дуэль честная: способность либо у обоих, либо ни у кого
 	var who := range(1, sim.PLAYERS).filter(func(i: int) -> bool: return rivals[i - 1] >= 0 or m == 3 and lab.foes == 2)
 	who.shuffle()
 	for i: int in who.slice(0, many): got[i] = WeightLadder.RIVALS[rivals[i - 1]].feats.pick_random() if rivals[i - 1] >= 0 else randi() % Trick.NAMES.size()

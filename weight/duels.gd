@@ -35,9 +35,6 @@ func skill() -> float:
 	if champion(): return minf(1.0, 0.95 + held * 0.005)
 	return minf(1.0, SKILL[shield()] + (0.05 if keeper() else 0.0))
 
-## Со способностью выходят хозяин медного щита и все, кто дальше.
-func feat() -> bool: return shield() > 1 or shield() == 1 and keeper()
-
 ## Доспех соперника: хозяин щита выходит в металле своего щита.
 func metal() -> int: return shield() if keeper() else 0
 

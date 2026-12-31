@@ -12,6 +12,7 @@ const RED := WeightPoster.RED
 const STRIP := 520.0             # ширина полосы на паузе
 const NIGHTLY := [WeightPoster.NIGHT, WeightPoster.KRAFT]      # бумага «Выбей с арены» и разминки
 const OPENS := 0.62              # столько трясётся сундук
+const SPIN := 3.4                # столько бежит лотерея по двенадцати способностям
 # не preload: в браузере игра идёт прямо из исходных файлов, шрифты там грузит Assets
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
@@ -166,6 +167,9 @@ var leave_t := 0.0
 var spoke := ""                       # над чем щёлкнуло последний раз
 var loot := ""                        # что выпало из сундука
 var loot_t := 0.0
+var lot_t := -1.0                # лотерея: -1 ещё не крутили, дальше секунды
+var lot_at := -1
+var lot_then := "fight"          # какой бой нажали: после лотереи он и начнётся
 var X0 := 460.0                       # колонка набора: левый и правый край, верх плашки
 var X1 := 1244.0
 var BY := 599.0
@@ -247,6 +251,14 @@ func _process(dt: float) -> void:
 		loot_t += dt
 		if was < OPENS and loot_t >= OPENS and not calm: _burst()
 		if loot_t < OPENS + 0.1: queue_redraw()
+	if screen == "lot" and lot_t >= 0.0 and lot_t < SPIN + 0.1:
+		var was := lot_t
+		lot_t += dt
+		var cell := _lot_cell()
+		if cell != lot_at and lot_t < SPIN: bell.call("press", -11.0, 1.0 + 0.5 * lot_t / SPIN)
+		lot_at = cell
+		if was < SPIN and lot_t >= SPIN: _burst()
+		queue_redraw()
 	var focus := _focus()
 	if focus!="" and not hover_weights.has(focus): hover_weights[focus]=0.0
 	var animating := false
@@ -285,6 +297,7 @@ func _primary_index(targets: Array) -> int:
 		"looks": wanted="part_%d" % part
 		"league": wanted="page_%d" % page_
 		"chest": wanted="chest_wear"
+		"lot": wanted="lot_spin" if lot_t < 0.0 else lot_then
 		"pause": wanted="resume"
 		"lab": wanted="play_lab"
 		"result": wanted=_again()
@@ -401,6 +414,12 @@ func _gui_input(e: InputEvent) -> void:
 		down = ""
 func _tap(what: String) -> void:
 	if not what.begins_with("volume_sfx_"): bell.call("grab")
+	if what in ["fight", "duel"] and ladder.owed():      # первый бой за очки: сначала лотерея
+		lot_then = what
+		lot_t = -1.0
+		lot_at = -1
+		open("lot")
+		return
 	if what in LEAVES and not (paused_() and what != "resume"):
 		if calm or DisplayServer.get_name() == "headless": go.emit(what)      # проверкам без экрана ждать нечего
 		else:
@@ -486,6 +505,11 @@ func _tap(what: String) -> void:
 	elif what == "exit_game": open("exit")
 	elif what == "chest": _open_chest()
 	elif what == "chest_skip": loot_t = OPENS - 0.01
+	elif what == "lot_spin":
+		loot = ladder.draw_lot()
+		lot_t = SPIN + 1.0 if calm else 0.0
+		if calm: _burst()
+	elif what == "lot_skip": lot_t = SPIN - 0.01
 	elif what == "chest_wear":
 		ladder.wear(loot)
 		ladder.save()
@@ -761,6 +785,7 @@ func _draw() -> void:
 		"modes": _modes()
 		"looks": _looks()
 		"chest": _chest()
+		"lot": _lot()
 		"league": _league()
 		"settings": _settings()
 		"pause": _pause()
@@ -1034,7 +1059,7 @@ func _feats(tabs: Array, worn: int, seen: int) -> void:
 	if ladder.chests > 0: _buttons(["ОТКРЫТЬ СУНДУК", "chest", true])
 	else:
 		var got := range(Trick.NAMES.size()).filter(ladder.has_trick).size()
-		_text(SOFIA, Vector2(X0, size.y - 30), "Всё открыто в мастерской" if ladder.full else "Собраны все способности" if got == Trick.NAMES.size() else "Способность лежит в одном сундуке за победу из двенадцати, чистая удача. Собрано %d из %d" % [got, Trick.NAMES.size()], 21, ink, 1, X1 - X0)
+		_text(SOFIA, Vector2(X0, size.y - 30), "Всё открыто в мастерской" if ladder.full else "Собраны все способности" if got == Trick.NAMES.size() else "Первую даёт лотерея, остальные лежат в сундуках за победу: в одном из двенадцати. Собрано %d из %d" % [got, Trick.NAMES.size()], 21, ink, 1, X1 - X0)
 
 func _mark(n: int, at: Vector2, half: float, col: Color) -> void:
 	var tex := WeightView.sheet("poster/tricks")
@@ -1048,7 +1073,7 @@ func _item(i: int, r: Rect2, worn: bool, k: float) -> void:
 	if not have:
 		if part == 0: need = "%d из %d" % [ladder.taken[i - 1], WeightLadder.TROPHY]
 		elif part == 2 or part == 3 and i < WeightSkins.FIRST_INK: need = "ранг %d" % (WeightLadder.rank_of(PART[part], i) + 1)
-		else: need = "сундук"
+		elif part != 5: need = "сундук"              # у способностей это сказано один раз, внизу листа
 	var fade := Color(1, 1, 1, 1.0 if have else 0.42)
 	var box := Rect2(r.position + Vector2(6, 4 - 5.0 * k), r.size - Vector2(12, tag * 2.0 + 6.0))
 	var metal: Color = WeightView.INKS[ladder.metal]
@@ -1125,6 +1150,47 @@ func _chest() -> void:
 		var z := (BY - y - 16) / 1430.0
 		page.fighter(self, page.wear, Vector2(X0 + (X1 - X0) * 0.82 - 500.0 * z, y), z, 0, Vector2.ZERO, false)
 	_buttons(["ВЗЯТЬ В БОЙ" if kind == "trick" else "НАДЕТЬ", "chest_wear"] if not worn else ["ДАЛЬШЕ", "back"], ["ЕЩЁ %d" % ladder.chests, "chest", true] if ladder.chests > 0 else [])
+
+# ---------- лотерея первой способности ----------
+## Круг из двенадцати знаков: верхний ряд слева направо, нижний обратно.
+func _lot_cell() -> int:
+	var to := WeightSkins.number(loot)
+	var steps := 48 + (to if to < 6 else 17 - to)
+	var k := clampf(lot_t / SPIN, 0.0, 1.0)
+	var at := int(steps * (1.0 - pow(1.0 - k, 2.6)) + 0.02) % 12
+	return at if at < 6 else 17 - at
+
+func _lot() -> void:
+	var won_ := WeightSkins.number(loot) if lot_t >= 0.0 else -1
+	var done := lot_t >= SPIN
+	_nav([], "", ["НАЗАД", "back"] if lot_t < 0.0 else [])
+	_text(SOFIA, Vector2(X0, 45), "ТВОЯ ПЕРВАЯ СПОСОБНОСТЬ", 23, ink, 1)
+	var w := X1 - X0
+	var big := _big_lines([Trick.NAMES[won_].to_upper() if done else "ЛОТЕРЕЯ"], 88.0, 104.0, pal.big, w - 170.0 if done else w)
+	var say: String = Trick.SAY[won_] if done else "Способность даём каждому, а какую - решит случай. Шанс у всех двенадцати одинаковый."
+	var room := w - 170.0 if done else w
+	draw_multiline_string(SOFIA, Vector2(X0, big[0] + 36), say, HORIZONTAL_ALIGNMENT_LEFT, room, 23, 2, ink)
+	if audit_text: text_bounds.append({"text": say, "bounds": Rect2(Vector2(X0, big[0] + 16), SOFIA.get_multiline_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, room, 23, 2)), "size": 23, "preferred": 23, "width": 0.0})
+	if done:                                         # выпавшая крупно, как печать на афише
+		var k := 1.0 if calm else 1.0 + 0.5 * pow(maxf(0.0, 1.0 - (lot_t - SPIN) / 0.1), 2.0)
+		draw_circle(Vector2(X1 - 76.0, 160.0), 74.0 * k, INK, true, -1.0, true)
+		_mark(won_, Vector2(X1 - 76.0, 160.0), 71.0 * k, Color.WHITE)
+	var y := 252.0
+	var h := (BY - 40.0 - y) / 2.0
+	var cell := w / 6.0
+	for n in 12:
+		var c := Vector2(X0 + cell * (n % 6 + 0.5), y + h * (n / 6 + 0.5) - 10.0)
+		var on := n == won_ if done else n == lot_at and lot_t >= 0.0
+		var half := minf(cell, h - 34.0) * (0.47 if on else 0.40)
+		var fade := 1.0 if on or lot_t < 0.0 else 0.30 if done else 0.55
+		if on: draw_circle(c, half + 7.0, pal.mark, true, -1.0, true)
+		draw_circle(c, half, Color(INK, fade), true, -1.0, true)
+		_mark(n, c, half * 0.96, Color(1, 1, 1, fade))
+		_text(SOFIA, Vector2(c.x, c.y + minf(cell, h - 34.0) * 0.47 + 20.0), Trick.NAMES[n], 18, ink if on or lot_t < 0.0 else _soft(0.55), 0, cell - 6.0)
+	_text(SOFIA, Vector2(X0, BY - 20.0), "Она уже с тобой, клавиша F. Остальные лежат в сундуках за победу, в одном из %d" % WeightLadder.LUCK if done else "Одна на бой: три раза с перерывом 20 секунд, в дуэли один раз за раунд", 19, ink, 1, w)
+	if done: _buttons(["В БОЙ", lot_then])
+	elif lot_t < 0.0: _buttons(["КРУТИТЬ", "lot_spin"])
+	else: _buttons(["КРУТИМ", "lot_skip"])
 
 # ---------- лиги ----------
 func _league() -> void:

@@ -181,6 +181,32 @@ func walk(size: Vector2, book: Dictionary) -> void:
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
 	await tap("back")
+	# первая способность: лотерея перед первым боем за очки, кнопка боя после неё та же
+	var skins_: Array = game.ladder.skins.duplicate()
+	var trick_: int = game.ladder.trick
+	game.ladder.skins = skins_.filter(func(q: String) -> bool: return not q.begins_with("trick"))
+	game.ladder.trick = -1
+	if game.ladder.owed():
+		await tap("fight")
+		if layout("lot"):
+			await reach()
+			await tap("lot_spin")
+			layout("lot")
+			check(game.ladder.trick >= 0 and game.ladder.has_trick(game.ladder.trick) and not game.ladder.owed(), "лотерея не отдала способность")
+			for n in 12:
+				menu.loot = "trick_%d" % n
+				menu.lot_t = WeightMenu.SPIN * 0.999
+				check(menu._lot_cell() == n, "огонёк остановился не на той: %d" % n)
+				menu.lot_t = WeightMenu.SPIN + 1.0
+				await redraw()
+				layout("lot")
+			await reach()
+			check(has("fight"), "после лотереи нет кнопки боя")
+			menu.open("home")
+			await redraw()
+	else: check(false, "лотереи нет у того, у кого нет способностей")
+	game.ladder.skins = skins_ if skins_.any(func(q: String) -> bool: return q.begins_with("trick")) else game.ladder.skins
+	if skins_.any(func(q: String) -> bool: return q.begins_with("trick")): game.ladder.trick = trick_
 	# сундуки: вещь записана сразу, показ можно пропустить, надеть можно тут же
 	var chests: int = game.ladder.chests
 	var had_skins: int = game.ladder.skins.size()
@@ -350,6 +376,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "looks", "chest", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "modes", "looks", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

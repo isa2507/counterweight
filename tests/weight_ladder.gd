@@ -109,6 +109,21 @@ func _init() -> void:
 		bare.skins = ["trick_4"]
 		ok("выбранная способность переживает запись", back_.unpack(bare.pack()) and back_.trick == 4 and back_.has_trick(4))
 		ok("у каждого соперника две свои способности, и все двенадцать где-то встретятся", WeightLadder.RIVALS.all(func(r: Dictionary) -> bool: return r.feats.size() == 2 and r.feats[0] != r.feats[1]) and range(Trick.NAMES.size()).all(func(k: int) -> bool: return WeightLadder.RIVALS.any(func(r: Dictionary) -> bool: return r.feats.has(k))))
+		var fell := []
+		fell.resize(12)
+		fell.fill(0)
+		for n in 2400:
+			var one := fresh()
+			fell[WeightSkins.number(one.draw_lot())] += 1
+		ok("первая способность: лотерея, у всех двенадцати шанс равный", fell.min() > 150 and fell.max() < 250, fell)
+		var first := fresh()
+		var drew := first.owed()
+		var what_ := first.draw_lot()
+		ok("лотерея одна: способность сразу выбрана, второй раз не дают", drew and first.trick == WeightSkins.number(what_) and first.skins == [what_] and not first.owed() and first.draw_lot() == "")
+		ok("после записи лотерея не повторяется", back_.unpack(first.pack()) and not back_.owed() and back_.trick == first.trick)
+		first = fresh()
+		first.unlock(true)
+		ok("пока в мастерской всё открыто, лотереи нет", not first.owed())
 	l = fresh()
 	for n in 40: l.grant()
 	ok("невскрытых сундуков не больше, чем того, что в них лежит", l.chests - l.sure == 14 and l.sure <= WeightSkins.crafts().size())
