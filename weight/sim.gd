@@ -1505,7 +1505,7 @@ func yank_targets(c: Core) -> Array[int]:
 	return targets
 
 func _yank(p: Player, c: Core) -> void:
-	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id])      # отозвал рокировку раньше времени: тоже промах
+	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id], Trick.SWAP)      # отозвал рокировку раньше времени: тоже промах
 	c.trick = -1
 	c.state = BACK
 	c.power = 1
@@ -1993,7 +1993,7 @@ func _burst(c: Core) -> void:
 		giant.hurt(self, c.by, 1, c.x, c.y)
 
 func _land(c: Core, stuck := 0) -> void:
-	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id])      # рокировка ни в кого не попала
+	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id], Trick.SWAP)      # рокировка ни в кого не попала
 	c.trick = -1
 	c.counter = false
 	events.append({"e": "land", "c": c.id, "x": c.x, "y": c.y})

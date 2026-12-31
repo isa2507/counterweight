@@ -184,6 +184,7 @@ func _mark(q: Dictionary) -> Vector2:
 
 # ---------- пол ----------
 func floor_(l: Node2D) -> void:
+	l.draw_set_transform(Vector2.ZERO)                # до нас рисовали со своим сдвигом
 	for m: Array in live:
 		var q: Dictionary = m[0]
 		match int(q.k):
@@ -438,6 +439,7 @@ func _spark(l: Node2D, f: Dictionary) -> void:
 
 # ---------- дым ----------
 func clouds(l: Node2D) -> void:
+	l.draw_set_transform(Vector2.ZERO)                # до нас рисовали со своим сдвигом
 	var haze := 0.0
 	for m: Array in live:
 		var q: Dictionary = m[0]
@@ -456,7 +458,13 @@ func clouds(l: Node2D) -> void:
 		l.draw_set_transform(Vector2.ZERO)
 	if haze > 0.0:                                   # сам в дыму: стены видно сквозь пелену, бойцов дальше полутора клеток нет совсем
 		var at := v.pos(v.me)
-		WeightView.arc(l, at, 17.3, 0, TAU, Color(FOG[0].darkened(0.42), 0.50 * haze), 28.0, 64)
+		var full := Color(FOG[0].darkened(0.42), 0.62 * haze)
+		var none := Color(full, 0.0)
+		for n in 32:                                  # пелена: мягкий край, дальше ровно
+			var a := Vector2.from_angle(n * TAU / 32)
+			var b := Vector2.from_angle((n + 1) * TAU / 32)
+			l.draw_primitive(PackedVector2Array([at + a * 2.3, at + b * 2.3, at + b * 3.5, at + a * 3.5]), PackedColorArray([none, none, full, full]), PackedVector2Array())
+			l.draw_primitive(PackedVector2Array([at + a * 3.5, at + b * 3.5, at + b * 46.0, at + a * 46.0]), PackedColorArray([full, full, full, full]), PackedVector2Array())
 		for n in 13:                                  # вокруг стоят те же гравированные клубы
 			var g := n * TAU / 13 + 0.10 * sin(v.clock * 0.5 + n)
 			var r := (1.05 + 0.18 * sin(n * 2.4)) * (1.0 + 0.05 * sin(v.clock * 1.3 + n * 1.9))

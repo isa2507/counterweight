@@ -89,10 +89,10 @@ static func _go(s: Weight, p: Weight.Player) -> void:
 		SMOKE: s.tricks.append({"k": SMOKE, "by": p.id, "x": p.x, "y": p.y, "t": 0})
 	if p.trick != WALL: s.events.append({"e": "trick_go", "p": p.id, "kind": p.trick, "x": p.x, "y": p.y, "a": a})
 
-static func miss(s: Weight, p: Weight.Player) -> void:
+static func miss(s: Weight, p: Weight.Player, kind := -1) -> void:
 	if not p.alive: return
 	p.open = maxi(p.open, OPEN)
-	s.events.append({"e": "trick_miss", "p": p.id, "kind": p.trick, "x": p.x, "y": p.y})
+	s.events.append({"e": "trick_miss", "p": p.id, "kind": p.trick if kind < 0 else kind, "x": p.x, "y": p.y})
 
 ## Клетки стены: три поперёк взгляда, на полторы клетки впереди. Пустой список - ставить некуда.
 static func _slab(s: Weight, p: Weight.Player, a: int) -> Array[int]:

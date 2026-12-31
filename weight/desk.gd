@@ -447,7 +447,8 @@ func _words(p: Weight.Player, s: Vector2) -> void:
 	elif h.hint != "":
 		var t := h._keys(h.hint)
 		var tall := h.font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, minf(820.0, s.x - 120.0), 18).y
-		_line(h.font, s.y - (128.0 if h.novice else 104.0) - tall, s, t, 18, BONE)
+		var named := p.trick >= 0 and (h.sim.tick < 600 or h.novice)      # над гнездом F ещё стоит имя способности
+		_line(h.font, s.y - (138.0 if named else 128.0 if h.novice else 104.0) - tall, s, t, 18, BONE)
 	if h.word_t > 0:
 		var half := h.bold.get_string_size(h.word, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x / 2 + 14
 		var at := h.spot - Vector2(0, (h.view.zoom * 1.28 + 14 if h.sim.rules.block else 70.0) + 26 * (0.8 - h.word_t))      # над полоской здоровья
