@@ -76,6 +76,11 @@ elif KIND=='kit':
         bpy.context.view_layer.update(); R=Matrix.Rotation(math.radians(TURN),4,"Z")
         for o in list(bpy.data.objects):
             if o.type=="MESH" and o.parent is None: o.matrix_world=R@o.matrix_world
+    UPZ=float(os.environ.get("UPZ","1"))              # выше: низкие ящики рядом со стоячим бойцом выглядят плитами
+    if UPZ!=1:
+        bpy.context.view_layer.update(); R=Matrix.Diagonal((1,1,UPZ,1))
+        for o in list(bpy.data.objects):
+            if o.type=="MESH" and o.parent is None: o.matrix_world=R@o.matrix_world
     MID,WIDE,HIGH,NEAR=(0,0,.45),float(os.environ.get("SPAN","3.4")),float(os.environ.get("SPAN","3.4")),2.4
 bpy.context.view_layer.update()
 def snap(out,pct,pitch,mid,wide,high,near):

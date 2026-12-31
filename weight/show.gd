@@ -30,10 +30,10 @@ func _init(view: WeightView) -> void: v = view
 func start() -> void:
 	live.clear(); fx.clear(); shock.clear(); burnt.clear()
 	plan = {}
+	fire = WeightView.sheet("rich/fire")
 	if v.sim.rules.tricks.is_empty(): return
 	things = WeightView.sheet("rich/trick")
 	icons = WeightView.sheet("poster/tricks")
-	fire = WeightView.sheet("rich/fire")
 
 # ---------- время ----------
 func tick() -> void:

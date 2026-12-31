@@ -7,6 +7,8 @@ PX=176; UN=PX/2                                       # единица моде�
 SETS={'cop':dict(block='cop_block',block2='cop_oven',a='cop_a',a1='cop_a1',b='cop_b',tall='cop_tall',keg='cop_keg',coal='cop_coal',iron='cop_iron',boiler='ceh_boiler',trap='cop_trap',hot='cop_hot',wall='cop_wall0',side='cop_wall90',chest='cop_iron',corner='cop_block')}
 #           высота в единицах, форма следа (k квадрат, o круг), половина следа
 FOOT={'block':(1.0,'k',.90),'block2':(1.45,'k',.92),'a':(.78,'k',.92),'a1':(.74,'k',.92),'b':(.62,'k',.88),'tall':(1.50,'k',.92),'keg':(1.30,'o',.86),'coal':(1.10,'k',.90),'iron':(1.05,'k',.90),'boiler':(1.15,'o',.88),'chest':(1.05,'k',.90),'corner':(1.0,'k',.90)}
+GROW=dict(block=1.5,block2=1.3,a=1.9,a1=1.9,b=1.45,tall=1.3,keg=1.3,coal=1.4,iron=1.55,boiler=1.4,chest=1.55,corner=1.5)      # во столько выше снято (stand.py kit, UPZ)
+FOOT={k:(v[0]*GROW[k],*v[1:]) for k,v in FOOT.items()}
 ORDER='block block2 a a1 b tall keg coal iron boiler trap hot wall side chest corner'.split()
 SUN=(.60,-.10)                                        # куда и насколько тянется тень от единицы высоты (вправо и чуть вверх)
 INK=(22,20,21)
@@ -16,6 +18,8 @@ def thing(n,pal):
     q=ink.print_('k/'+f,PAL[pal],out,cols=cols,**kw); a=q[...,3]>.02; cx=q.shape[1]/2; cy=q.shape[0]/2+.45*.577*UN
     if n=='wall': x0,x1=round(cx-1.7*UN),round(cx+1.7*UN); q=q[:,x0:x1]; cx-=x0
     if n=='side': y0,y1=round(cy-.45*UN-1.7*UN),round(cy-.45*UN+1.7*UN); q=q[y0:y1]; cy-=y0
+    if n in('coal','block2'):                             # жаркий цвет на поле - это опасность: угли и топка тусклые
+        f=(q[...,0]>q[...,1]*1.7)&(q[...,0]>.45); q[f,:3]*=np.array((.50,.62,.8) if n=='coal' else (.74,.72,.9),np.float32)
     a=q[...,3]>.02; ys,xs=np.where(a); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1
     if n in('wall','side'): x0,x1=(0,q.shape[1]) if n=='wall' else (x0,x1); y0,y1=(0,q.shape[0]) if n=='side' else (y0,y1)
     return q[y0:y1,x0:x1],round(x0-cx),round(y0-cy)

@@ -2,7 +2,7 @@ class_name Tall
 extends RefCounted
 ## Бойцы и вещи арены в полный рост. Пол, правила и прицел те же, что при взгляде сверху: меняется только то, что стоит на полу.
 ## Боец собирается из частей, снятых с шестнадцати сторон, поэтому любой шлем сидит на любом доспехе.
-## Съёмка и печать: art/weight/print/tall.py, tprint.py, tkit.py; места рисунков в листах - weight/tall_map.gd.
+## Съёмка и печать: art/weight/tall/tall.py, tprint.py, tkit.py; места рисунков в листах - weight/tall_map.gd.
 
 static var on := true            # настройка «Бойцы в полный рост»
 const READY := [1]               # арены, вещи которых уже сняты стоя
@@ -352,6 +352,26 @@ func rope(l: Node2D, a: Vector3, b: Vector3, col: Color, tight: bool, up: int) -
 		var e := (pts[i + 1] - pts[i]) * 0.36
 		l.draw_line(m - e, m + e, col.lightened(0.28) if i % 2 else col.darkened(0.15), (0.078 if i % 2 else 0.052) * fat)
 
+## След летящего ядра. Лёгкое тянет тонкую черту, сильное и смертельное - рваное пламя: корни за ядром, само ядро открыто.
+func wake(l: Node2D, i: int) -> void:
+	var c := v.sim.cores[i]
+	if c.trick == Trick.FIRE: return                  # у огненного шара свой хвост
+	var high := Vector2(0, rise[i])
+	if c.power < 2: return v._ribbon(l, v.trails[i], v.ball(i), high)
+	var a := Vector2(c.vx, c.vy).angle() + PI
+	var at := v.ball(i) - high
+	var f := int(v.clock * 14.0)
+	var fatal := c.power == 3
+	var far := 1.75 if fatal else 1.20
+	var ran := 0.0                                    # только что брошенному хвост ещё негде тянуть
+	for n in mini(8, v.trails[i].size()): if v.trails[i][n][1] >= 0: ran = at.distance_to(v.trails[i][n][0] - high)
+	far = minf(far, ran + 0.35)
+	for n: int in ([0, 4, 1, 3, 2] if fatal else [0, 2, 1]):
+		v.magic.rng.seed = (f + n * 5) * 7919 + n + i * 101
+		var side := (n - (2.0 if fatal else 1.0)) / (2.0 if fatal else 1.0)
+		var root := at + Vector2.from_angle(a - side * 1.15) * 0.30
+		v.magic._flame(l, (f + n) % 4, root, a - side * 0.30 + v.magic.rng.randf_range(-0.08, 0.08), far * (1.0 - 0.40 * absf(side)) * v.magic.rng.randf_range(0.88, 1.10), Color(1.0, 0.62, 0.52) if fatal else Color.WHITE, 1.0 if (f + n) % 2 == 0 else -1.0)
+
 func _chain(l: Node2D, i: int) -> void:
 	var c := v.sim.cores[i]
 	var p := v.sim.players[c.by]
@@ -523,6 +543,10 @@ func floor_(l: Node2D) -> void:
 	for p in s.players:
 		if not p.alive: continue
 		var at := v.pos(p.id)
+		if p.id != v.me and p.fall == 0:               # цвет бойца у ног: в толпе видно, кто где. Свой стоит в белом круге
+			l.draw_set_transform(Vector2.ZERO)
+			WeightView.arc(l, at, 0.52, 0, TAU, Color("161415", 0.55), 0.13, 28)
+			WeightView.arc(l, at, 0.52, 0, TAU, Color(WeightView.TEAM[p.id], 0.9), 0.055, 28)
 		if p.tied > 0:                                 # промахнулся: цепь держит
 			for n in 4:
 				var a := n * PI / 2 + PI / 4

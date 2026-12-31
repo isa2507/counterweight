@@ -1604,8 +1604,9 @@ func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
 	var r := 0.40 * _bulk(c)
 	var k: float = shine_[c.id]
 	l.draw_set_transform(Vector2.ZERO)
-	arc(l, at, r, 0, TAU, Color("161415"), 0.085, 20)
-	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.04 + 0.05 * k, 20)
+	var thin := 0.6 if tall else 1.0                 # стоя пластина видна над бойцом, а на ядре остаётся узкий пояс
+	arc(l, at, r, 0, TAU, Color("161415"), 0.085 * thin, 20)
+	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.04 * thin + 0.05 * k, 20)
 
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее
 
@@ -1752,7 +1753,8 @@ func _paint_fire(l: Node2D) -> void:
 		if not c.hits(): continue
 		var t: Array = trails[i]
 		if sim.rules.block:
-			_ribbon(l, t, ball(i), Vector2(0, tall.rise[i]) if tall else Vector2.ZERO)
+			if tall: tall.wake(l, i)
+			else: _ribbon(l, t, ball(i))
 			continue
 		for k in range(t.size() - 1, 0, -1):
 			if t[k][1] < 0: continue
