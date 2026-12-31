@@ -11,6 +11,7 @@ elif [ "$1" = fight ]; then export OUT=build/fight SCENE=res://fight/main.tscn T
 elif [ "$1" = weight ]; then export OUT=build/weight SCENE=res://weight/main.tscn TITLE="COUNTERWEIGHT" ABOUT="Восемь бойцов, у каждого своё ядро на цепи. Раскрути, прицелься и брось, увернись рывком или сбей чужое ядро, собери усиления и перековку и останься последним: в финале края арены рушатся. Пять лиг, пять арен, отдельная лига дуэлей один на один и режим «Выбей с арены». Одиночная игра против ботов."
 else export OUT=build/web SCENE=res://game/main.tscn TITLE="Импульс: прототип" ABOUT="Играбельный прототип мобильной арены «Импульс»: четыре героя на парящем острове ставят электрические катушки, волна тока выбрасывает соперников в пропасть. Матч против трёх ботов, стик слева и кнопка справа, яркая мультяшная 3D-графика. Жанр: арена на выживание, похоже на Bomberman с отталкиванием."; fi
 rm -rf $OUT && mkdir -p $OUT
+touch build/.gdignore      # чтобы движок не считал сборки частью проекта и не клал туда .import
 export_cmd=(godot --headless --export-release Web "$OUT/index.html")
 if command -v timeout >/dev/null 2>&1; then
     timeout 100 "${export_cmd[@]}" </dev/null

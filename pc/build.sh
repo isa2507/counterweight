@@ -8,6 +8,7 @@ n=$(sed -n 's/^config\/version="\([0-9]*\)"$/\1/p' project.godot)
 sed -i.bak -E "/^\[preset\.2/,\$ s/^(application\/(file|product)_version=\").*/\1$n.0.0.0\"/; /^\[preset\.3/,\$ s/^(application\/(short_)?version=\").*/\1$n\"/" export_presets.cfg && rm -f export_presets.cfg.bak
 grep -q "^const VERSION := \"$n\"" weight/menu.gd || { echo "Номер версии в project.godot ($n) и weight/menu.gd разный"; exit 1; }
 mkdir -p build/pc/Counterweight
+touch build/.gdignore
 godot --headless --export-release Windows "$PWD/build/pc/Counterweight/Counterweight.exe" </dev/null >build/pc/win.log 2>&1
 godot --headless --export-release macOS "$PWD/build/pc/Counterweight-Mac.zip" </dev/null >build/pc/mac.log 2>&1
 if grep -E "ERROR|WARNING" build/pc/win.log build/pc/mac.log; then exit 1; fi
