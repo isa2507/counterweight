@@ -7,13 +7,14 @@ extends RefCounted
 static var on := true            # настройка «Бойцы в полный рост»
 const READY := [1]               # арены, вещи которых уже сняты стоя
 
-const CELL := 64.0 / 0.385       # точек листа бойцов в клетке поля
+const SIZE := 0.80               # рост бойца на поле: при единице плечи шире клетки и закрывают соседей
+const CELL := 64.0 / 0.385 / SIZE      # точек листа бойцов в клетке поля
 const KIT := 176.0               # точек листа вещей в клетке поля
-const UNIT := 0.385              # единица модели в клетках: вдоль пола
-const TALL := 0.2223             # и по высоте: столько клеток вверх по экрану
-const MID := 0.62                # середина тела над подошвами
-const HEAD := 1.80               # над головой: здесь начинаются полоски
-const STEP := 1.14               # клеток на полный шаг двумя ногами
+const UNIT := 0.385 * SIZE              # единица модели в клетках: вдоль пола
+const TALL := 0.2223 * SIZE             # и по высоте: столько клеток вверх по экрану
+const MID := 0.62 * SIZE                # середина тела над подошвами
+const HEAD := 1.72 * SIZE + 0.08               # над головой: здесь начинаются полоски
+const STEP := 1.14 * SIZE               # клеток на полный шаг двумя ногами
 ## Части в листе, каждая шестнадцатью сторонами. Порядок - договор с tpack.py.
 const LEGS := 0                  # стоит, упёрся, рывок и восемь кадров бега
 const ARML := 11
@@ -117,7 +118,7 @@ func age(dt: float) -> void:
 		feet[i] = lerp_angle(feet[i], turn, 1.0 - exp(-dt * (16.0 if run > 0.22 else 9.0)))
 		var c := v.sim.cores[i]
 		var goal := 0.17
-		if c.state == Weight.HOLD: goal = 1.41
+		if c.state == Weight.HOLD: goal = 1.41 * SIZE
 		elif c.state == Weight.FLY: goal = 0.48
 		elif c.state == Weight.BACK: goal = 0.40
 		rise[i] = lerpf(rise[i], goal, 1.0 - exp(-dt * (15.0 if goal > 0.2 else 24.0)))
@@ -169,7 +170,7 @@ func aim(l: Node2D, m: Array) -> void:
 ## Где рука с цепью: пол под кулаком и высота.
 func hand(p: Weight.Player, arms: int) -> Vector3:
 	var a: float = side[p.id] * TAU / 16.0
-	var f: Vector3 = FIST[arms]
+	var f: Vector3 = FIST[arms] * SIZE
 	var at := v.pos(p.id) + Vector2.from_angle(a) * f.y + Vector2.from_angle(a - PI / 2) * f.x
 	return Vector3(at.x, at.y, f.z)
 
@@ -178,7 +179,7 @@ func under(i: int) -> Vector2:
 	var c := v.sim.cores[i]
 	if c.state != Weight.HOLD: return v.ball(i)
 	var h := hand(v.sim.players[c.by], WIND)
-	return Vector2(h.x, h.y) + Vector2.from_angle(v.whirl[i]) * (0.66 if v.sim.players[i].titan > 0 else 0.46)
+	return Vector2(h.x, h.y) + Vector2.from_angle(v.whirl[i]) * (0.66 if v.sim.players[i].titan > 0 else 0.40)
 func air(i: int) -> Vector2: return under(i) - Vector2(0, rise[i])
 
 ## Позы рук: левая и правая.
@@ -316,7 +317,7 @@ func fire(l: Node2D, p: Weight.Player, front: bool) -> void:
 	for n in most:
 		v.magic.rng.seed = (f + n * 3) * 104729 + n * 31 + (500 if front else 0)
 		var x := lerpf(-0.44, 0.44, n / float(most - 1))
-		var root := at + (Vector2(x * 0.9, 0.20) if front else Vector2(x, -0.62 - 0.62 * (1.0 - absf(x) / 0.44)))
+		var root := at + (Vector2(x * 0.9, 0.20) if front else Vector2(x, -0.62 - 0.62 * (1.0 - absf(x) / 0.44))) * SIZE
 		var up := (Vector2(x * 0.8 + v.magic.rng.randf_range(-0.14, 0.14), -1.0) + wind).normalized()
 		v.magic._flame(l, (f + n * 3) % 4, root, up.angle(), v.magic.rng.randf_range(0.34, 0.48) if front else v.magic.rng.randf_range(0.62, 0.95) * grow, Color.WHITE, 1.0 if n % 2 == 0 else -1.0)
 
@@ -548,13 +549,14 @@ func floor_(l: Node2D) -> void:
 	for i in s.PLAYERS:
 		var c := s.cores[i]
 		if c.state == Weight.HOLD and v._shown(c): v._dial(l, c, v.pos(c.by))
+	l.draw_set_transform(Vector2.ZERO)
 	for p in s.players:
 		if not p.alive: continue
 		var at := v.pos(p.id)
 		if p.id != v.me and p.fall == 0:               # цвет бойца у ног: в толпе видно, кто где. Свой стоит в белом круге
 			l.draw_set_transform(Vector2.ZERO)
-			WeightView.arc(l, at, 0.52, 0, TAU, Color("161415", 0.55), 0.13, 28)
-			WeightView.arc(l, at, 0.52, 0, TAU, Color(WeightView.TEAM[p.id], 0.9), 0.055, 28)
+			WeightView.arc(l, at, 0.46, 0, TAU, Color("161415", 0.55), 0.13, 28)
+			WeightView.arc(l, at, 0.46, 0, TAU, Color(WeightView.TEAM[p.id], 0.9), 0.055, 28)
 		if p.tied > 0:                                 # промахнулся: цепь держит
 			for n in 4:
 				var a := n * PI / 2 + PI / 4
@@ -582,7 +584,7 @@ func floor_(l: Node2D) -> void:
 func signs(l: Node2D) -> void:
 	for p in v.sim.players:
 		if not p.alive or p.open <= 0: continue
-		var at := v.pos(p.id) - Vector2(0, 1.42)
+		var at := v.pos(p.id) - Vector2(0, 1.42 * SIZE)
 		for n in 3:
 			var a := v.clock * 5.0 + n * TAU / 3
 			v.put(l, WeightView.SPARK, at + Vector2(cos(a) * 0.50, sin(a) * 0.20), a + PI / 2, 0.40, Color(WeightView.BONE, 0.95))

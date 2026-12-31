@@ -115,11 +115,18 @@ static func _at_desk() -> bool:
 	if OS.has_feature("pc"): return true
 	return OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(hover: hover) and (pointer: fine)').matches", true))
 
-static func picture(name: String) -> Texture2D:
-	var img := Image.new()
+static func _decode(name: String, img: Image) -> void:
 	img.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/weight/%s.webp" % name))
 	img.generate_mipmaps()
+static func picture(name: String) -> Texture2D:
+	var img := Image.new()
+	if brew.has(name):                               # уже читается в фоне: дождаться, а не читать второй раз
+		WorkerThreadPool.wait_for_task_completion(brew[name][0])
+		img = brew[name][1]
+		brew.erase(name)
+	else: _decode(name, img)
 	return ImageTexture.create_from_image(img)
+static var brew := {}                  # большие листы, которые сейчас читает фоновый поток: имя -> [задача, рисунок]
 
 ## Рисунок из общей кладовой: читается один раз.
 static func sheet(name: String) -> Texture2D:
@@ -128,10 +135,14 @@ static func sheet(name: String) -> Texture2D:
 
 ## Остальные рисунки читаются по одному, пока открыто меню: ни вкладка, ни другая арена не ждут диска.
 static func spare() -> bool:
-	for name: String in Tall.stock():
-		if not art.has(name):
-			sheet(name)
-			return true
+	for name: String in Tall.stock():                 # листы бойцов большие, полсекунды каждый: читает фоновый поток, меню не замирает
+		if art.has(name): continue
+		if not OS.has_feature("threads"): sheet(name)
+		elif not brew.has(name):
+			var img := Image.new()
+			brew[name] = [WorkerThreadPool.add_task(_decode.bind(name, img)), img]
+		elif WorkerThreadPool.is_task_completed(brew[name][0]): sheet(name)
+		return true
 	for n in 5:
 		for name: String in ["poster/suit%d" % n] + ([("rich/pol_%d" % n), ("rich/ab_%d" % n), ("rich/kit_%d" % n)] if PC else []):
 			if not art.has(name):
@@ -880,7 +891,7 @@ func _window(floor__: Rect2) -> Rect2:
 	var size := Vector2(high * wide, high)
 	var p := sim.players[me]
 	if not p.alive: return _fit(floor__.grow_individual(0.5, 1.35, 0.5, 0.6) if tactical else floor__.grow(0.5), wide)                       # выбыл: видно, кто остался
-	var room := floor__.grow_individual(0.9, 1.35 if tall == null else 1.75, 0.9, 1.5) if tactical else Rect2(floor__.position - Vector2(2.9, 1.1), floor__.size + Vector2(7.2, 3.8)) # на компьютере: чтобы у края поля бойца не закрывали лица и кнопки
+	var room := floor__.grow_individual(0.9, 1.35 if tall == null else 2.35, 0.9, 1.5) if tactical else Rect2(floor__.position - Vector2(2.9, 1.1), floor__.size + Vector2(7.2, 3.8)) # на компьютере: чтобы у края поля бойца не закрывали лица и кнопки
 	var small := maxf(room.size.x / size.x, room.size.y / size.y)              # остался островок: подъехать ближе, но не слишком
 	if small < 1.0: size *= maxf(small, 0.72)
 	var at := pos(me) + aim_look
@@ -1129,7 +1140,7 @@ func _paint_signals(l: Node2D) -> void:
 	_lanes(l)
 	l.draw_set_transform(Vector2.ZERO)
 	var p := sim.players[me]
-	if p.alive and not clean: hoop(l, atlas, pos(me), 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
+	if p.alive and not clean: hoop(l, atlas, pos(me), 0.53 if tall else 0.62 if tactical else 0.60, Color(1, 1, 1, 0.85), true)      # свой боец всегда стоит в белом круге
 	for it: Dictionary in sim.items:
 		var can: bool = clean or not p.alive or sim.wants(p, it.kind)
 		var grow := 1.0 + 0.5 * maxf(0, 1.0 - it.t / 9.0)
@@ -1642,7 +1653,9 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
 		if sim.rules.block:                            # первый круг замкнулся - удар сильный, второй, зубчатый, - смертельный; потом тает, пока держишь
-			l.draw_set_transform(Vector2.ZERO)
+			var fit := 0.86 if tall != null else 1.0          # стоячий боец уже: круг силы ближе к ногам
+			l.draw_set_transform(mid_, 0, Vector2(fit, fit))
+			mid_ = Vector2.ZERO
 			var first: float = sim.rules.steps[1]
 			var part := clampf(got / first, 0, 1)
 			var more := clampf((got - first) / (float(sim.rules.steps[2]) - first), 0, 1)
@@ -1664,13 +1677,13 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 			if more < 0.02: return
 			var teeth := ceili(12 * more)                  # зубья вырастают по одному и начинают вращаться
 			var turn := clock * 2.6 if more >= 1.0 else 0.0
-			var tall := 0.34 + (0.05 * pulse(22.0) if more >= 1.0 else 0.0)
+			var tip := 0.34 + (0.05 * pulse(22.0) if more >= 1.0 else 0.0)
 			for n in teeth:
 				var a := -PI / 2 + n * TAU / 12.0 + turn
 				var d := Vector2.from_angle(a)
 				var o := d.orthogonal()
-				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.90 + o * 0.19, mid_ + d * (1.02 + tall), mid_ + d * 0.90 - o * 0.19]), Color("161415"))
-				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.93 + o * 0.12, mid_ + d * (0.93 + tall), mid_ + d * 0.93 - o * 0.12]), FATAL if more >= 1.0 else FATAL.lerp(POWER[1], 0.45))
+				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.90 + o * 0.19, mid_ + d * (1.02 + tip), mid_ + d * 0.90 - o * 0.19]), Color("161415"))
+				l.draw_colored_polygon(PackedVector2Array([mid_ + d * 0.93 + o * 0.12, mid_ + d * (0.93 + tip), mid_ + d * 0.93 - o * 0.12]), FATAL if more >= 1.0 else FATAL.lerp(POWER[1], 0.45))
 			return
 		stamp(l, atlas, GAUGE, Vector2.ZERO, 0.9875 * (-1.0 if low else 1.0), Color("141012"))
 		for n in 3:
@@ -1979,7 +1992,7 @@ func _paint_marks(l: Node2D) -> void:
 		return
 	if aim_hit >= 0 and sim.players[aim_hit].alive:   # в прицеле: рамка вокруг врага
 		l.draw_set_transform(pos(aim_hit) - up_ * 1.15, PI / 4)
-		for k in 4: arc(l, Vector2.ZERO, 0.72 if tall == null else 0.98, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
+		for k in 4: arc(l, Vector2.ZERO, 0.72 if tall == null else 0.84, k * PI / 2 - 0.35, k * PI / 2 + 0.35, Color.WHITE, 0.08, 5)
 		if ring != null: _flight(l)
 	if coach and sim.rules.get("desktop", false):
 		var cue := practice_contact(p)
