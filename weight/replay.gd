@@ -59,7 +59,7 @@ func capture(inp:Array,events:Array,sim:Weight=null)->void:
 			invalid=true;return
 		data.append(x+127)
 		data.append(y+127)
-		data.append(int(bool(f[2])) | (int(bool(f[4]))<<1) | (int(bool(f[5]))<<2) | (int(bool(f[6]))<<3))
+		data.append(int(bool(f[2])) | (int(bool(f[4]))<<1) | (int(bool(f[5]))<<2) | (int(bool(f[6]))<<3) | (int(f.size()>7 and f[7]>0)<<4))
 		data.append(a & 255)
 		data.append(a>>8)
 	var tick:=count()
@@ -82,7 +82,7 @@ func commands(at:int)->Array:
 	for n in players:
 		var flags:=int(data[i+2])
 		var a:=int(data[i+3])+(int(data[i+4])<<8)-2
-		out.append([int(data[i])-127,int(data[i+1])-127,flags&1,a,(flags>>1)&1,(flags>>2)&1,(flags>>3)&1])
+		out.append([int(data[i])-127,int(data[i+1])-127,flags&1,a,(flags>>1)&1,(flags>>2)&1,(flags>>3)&1,(flags>>4)&1])
 		i+=STRIDE
 	return out
 

@@ -16,7 +16,7 @@ func mark(tape: WeightReplay, s: Weight) -> int:
 func _initialize() -> void: _run.call_deferred()
 func _run() -> void:
 	for arena in [0, 3, 4]: exact(arena)
-	for arena in [2, 3]: exact(arena, {"big": 2, "giant": [400, 14, 1, 420], "omens": [30, 60]})
+	for arena in [2, 3]: exact(arena, {"big": 2, "giant": [400, 14, 1, 420], "omens": [30, 60], "tricks": [0, 1, 2, 3, 4, 5, 6, 7]})
 	ok("самый длинный бой помещается в запись", WeightReplay.LIMIT >= (int(Weight.HUGE.limit) + 60) * 60)
 	packed()
 	advice()
@@ -58,7 +58,7 @@ func exact(arena: int, more := {}) -> void:
 func packed() -> void:
 	var s := Weight.new({"desktop": true, "duel_mode": true})
 	var tape := WeightReplay.new(s)
-	var inp := [[-100, 100, 1, 4095, 1, 1, 1], [100, -100, 0, -2, 0, 0, 1]]
+	var inp := [[-100, 100, 1, 4095, 1, 1, 1, 1], [100, -100, 0, -2, 0, 0, 1, 0]]
 	s.step(inp)
 	tape.capture(inp, s.events)
 	tape.finish(1)
