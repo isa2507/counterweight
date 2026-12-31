@@ -54,7 +54,7 @@ def print_(p,pal,out,per=11.0,line=1.5,cols=None,ang=(.5,.87),depth=150,seed=1,d
     if iron: g=ln&~edge&(E(body)>line*3*Z); rgb[g]=np.where((sh[g]>iron*.72)[:,None],np.array(L,np.float32),np.array(K,np.float32))
     if knock:                                       # светлая кайма, чтобы не терялся на тёмном полу
         o=(~body)&(E(~body)<knock*Z); rgb[o]=L; al[o]=1
-    q=np.dstack([rgb/255*al[...,None],al]); q=np.stack([np.asarray(Image.fromarray(q[...,k].astype(np.float32)).resize((out,out),Image.BOX if abs(Z-round(Z))<.01 else Image.LANCZOS)) for k in range(4)],-1).clip(0,1)
+    q=np.dstack([rgb/255*al[...,None],al]); q=np.stack([np.asarray(Image.fromarray(q[...,k].astype(np.float32)).resize((round(out*W/H),out),Image.BOX if abs(Z-round(Z))<.01 else Image.LANCZOS)) for k in range(4)],-1).clip(0,1)
     q[...,:3]=np.where(q[...,3:]>.003,q[...,:3]/np.maximum(q[...,3:],.003),0); return q.clip(0,1)
 if __name__=='__main__':
     W='cop dok ceh led gor'.split(); C='block a b iron boiler trap hot post wall'.split(); import os

@@ -1,10 +1,11 @@
-# snap.py kit|top|ball имя выход процент : снять вещь для печати
+# snap.py kit|epic|top|ball имя выход процент : снять вещь для печати
 import sys, os
 F=os.path.dirname(os.path.abspath(__file__))+'/'; sys.path.insert(0,F); K,N,O,P=sys.argv[1:5]
 import builtins
 g={'__name__':'x','__file__':F+'x.py'}
 src=open(F+'forge.py').read()
 if K=='kit': sys.argv=['k',N,O,P]; exec(compile(src+'\n'+open(F+'kit.py').read().replace('from forge import *',''),'kit','exec'),g)
+elif K=='epic': sys.argv=['k',N,O,P]; exec(compile(src+'\n'+open(F+'kit.py').read().replace('from forge import *','').split('globals()[WHAT]()')[0]+'\n'+open(F+'epic.py').read(),'epic','exec'),g)
 elif K=='top': sys.argv=['f','top',N,O,P]; exec(compile(src+'\nTALL=1\n'+open(F+'fighter.py').read().replace('from forge import *',''),'top','exec'),g)
 else:
     exec(compile(src+'''

@@ -167,5 +167,18 @@ def small():                                         # лица наверху �
     # свет: растр из точек, как в печати, вместо мягкого пятна
     yy,xx=np.mgrid[0:640,0:640].astype(np.float32); r=np.hypot(xx-320,yy-320)/300; g=np.clip(1-r,0,1)**1.4; u,v=(xx+yy)/1.414,(xx-yy)/1.414; c=22; du=(u%c)-c/2; dv=(v%c)-c/2; dot=(np.hypot(du,dv)<c*.62*np.sqrt(g)).astype(np.float32); q=np.zeros((640,640,4),np.float32); q[...,:3]=1; q[...,3]=dot*(.35+.65*g); at.paste(Image.fromarray((q*255).astype('u1')).resize((320,320),Image.LANCZOS),(13%7*320,13//7*320))
     at.save(R+'atlas.webp',quality=95,exact=True)
+def epic():                                           # великан: тот же чёрный чугун со светом полосами, что у бойцов, медь и жар топки
+    B=dict(iron=.70,per=13,line=2.0,knock=5,cols=dict(MANC,a=(188,112,74),k=(24,20,22)),depth=420); C=640; sh=np.zeros((C*2,C*3,4),np.float32)
+    for i,(n,z) in enumerate((('gi_body',620),('gi_body2',620),('gi_head',420),('gi_arm',560),('gi_foot',420),('gi_ball',420))):
+        a=np.rot90(print_('e/'+n,None,z,**B),1); o=(C-z)//2; sh[i//3*C+o:i//3*C+o+z,i%3*C+o:i%3*C+o+z]=a
+    save(sh,R+'rich/giant.webp')
+    def strip(name,pal,rows,W,H,**k):                # вещи события на одном листе: rows - (снимок, x, y, высота)
+        sh=np.zeros((H,W,4),np.float32)
+        for n,x,y,h,*m in rows: a=print_('e/'+n,PAL[pal],h,**(m[0] if m else k)); sh[y:y+a.shape[0],x:x+a.shape[1]]=a
+        save(sh,R+'rich/%s.webp'%name)
+    strip('omen_3','dok',(('ep_box',0,0,512),('ep_hook',0,512,512)),768,1024,per=9)
+    strip('omen_2','ceh',(('ep_loco',0,0,512,dict(iron=.62,per=11,line=1.8,knock=4,cols=dict(d=(206,192,152),t=(206,192,152),a=(198,164,78),k=(24,20,22)),depth=420)),('ep_wagon',0,512,512,dict(iron=.60,per=11,line=1.8,knock=4,cols=dict(d=(206,192,152),a=(198,164,78),k=(24,20,22)),depth=420)),('ep_rail',1024,512,512)),1280,1024,per=9)
+    strip('omen_0','gor',(('ep_lava',0,0,960),),960,960)
+    strip('omen_1','cop',(('ep_pipe',0,0,320),('ep_pipe2',320,0,320)),640,320)
 w=sys.argv[1]
-{'men':men,'small':small}[w]() if w in('men','small') else (floor(w),deep(w),kit(w))
+{'men':men,'small':small,'epic':epic}[w]() if w in('men','small','epic') else (floor(w),deep(w),kit(w))

@@ -150,7 +150,7 @@ func _ready() -> void:
 	world.add_child(abyss)
 	world.add_child(floor_)
 	floor_.region_enabled = true
-	for n: String in ["below", "deck", "frost", "litter", "ground", "light", "signals", "blocks", "actors", "signs", "fire", "walls", "marks"]:
+	for n: String in ["below", "deck", "frost", "litter", "ground", "light", "signals", "blocks", "actors", "epic", "signs", "fire", "walls", "gates", "marks"]:
 		var l := Layer.new()
 		l.paint = Callable(self, "_paint_" + n)
 		if n == "below": l.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR
@@ -191,6 +191,7 @@ func start(s: Weight) -> void:
 	abyss.scale = Vector2.ONE / deep
 	abyss.region_rect = Rect2(Vector2.ZERO, (Vector2(s.W, s.H) + SEA * 2.0) * deep)
 	_shore()
+	epic.start()
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	ebb.clear(); parry.clear()
@@ -261,6 +262,7 @@ func sync() -> void:
 			var v: Vector2 = cur[i] - prev[i]
 			if v.length() > 0.055 and leg[i].length() > 0.055 and v.dot(leg[i]) < 0.15 * v.length() * leg[i].length(): _smoke(cur[i] - v * 2.0, 1, 0.42)
 			if v.length() > 0.055: leg[i] = v
+	epic.tick()
 	_react()
 
 func pos(i: int) -> Vector2:
@@ -269,7 +271,10 @@ func pos(i: int) -> Vector2:
 ## Где рисовать ядро: раскрученное кружит вплотную к бойцу.
 func ball(i: int) -> Vector2:
 	var c := sim.cores[i]
-	if c.state == Weight.HOLD: return pos(c.by) + Vector2.from_angle(whirl[i]) * 0.52
+	if c.state == Weight.HOLD: return pos(c.by) + Vector2.from_angle(whirl[i]) * (0.80 if c.by == i and sim.players[i].titan > 0 else 0.52)
+	if sim.players[i].titan > 0 and c.by == i:        # ядро великана не помещается у ног: лежит рядом
+		var d := pos(sim.PLAYERS + i) - pos(i)
+		if d.length() < 0.85: return pos(i) + (d.normalized() if d.length() > 0.05 else Vector2.from_angle(turned[i])) * 0.85
 	return pos(sim.PLAYERS + i)
 
 func at_cell(i: int) -> Vector2: return Vector2(i % sim.W + 0.5, i / sim.W + 0.5)
@@ -346,6 +351,7 @@ func _paint_litter(l: Node2D) -> void:
 func _react() -> void:                           # громко звучит только важное: удар, взрыв, отбор, выбывание
 	for e: Dictionary in sim.events:
 		var at := Vector2(e.get("x", 0), e.get("y", 0)) / Weight.U
+		epic.react(e)
 		match e.e:
 			"throw":
 				_spray(at, 3 + 2 * e.power, 5.0, hot(e.power), Vector2.from_angle(e.a * TAU / Weight.N))
@@ -662,6 +668,7 @@ func _process(dt: float) -> void:
 	if sim == null:
 		return
 	clock += dt
+	epic.pass_time(dt)
 	shake = maxf(0, shake - dt * (0.25 + shake * 3.0))
 	for i in sim.PLAYERS:
 		flash[i] = maxf(0, flash[i] - dt * 5.0)
@@ -840,6 +847,9 @@ func offscreen_threat(p:Weight.Player,visible:Rect2,soon:=110)->int:
 func on_screen(at: Vector2) -> Vector2: return world.position + at * world.scale
 
 var men: Texture2D
+var epic := Epic.new(self)            # великан и события арен
+func _paint_epic(l: Node2D) -> void: epic.over(l)
+func _paint_gates(l: Node2D) -> void: epic.gates(l)
 var blown := {}
 const BIG := 1.16
 ## Часть бойца из большого листа: клетка 384 точки, 300 точек - размах плеч.
@@ -930,6 +940,7 @@ func _slick(l: Node2D, i: int) -> void:
 	l.draw_set_transform(at_cell(i), PI / 2 * ((i * 7 + i / 15) % 4))
 	l.draw_texture_rect_region(kit, Rect2(-0.505, -0.505, 1.01, 1.01), Rect2(320 + 160 - 103, 640 + 160 - 103, 206, 206), Color(0.98, 1.0, 1.04))
 func _paint_frost(l: Node2D) -> void:
+	if int(sim.rules.arena) == 4 and sim.omens > 0: epic.holes(l)
 	for i: int in sim.ice:                           # лёд: светлые плиты, по краю кромка
 		if sim.cells[i] == Weight.FREE: _slick(l, i)      # под ящиком не видно
 	l.draw_set_transform(Vector2.ZERO)
@@ -955,6 +966,7 @@ func _paint_ground(l: Node2D) -> void:
 		var s: Vector2 = (q.b - q.a).normalized().orthogonal() * 0.2
 		for m: Vector2 in [s, -s]:
 			l.draw_line(q.a + m, q.b + m, Color(0.92, 0.98, 1.0, 0.55 * a) if q.ice else Color(0.03, 0.02, 0.03, 0.55 * a), q.w)
+	epic.ground(l)
 	for i: int in sim.grates:
 		if sim.cells[i] == Weight.FREE: thing(l, TRAP_, at_cell(i), 0, 1.0)
 	for q: Dictionary in stamps:                     # выбит: на полу вспыхивает красный круг с заставки
@@ -1024,6 +1036,7 @@ func _paint_signals(l: Node2D) -> void:
 		frame(l, Rect2(-0.5, -0.5, 1, 1).grow(0.12 * (1.0 + sin(clock * 9.0)) * 0.5), Color("f0d596"), 0.07)
 		arc(l, Vector2.ZERO, 1.05, -PI / 2, -PI / 2 + TAU * k, Color("f0d596"), 0.09, 36)
 	for i: int in sim.forges: _shop(l, i)
+	epic.signals(l)
 	_lanes(l)
 	l.draw_set_transform(Vector2.ZERO)
 	var p := sim.players[me]
@@ -1271,10 +1284,11 @@ func _sway(at: Vector2) -> Vector3:
 
 func _paint_blocks(l: Node2D) -> void:
 	for i in sim.cells.size():
-		if sim.cells[i] != Weight.FREE: put(l, UNDER, at_cell(i))
+		if sim.cells[i] != Weight.FREE and sim.cells[i] != Weight.HOLE: put(l, UNDER, at_cell(i))
 	for i in sim.cells.size():
 		var k := sim.cells[i]
-		if k == Weight.FREE: continue
+		if k == Weight.FREE or k == Weight.HOLE: continue
+		if k == Weight.PILLAR and not sim.boxes.is_empty() and epic.boxed(i): continue
 		var at := at_cell(i)
 		var up := 1.0
 		if not quakes.is_empty():
@@ -1290,6 +1304,7 @@ func _paint_blocks(l: Node2D) -> void:
 		else:
 			var kind := B_ if (i * 7 + i / 15 * 3) % 5 < 2 else A_
 			thing(l, kind, at, PI / 2 * ((i * 5 + i / 15) % 4), up, Color.WHITE.darkened(((i * 13) % 7) * 0.022))
+	epic.blocks(l)
 	if sim.chest_hp > 0:                             # чем меньше держит, тем больше трещин
 		var hurt: float = 1.0 - sim.chest_hp / float(sim.rules.chest_hp)
 		put(l, CHEST, at_cell(sim.HUB), 0, 1.14)
@@ -1423,6 +1438,9 @@ func _core(l: Node2D, i: int) -> void:
 	var own := sim.players[i]
 	if not _shown(c): return
 	var at := ball(i)
+	if c.big or (c.state == Weight.HOLD and own.titan > 0 and c.by == i):      # добыто у великана
+		epic.shot(l, at, (pos(c.by) - at).angle(), 0.56 * _bulk(c), Color.WHITE)
+		return
 	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее

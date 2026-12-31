@@ -757,9 +757,9 @@ func cast(x: int, y: int, dx: int, dy: int, skip := {}) -> Vector3i:
 	y1 = H * U + HUGE_
 	return out
 
-func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts := 0, trait_ := -1) -> Dictionary:
+func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts := 0, trait_ := -1, big := false) -> Dictionary:
 	rim = trait_ == CHAIN
-	var out := super.path(x, y, a, power, length, bounced, posts, trait_)
+	var out := super.path(x, y, a, power, length, bounced, posts, trait_, big)
 	rim = false
 	return out
 
