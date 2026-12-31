@@ -10,6 +10,7 @@ const N := 4096               # делений в полном круге
 const Q := N / 4
 const ONE := 16384            # единица таблицы синусов
 const T1 := 1 << 20           # доля тика при расчёте отскоков
+const HELP := 600             # ранил за столько тиков до гибели, а добил другой: это помощь
 const CR := 3000              # радиус ядра
 const PR := 3600              # радиус бойца
 const BR := 3500              # половина бойца при проходе между ящиками
@@ -55,13 +56,18 @@ const RULES := {
 	"tap": 8,                  # отпустил раньше и не тянул: бросок сам ищет ближайшего, без упреждения. Дольше - передумал
 	"back": 800,               # рывок кнопкой: бьёт всех на пути
 	"drag": 480,               # возврат сам собой: безвреден
-	"rim": 0,                  # обод на ядре: отбил - раскололся, столько тиков собирается; 0 - обода нет, отбивают без счёта (телефон)
+	"rim": 0,                  # пластина на ядре: сработала - столько тиков собирается; 0 - пластины нет, отбивают без счёта (телефон)
+	"rim_soft": false,         # сильный в сильный: пластина не гасит чужой удар, а снимает с него ступень, и он летит дальше лёгким
 	"clash": 9000,             # с такого расстояния ядра сталкиваются: равные летят назад, сильное сбивает слабое и летит дальше
 	"snap": 1100,              # с такой скоростью цепь возвращает ядро после сшибки
 	"dash": 11,                # рывок: столько тиков летишь, и ядра проходят сквозь тебя
 	"dash_v": 1250,            # с такой скоростью: чуть больше двух клеток
 	"dash_cd": 210,            # и раз в 3,5 секунды
 	"ram_power": 1,            # Таран: столько снимает рывок
+	"ram_held": 0,             # поднятый щит останавливает таран и платит столькими пластинами; 0 - таран проходит сквозь щит
+	"ram_open": 0,             # таранщик, упёршийся в щит, открыт столько тиков
+	"ram_spare": false,        # последнее деление таран не снимает, только сносит с места
+	"feint_cost": 0,           # после ложного замаха рука занята столько тиков
 	"charge": 3,               # на сколько применений хватает перековки
 	"duel_step": 12,           # в дуэли до следующего сужения не дольше 12 с. 0 — штатное расписание
 	"whiff": 78,               # расплата: бросок силой 3 ни во что не попал - ядро застряло, цепь держит бойца столько тиков. 0 - без расплаты
@@ -134,23 +140,25 @@ const DESKTOP := {
 	"heat": 50, "heat_up": [100, 112, 125, 140], "steps": [0, 2700, 7200], "wind": 7, "over": 80,      # 0,9 с - сильный, 2,4 с - смертельный
 	"fly": [470, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 5],
 	"lie": 14, "lie_full": 40, "drag": 700, "back": 950, "snap": 1200,
-	"dash_cd": 165, "safe": 60, "safe_full": 110,
+	"dash_cd": 192, "safe": 60, "safe_full": 110,       # рывок раз в 3,2 с
 	"whiff": 90, "whiff_low": 48, "tied": 50,          # промах смертельным держит вдвое дольше, чем сильным
-	"tire": 270,               # и ещё три секунды после цепи боец не отдышался: смертельного нет, остальное как обычно
+	"tire": 330,               # и ещё четыре секунды после цепи боец не отдышался: смертельного нет, остальное как обычно
 	"block": true, "grab": 100, "grab_cone": 700, "grab_cd": 32, "guard_walk": 52,      # стойку держат до 1,7 с, спереди в пределах 61 градуса
 	"precision_ticks": 8, "precision_cone": 230,       # раньше 8 тиков стойку не опустить; ловят только курсором прямо на ядре, в пределах 20 градусов
-	"catch_ticks": [5, 4, 3],  # и только если нажал в последний миг: лёгкое за 0,08 с, сильное за 0,07, смертельное за 0,05
+	"catch_ticks": [4, 3, 2],  # и только если нажал в последний миг: лёгкое за 0,07 с, сильное за 0,05, смертельное за 0,03
 	"guard_max": 3, "guard_mend": 240,                 # прочность блока: третий удар выбивает щит; четыре секунды без ударов - деление вернулось
 	"guard_cost": [1, 2, 3], "catch_cost": [1, 2, 3],      # чего стоит принять и чего стоит поймать
 	"catch_open": [0, 24, 40], "crack": 48, "crack_cd": 240,      # поймал сильное или смертельное - шатает; щит выбит - шатает дольше, и четыре секунды без него
-	"rim": 240,                # ядром о ядро отбивают только заряженным, касаясь на самом деле, и раз в четыре секунды: потом ядра летят насквозь
+	"rim": 240, "rim_soft": true,      # пластина на заряженном ядре сбивает слабое и ослабляет равное на ступень; сработала - четыре секунды её нет
 	"guard_idle": 60,          # поднял щит зря, никто не ударил: секунду без блока. На этом держится ложный замах
 	"fake": 14,                # сбросил свой замах правой кнопкой и сразу отпустил её: это обман, щит за него не расплачивается
+	"feint_cost": 14,          # но следующий замах начнётся чуть позже: 0,23 с
 	"bash": [4, 15500, 2300, 18, 30],                  # толчок щитом: замах, достаёт (от середины до середины), скорость, сколько шатает врага, сколько открыт сам, если мимо
 	"open": 34, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
 	"throw_recover": [4, 15, 24], "counter_recover": 4, "recover_walk": 90,      # после броска рука занята: новый замах и возврат чуть подождут, ноги и рывок свободны
 	"buffer": 10,              # нажал раньше срока - нажатие ждёт столько тиков и срабатывает в первый возможный
 	"trap": [46, 26, 100], "trap_dmg": 2, "ram_power": 2, "blast_dmg": 2,
+	"ram_held": 1, "ram_open": 24, "ram_spare": true,
 }
 ## Дуэль: ровно двое, ни усилений, ни случайной расстановки.
 ## Площадки дуэлей 11x7, по две на арену. Рисуется левая верхняя четверть вместе с осями, значки как у большого поля.
@@ -437,6 +445,8 @@ class Player:
 	var pull_cd := 0
 	var pulls := 0
 	var bumped := false
+	var blame := {}           # кто его ранил и на каком тике: добьёт другой - этому засчитают помощь
+	var helps := 0            # скольких ранил, а выбил их другой
 	var shover := -1          # кто последним толкнул: ему и засчитают решётку
 	var shoved := -999
 	var ix := 0               # скольжение по льду: скорость за тик, 1/16 единицы
@@ -1173,6 +1183,7 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.down = held
 	if rules.block and inp[4] > 0 and p.core == p.id:      # поднял блок - замах брошен, даже если кнопку удара отпустил в тот же миг
 		_cancel(p, "guard")
+		p.recover = maxi(p.recover, int(rules.feint_cost))
 		p.fake = tick if incoming(p, 40) < 0 else -99      # в тебя уже летит ядро - это не обман, а попытка поймать: цена обычная
 		p.want = 0
 		held = false
@@ -1301,13 +1312,30 @@ func _smash(p: Player, x: int, y: int) -> void:
 		for cx in [(x - BR) / U, (x + BR - 1) / U]:
 			if at(cx, cy) == CRATE or at(cx, cy) == IRON: _break(cy * W + cx, p.id)
 
-## Таран: сбить всех, в кого влетел.
+## Таран: сбить всех, в кого влетел. На компьютере его останавливает поднятый щит, а последнее деление он не снимает.
 func _barge(p: Player) -> void:
 	for q in players:
 		if q.id == p.id or not q.alive or q.safe > 0 or p.rammed.has(q.id) or not near(q, p.x, p.y, 2 * PR + 1200): continue
 		p.rammed.append(q.id)
 		var v := maxi(1, root(p.dx * p.dx + p.dy * p.dy))
-		_hit(q, p.id, rules.ram_power, "ram", p.dx * 1000 / v, p.dy * 1000 / v, (p.x + q.x) / 2, (p.y + q.y) / 2)
+		var at_x := (p.x + q.x) / 2
+		var at_y := (p.y + q.y) / 2
+		if int(rules.ram_held) > 0 and q.grab > 0 and absi(turn(angle(p.x - q.x, p.y - q.y) - q.face)) <= int(rules.grab_cone):
+			events.append({"e": "ram_stop", "p": q.id, "q": p.id, "x": at_x, "y": at_y})
+			_strain(q, int(rules.ram_held), p.id)
+			p.dash = 0
+			p.ramming = false
+			p.open = maxi(p.open, int(rules.ram_open))
+			return
+		var hurt := mini(int(rules.ram_power), q.hp - 1) if rules.ram_spare else int(rules.ram_power)
+		if hurt > 0: _hit(q, p.id, hurt, "ram", p.dx * 1000 / v, p.dy * 1000 / v, at_x, at_y)
+		else:                                        # держался на последнем: таран только сносит
+			q.kx = p.dx * 2
+			q.ky = p.dy * 2
+			q.shover = p.id
+			q.shoved = tick
+			q.safe = maxi(q.safe, 30)
+			events.append({"e": "ram_soft", "p": q.id, "by": p.id, "x": q.x, "y": q.y})
 
 ## Одно применение перековки. Кончились - усиление снова на второй ступени, и его можно докачать ещё раз.
 func _spend(p: Player) -> void:
@@ -2145,11 +2173,12 @@ func _return(c: Core, p: Player) -> void:
 	c.x += c.vx
 	c.y += c.vy
 
-## Отобьёт ли ядро другое: заряжено, не слабее и обод цел. Лёгкое не отбивает ничего.
+## Сработает ли пластина ядра против другого: заряжено, не слабее и пластина цела. Лёгкое ничего не гасит.
 func parries(c: Core, other: Core) -> bool: return c.rim == 0 and c.weight() >= 2 and c.weight() >= other.weight()
 
 ## Ядро в ядро на лету. Равные отлетают к хозяевам, раскрученное сильнее сбивает слабое и летит дальше.
-## Третья сила в третью - взрыв. С ободом (компьютер) отбивает только parries(), иначе ядра пролетают насквозь.
+## Третья сила в третью - взрыв. На компьютере решает пластина на ядре: слабое она сбивает, с равного снимает ступень,
+## и оно летит дальше лёгким. Сработала хоть одна - обе собираются заново, а пока ни одной - ядра летят насквозь.
 func _clash() -> void:
 	var rims := int(rules.rim) > 0
 	for i in PLAYERS:
@@ -2161,14 +2190,21 @@ func _clash() -> void:
 			var dy := b.y - a.y
 			var reach_: int = girth(a) + girth(b) if rims else int(rules.clash)
 			if dx * dx + dy * dy >= reach_ * reach_: continue
-			if rims and not parries(a, b) and not parries(b, a): continue
+			var mine := rims and parries(a, b)
+			var theirs := rims and parries(b, a)
+			if rims and not mine and not theirs: continue
 			var x := (a.x + b.x) / 2
 			var y := (a.y + b.y) / 2
 			var best: Core = null if a.weight() == b.weight() else (a if a.weight() > b.weight() else b)
-			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1})
+			var soft: bool = rims and rules.rim_soft and best == null and a.weight() < 3
+			events.append({"e": "clash", "x": x, "y": y, "p": a.by, "q": b.by, "power": maxi(a.power, b.power), "win": best.by if best != null else -1, "soft": soft})
 			for c: Core in [a, b]:
 				players[c.by].rallies += 1
 				if rims and c.rim == 0: c.rim = int(rules.rim)
+			if soft:
+				if theirs: _dull(a)
+				if mine: _dull(b)
+				continue
 			if best == null and a.weight() >= 3:
 				_boom(a, b, x, y)
 				continue
@@ -2177,6 +2213,16 @@ func _clash() -> void:
 			if best != null:
 				if not rims: best.power = maxi(1, best.power - 1)
 				best.scored = true
+
+## Чужая пластина сняла ступень: сильный летит дальше лёгким и медленнее, лёгкий падает.
+func _dull(c: Core) -> void:
+	c.scored = true                                 # встретил ядро - это уже не промах
+	c.power -= 1
+	if c.power <= 0:
+		_snap(c)
+		return
+	c.heat = int(rules.steps[c.power - 1])
+	_speed(c, mini(speed_of(c), root(c.vx * c.vx + c.vy * c.vy)))
 
 ## Ящики вокруг сносит, бойцов раскидывает, ядра остывают. Не ранит.
 func _boom(a: Core, b: Core, x: int, y: int) -> void:
@@ -2264,6 +2310,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	var force := maxi(clampi(dmg, 1, 3), power if rules.block else 0) - 1
 	dmg = mini(dmg, p.hp - int(p.id == rules.god))
 	p.hp -= dmg
+	if by >= 0 and by != p.id and dmg > 0: p.blame[by] = tick
 	if p.hp <= 0: force = 2
 	var k: int = rules.knock[force] * 14 / 100          # с торможением 0,86 за тик пролетит ровно столько
 	p.kx = dx * k / 1000
@@ -2287,6 +2334,7 @@ func _sear(p: Player, by: int) -> void:
 	var dmg := mini(1, p.hp - int(p.id == rules.god))
 	if dmg <= 0 or p.fall > 0: return
 	p.hp -= dmg
+	if by >= 0 and by != p.id: p.blame[by] = tick
 	p.mend = 0
 	p.struck = tick
 	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": 1, "how": "burn", "x": p.x, "y": p.y, "dx": 0, "dy": 0, "bank": 0, "broke": 0, "pay": false, "kill": p.hp <= 0})
@@ -2306,6 +2354,10 @@ func _fell(p: Player, by: int) -> void:
 	p.place = 1 + players.filter(func(q): return q.alive).size()
 	if by >= 0 and by != p.id: players[by].kills += 1
 	events.append({"e": "out", "p": p.id, "by": by, "x": p.x, "y": p.y})
+	for id: int in p.blame:
+		if id == by or tick - int(p.blame[id]) > HELP: continue
+		players[id].helps += 1
+		events.append({"e": "help", "p": id, "q": p.id, "by": by})
 	var kinds := []                                # выбитый рассыпает часть усилений
 	for u in 3:
 		if p.up[u] > 0: kinds.append(u)

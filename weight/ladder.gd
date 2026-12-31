@@ -22,10 +22,11 @@ const CORES := ["Гладкое", "Ребристое", "Шипастое", "Ж�
 const METALS := ["Чугун", "Медь", "Латунь", "Белая сталь", "Золото", "Патина", "Воронёная сталь", "Побежалость"]      # с шестого - из сундука
 const ARENAS := ["Сердце горна", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
 const HOME := [1, 3, 2, 4, 0]                     # своя арена каждой лиги: бой за очки идёт только на ней
-const PRIZE := [30, 14, 9, 5, 2, -1, -4, -6]      # очки за место из восьми
+const PRIZE := [30, 15, 10, 5, 2, -1, -4, -6]     # очки за место из восьми
 const EARLY := [30, 16, 11, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
 const KILL := 7                       # за каждого выбитого: четвёртое место с двумя выбитыми дороже второго без них
+const HELP := 3                       # ранил врага, а добил другой: очки за помощь
 const FOUGHT := 3                     # столько попаданий, чтобы очки за место засчитали: отсиживаться невыгодно
 const REVENGE := 8
 const LUCK := 12                      # способность лежит в одном сундуке из стольких, чистая удача
@@ -131,7 +132,7 @@ static func heads(mine: int, who: Array) -> Array:
 
 ## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
 ## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
-func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionary:
+func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) -> Dictionary:
 	newer()
 	var old := points
 	var old_rank := rank
@@ -141,6 +142,7 @@ func result(place: int, beaten: Array, killer: int, fought := true) -> Dictionar
 	if not fought and rank >= 2 and prize > 0: rows.append(["%d-е место, но почти без боя" % place, 0])      # отсиделся
 	else: rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
+	if helps > 0: rows.append(["Помощь: %d" % helps, HELP * helps])
 	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])
 	streak = streak + 1 if place == 1 else 0
 	best_streak = maxi(best_streak, streak)

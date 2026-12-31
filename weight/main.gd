@@ -39,6 +39,7 @@ var was := 0
 var music: Array[AudioStreamPlayer] = []
 var heat_mix := 0.0
 var seen := 0                    # уже показанный шаг разминки
+var kept := 0                    # сколько ударов уже держал щитом, когда начался шаг разминки
 var turn := 0                    # вольный бой: какая арена следующая, если «по очереди»
 var ladder := WeightLadder.new()
 var own: WeightLadder             # настоящая лестница, пока открыта мастерская
@@ -466,6 +467,7 @@ func start(m: int, edge := false) -> void:
 	hud.active = m >= 0 and not opt.has("auto")
 	after = 0
 	seen = 0
+	kept = 0
 	streak = 0
 	beaten = []
 	killer = -1
@@ -736,7 +738,7 @@ func _finish(place: int) -> void:
 		menu.lines.append(tip)
 	if mode == 3 and hud.meter != "": menu.lines.append(hud.meter)
 	menu.head = "Победа!" if place == 1 else "%d-е место" % place
-	if mode == 1: menu.won = ladder.result(place, beaten, killer, p.hits >= WeightLadder.FOUGHT or p.kills > 0)
+	if mode == 1: menu.won = ladder.result(place, beaten, killer, p.hits >= WeightLadder.FOUGHT or p.kills > 0, p.helps)
 	_sound("win" if place == 1 else "lose", -8, 1.0, true)
 	menu.open("result")
 	if opt.has("once"):
@@ -781,7 +783,7 @@ func _close_replay() -> void:
 
 ## Перековка: первое усиление, дошедшее до 3. На три применения.
 const FORGE := [
-	["Перековка: Таран", "Таран на 3 рывка: ломаешь собой ящики и бьёшь встречного"],
+	["Перековка: Таран", "Таран на 3 рывка: ломаешь собой ящики и бьёшь встречного. Поднятый щит его останавливает"],
 	["Перековка: Взрыв", "Взрыв на 3 броска силой 2 и 3: ядро взрывается там, где остановилось. Круг виден в прицеле"],
 	["Перековка: Рикошет", "Рикошет на 3 броска силой 2 и 3: ядро отскакивает от стен дважды. Бей из-за угла"]]
 
@@ -1030,16 +1032,18 @@ func _teach() -> void:
 ## Разминка на компьютере: девять приёмов. С седьмого соперник сам бросает в тебя, на восьмом сильно.
 func _teach_pc(p: Weight.Player) -> void:
 	if lesson == 7 and p.dash == int(sim.rules.dash) - 1: seen += 1
-	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.top >= 3, p.pulls >= 1, p.hits >= 1, p.guards >= 1, p.dodges >= 1 or seen >= 5, p.perfects >= 1, false][mini(lesson, PC_LAST + 1)]
+	var tough := lesson == PC_LAST and p.perfects == 0 and p.guards - kept >= 5      # поймать трудно: удержал щитом пять раз - разминка на этом не держит
+	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.top >= 3, p.pulls >= 1, p.hits >= 1, p.guards >= 1, p.dodges >= 1 or seen >= 5, p.perfects >= 1 or tough, false][mini(lesson, PC_LAST + 1)]
 	if done:
 		lesson += 1
 		seen = 0
+		kept = p.guards
 		if lesson > PC_LAST and not (ladder.drill and ladder.dash):
 			ladder.drill = true
 			ladder.dash = true
 			ladder.save()
 		_sound("perfect", -6)
-		hud.shout("Есть!", 0.8)
+		hud.shout("Ловить трудно, это для мастеров. Блок держит и так" if tough else "Есть!", 2.0 if tough else 0.8)
 		if lesson == HUNT: sim.sweep()
 	view.coach = lesson == PC_LAST
 	var near := _near() if lesson >= 6 and lesson <= PC_LAST else -1
@@ -1327,14 +1331,35 @@ func _react() -> void:
 					if sim is Ring: hud.pop("Отбил!" if sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born else "Сшибка")
 					elif e.win == ME:
 						hud.pop("Пробил!")
-						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше" + (". Обод на ядре соберётся через %d секунды" % (int(sim.rules.rim) / 60) if sim.pc else ", но ослаб"))
+						_nudge("pierce", "Твой удар сильнее: он сбил чужое ядро и летит дальше" + (". Пластина ядра соберётся через %d секунды" % (int(sim.rules.rim) / 60) if sim.pc else ", но ослаб"))
 					elif e.win >= 0:
 						hud.pop("Пробили!")
 						_nudge("pierced", "Чужой удар сильнее, такой не сбить. Уходи рывком")
 					else:
-						if sim.pc or sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born: hud.pop("Отбил!")
-						if sim.pc: _nudge("rim", "Обод на ядре раскололся. %d секунды ядро ничего не отобьёт: закрывайся щитом" % (int(sim.rules.rim) / 60))
-			"rim":                                     # обод собрался: снова можно отбить
+						if e.get("soft", false): hud.pop("Ослабил!", WeightDesk.COLD)
+						elif sim.pc or sim.cores[ME].born > sim.cores[e.q if e.p == ME else e.p].born: hud.pop("Отбил!")
+						if sim.pc: _nudge("rim", "Сильное в сильное: оба ядра ослабли и летят дальше, закройся. Пластина над тобой погасла: %d секунды ядром не закрыться" % (int(sim.rules.rim) / 60))
+			"ram_stop":                                # таран упёрся в щит
+				_sound("shield", v, 0.8)
+				_sound("smash", v - 2, 0.9)
+				if e.p == ME:
+					_buzz(40)
+					hud.pop("Остановил таран!", WeightDesk.COLD)
+				elif e.q == ME:
+					_buzz(60)
+					hud.pop("Упёрся в щит")
+					_nudge("ram_stop", "Таран не проходит сквозь поднятый щит, и ты на миг открыт. Влетай сбоку или когда щит опущен")
+			"ram_soft":                                # на последнем делении таран не добивает
+				_sound("smash", v - 3, 1.1)
+				if e.by == ME:
+					hud.pop("Снёс с места!")
+					_nudge("ram_soft", "Последнее деление таран не снимает, только сносит с места. Добей ядром")
+				elif e.p == ME: hud.pop("Снесли с места")
+			"help":                                    # ранил ты, добил другой
+				if e.p == ME:
+					hud.pop("Помог выбить")
+					_sound("pick", -9, 1.3)
+			"rim":                                     # пластина ядра собралась: снова можно ослабить встречный удар
 				if e.p == ME: _sound("ready", -13, 1.25)
 			"boom":
 				_sound("blast", 0.0 if e.p == ME or e.q == ME else -5.0, 0.7)

@@ -29,7 +29,7 @@ func _init() -> void:
 	ok("внутри ранга за последнее место минус 6", l.points == 244, l.points)
 	l = fresh()
 	l.result(5, [-1, -1], -1)
-	ok("подмастерья: очки дают, шлемов и обид нет", l.points == 5 + 14 and l.taken.max() == 0 and l.foe == -1, [l.points, l.taken, l.foe])
+	ok("подмастерья: очки дают, шлемов и обид нет", l.points == 5 + WeightLadder.KILL * 2 and l.taken.max() == 0 and l.foe == -1, [l.points, l.taken, l.foe])
 	ok("за каждое из восьми мест очков не больше, чем за место выше", range(7).all(func(i): return WeightLadder.PRIZE[i] > WeightLadder.PRIZE[i + 1] and WeightLadder.EARLY[i] >= WeightLadder.EARLY[i + 1]))
 	ok("охота дороже пряток: четвёртое место с двумя выбитыми против второго без них", WeightLadder.PRIZE[3] + 2 * WeightLadder.KILL > WeightLadder.PRIZE[1])
 	l = fresh({"points": 250, "rank": 3})

@@ -169,8 +169,13 @@ func _mark(e:Dictionary,at:int)->void:
 			if id==0 or q==0:
 				title="Столкновение ядер"
 				var win:=int(e.get("win",-1))
-				detail="Твоё ядро сильнее" if win==0 else ("Одинаковая сила" if win<0 else "Соперник пробил")
+				detail="Твоё ядро сильнее" if win==0 else ("Соперник пробил" if win>0 else ("Оба ослабли и летят дальше" if e.get("soft",false) else "Одинаковая сила"))
 				mood=1 if win==0 else (-1 if win>0 else 0)
+		"ram_stop":
+			if id==0:title="Таран остановлен";detail="Щит удержал";mood=1
+			elif q==0:title="Таран упёрся в щит";detail=_name(id);mood=-1
+		"help":
+			if id==0:title="Помощь";detail=_name(q);mood=1
 		"out":
 			if id==0:title="Выбытие";detail=_name(by);mood=-1
 			elif by==0:title="Соперник выбит";detail=_name(id);mood=1

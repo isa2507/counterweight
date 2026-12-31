@@ -61,7 +61,8 @@ const SPILL := Color("161415")
 var rings := []
 var jets := []                   # взрывы котлов: крест из струй
 var flash := [0.0, 0.0, 0.0, 0.0]
-var shine_ := [0.0, 0.0, 0.0, 0.0]       # обод на ядре только что сомкнулся
+var shine_ := [0.0, 0.0, 0.0, 0.0]       # пластина ядра только что собралась
+var burnt := []                  # пластина ядра только что сработала: горит над бойцом
 var ebb := []                    # здоровье на полоске: сорванное деление белеет и тает
 var parry := []                  # щит только что принял удар: вздрагивает
 var jabs := {}                   # толчок щитом: сколько его ещё видно
@@ -199,11 +200,11 @@ func start(s: Weight) -> void:
 	magic.start()
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
-	ebb.clear(); parry.clear()
+	ebb.clear(); parry.clear(); burnt.clear()
 	flash.clear(); shine_.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear(); turned.clear(); leg.clear()
 	gaze = Vector2.INF
 	for i in s.PLAYERS:
-		for a: Array in [flash, shine_, tumble, whirl, step_, parry]: a.append(0.0)
+		for a: Array in [flash, shine_, tumble, whirl, step_, parry, burnt]: a.append(0.0)
 		ebb.append(float(s.players[i].hp))
 		tumble_way.append(1.0)
 		jolt.append({})
@@ -494,7 +495,9 @@ func _react() -> void:                           # громко звучит т�
 			"clash":                                   # чем сильнее ядра, тем громче сшибка
 				var n: int = e.power if e.p == me or e.q == me else 1      # чужая сшибка - короткий лязг
 				if e.win >= 0: _ring(at, 2.3, TEAM[e.win], 0.42)      # чьё ядро пробило
-				if int(sim.rules.rim) > 0: _shards(at, 9, STEEL, Vector2.from_angle(randf() * TAU))      # обода раскололись
+				if int(sim.rules.rim) > 0:                 # пластины обоих сработали: горят над бойцами и гаснут
+					_shards(at, 9, STEEL, Vector2.from_angle(randf() * TAU))
+					for id: int in [e.p, e.q]: burnt[id] = 1.0
 				_spray(at, 14 + 8 * n, 8.0 + 3.0 * n, BONE)
 				_spray(at, 7 * n, 6.0 + 2.0 * n, hot(n))
 				_ring(at, 1.8 + 0.8 * n, BONE, 0.28 + 0.08 * n)
@@ -599,6 +602,19 @@ func _react() -> void:                           # громко звучит т�
 				_spray(on + way * 0.72, 12, 8.0, BONE, way)
 				_ring(on + way * 0.72, 0.95, STEEL, 0.22)
 				if e.p == me or e.q == me: kick_v -= way * 1.4
+			"ram_stop":                                # таран упёрся в щит: лязг и искры, таранщика отдаёт назад
+				var on: Vector2 = cur[e.p]
+				var way: Vector2 = (cur[e.q] - on).normalized()
+				parry[e.p] = 1.0
+				_spray(on + way * 0.72, 22, 10.0, BONE, way)
+				_shards(on + way * 0.72, 5, STEEL, way)
+				_ring(on + way * 0.72, 1.5, STEEL, 0.26)
+				jolt[e.q] = {"at": prev[e.q], "t": 0.0, "d": way, "k": 1.4, "hold": 0.05}
+				if e.p == me or e.q == me: shake = maxf(shake, 0.14)
+			"ram_soft":
+				_smoke(at, 4, 0.9)
+				_ring(at, 1.5, BONE, 0.26)
+				flash[e.p] = 0.7
 			"bash":                                    # толчок щитом: щит вылетает вперёд и рубит воздух дугой
 				var on: Vector2 = cur[e.p]
 				var way := Vector2.from_angle(e.a * TAU / Weight.N)
@@ -718,6 +734,7 @@ func _process(dt: float) -> void:
 	for i in sim.PLAYERS:
 		flash[i] = maxf(0, flash[i] - dt * 5.0)
 		shine_[i] = maxf(0, shine_[i] - dt * 3.0)
+		burnt[i] = maxf(0, burnt[i] - dt * 1.7)
 		parry[i] = maxf(0, parry[i] - dt * 6.0)
 		if jabs.has(i): jabs[i] = maxf(0.0, jabs[i] - dt * 5.0)
 		ebb[i] = move_toward(ebb[i], sim.players[i].hp, dt * (3.2 if flash[i] <= 0.0 else 0.0)) if ebb[i] > sim.players[i].hp else float(sim.players[i].hp)
@@ -1497,15 +1514,31 @@ func _bars(l: Node2D) -> void:
 			if k < p.hp: l.draw_rect(r, col.lerp(Color.WHITE, flash[p.id]))
 			elif k < ebb[p.id]: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(ebb[p.id] - k, 0, 1), high)), Color("fff6e6"))
 			else: l.draw_rect(r, Color("4a4143"))
-		var most := int(sim.rules.guard_max)
-		if most == 0 or p.wear == 0 and p.bare == 0: continue
-		var low := at + Vector2(wide * 0.18, high + 0.075)      # щит повреждён: под здоровьем три пластины. Целый щит кадр не занимает
-		var each := wide * 0.64 / most
-		l.draw_rect(Rect2(low, Vector2(each * most, 0.07)).grow(0.03), Color("161415"))
-		for k in most:
-			var r := Rect2(low + Vector2(k * each + 0.012, 0), Vector2(each - 0.024, 0.07))
-			l.draw_rect(r, STEEL if p.bare == 0 and k < most - p.wear else Color("4a4143"))
-			if p.bare > 0: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf((1.0 - p.bare / float(sim.rules.crack_cd)) * most - k, 0, 1), r.size.y)), SPLINTER)
+		_plates(l, p, at + Vector2(0, high + 0.075), wide)
+
+## Под здоровьем: три пластины щита и круглая пластина ядра. У себя видны всегда, у других - когда что-то сбито: целое кадр не занимает.
+func _plates(l: Node2D, p: Weight.Player, at: Vector2, wide: float) -> void:
+	var most := int(sim.rules.guard_max)
+	var c := sim.cores[p.id]
+	var rim := int(sim.rules.rim)
+	if most == 0 and rim == 0: return
+	if p.id != me and p.wear == 0 and p.bare == 0 and c.rim == 0 and shine_[p.id] <= 0.0: return
+	var tall := 0.085
+	var each := wide * 0.62 / maxi(1, most)
+	l.draw_set_transform(Vector2.ZERO)
+	l.draw_rect(Rect2(at, Vector2(each * most, tall)).grow(0.03), Color("161415"))
+	for k in most:
+		var r := Rect2(at + Vector2(k * each + 0.012, 0), Vector2(each - 0.024, tall))
+		l.draw_rect(r, STEEL if p.bare == 0 and k < most - p.wear else Color("4a4143"))
+		if p.bare > 0: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf((1.0 - p.bare / float(sim.rules.crack_cd)) * most - k, 0, 1), r.size.y)), SPLINTER)
+	if rim == 0: return
+	var on := at + Vector2(wide - 0.13, tall / 2 + 0.03)
+	var hot_: float = burnt[p.id]                    # сработала: вспыхивает и тает, потом собирается по кругу
+	var big: float = 0.125 + 0.16 * maxf(0.0, hot_ * 2.0 - 1.0) + 0.06 * shine_[p.id]
+	disc(l, atlas, on, big + 0.035, Color("161415"))
+	disc(l, atlas, on, big, STEEL.lerp(Color.WHITE, shine_[p.id]) if c.rim == 0 else Color("4a4143").lerp(EMBER.lerp(BONE, hot_), minf(1.0, hot_ * 1.6)))
+	if c.rim > 0 and hot_ < 0.5: arc(l, on, big - 0.035, -PI / 2, -PI / 2 + TAU * (1.0 - c.rim / float(rim)), SPLINTER, 0.07, 18)
+	disc(l, atlas, on, big * 0.34, Color("161415"))
 
 func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:      # усиленная цепь толще
 	l.draw_set_transform(Vector2.ZERO)
@@ -1540,17 +1573,14 @@ func _core(l: Node2D, i: int) -> void:
 		return
 	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 
-## Обод на ядре: цел - ядро ещё может отбить чужое. Раскололся - собирается по кругу, и пока не сомкнётся, ядра летят насквозь.
+## Пластина на самом ядре: стальной пояс. Сработала - пояса нет, пока не соберётся.
 func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
-	var r := 0.47 * _bulk(c) * (Weight.CR + 1200) / 4200.0
+	if c.rim > 0: return
+	var r := 0.40 * _bulk(c)
+	var k: float = shine_[c.id]
 	l.draw_set_transform(Vector2.ZERO)
-	if c.rim == 0:
-		var k: float = shine_[c.id]
-		arc(l, at, r, 0, TAU, Color("161415"), 0.13, 20)
-		arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.07 + 0.05 * k, 20)
-		return
-	var part := 1.0 - c.rim / float(sim.rules.rim)
-	if part > 0.03: arc(l, at, r, -PI / 2, -PI / 2 + TAU * part, SPLINTER, 0.045, maxi(3, int(20 * part)))
+	arc(l, at, r, 0, TAU, Color("161415"), 0.085, 20)
+	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.04 + 0.05 * k, 20)
 
 func _bulk(c: Weight.Core) -> float: return (0.98 if c.state == Weight.HOLD else (1.1 if c.hits() else 0.9)) * (1.0 + 0.07 * sim.players[c.id].up[Weight.HEAT])      # жар: ядро крупнее
 

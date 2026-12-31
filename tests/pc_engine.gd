@@ -314,9 +314,10 @@ func guard() -> void:
 		if w[2]:
 			for t in 30: s.step([[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2048, 0, 0, 0], Weight.NONE, Weight.NONE])
 			ok("отбросило клетку-полторы, а не через поле", foe.x - from > 7000 and foe.x - from < 20000, foe.x - from)
-	# отбив ядром о ядро: заряжено, не слабее и обод цел; иначе насквозь. [моя сила, чужая, мой обод, чужой, отбил, попали в меня]
-	for q: Array in [[1, 1, 0, 0, false, true], [1, 2, 0, 0, true, true], [2, 1, 0, 0, true, false], [2, 2, 0, 0, true, false], [2, 2, 200, 0, true, false], [2, 2, 200, 200, false, true],
-		[2, 1, 200, 0, false, true], [2, 3, 0, 0, true, true], [3, 2, 0, 0, true, false], [3, 3, 0, 0, true, false]]:
+	# ядро о ядро: пластина на заряженном сбивает слабое и снимает ступень с равного; нет ни одной - летят насквозь
+	# [моя сила, чужая, моя пластина, чужая, сшиблись, сколько снято с меня]
+	for q: Array in [[1, 1, 0, 0, false, 1], [1, 2, 0, 0, true, 2], [2, 1, 0, 0, true, 0], [2, 2, 0, 0, true, 1], [2, 2, 200, 0, true, 2], [2, 2, 0, 200, true, 1], [2, 2, 200, 200, false, 2],
+		[2, 1, 200, 0, false, 1], [2, 3, 0, 0, true, 5], [3, 2, 0, 0, true, 0], [3, 3, 0, 0, true, 0]]:
 		s = make()
 		p = s.players[0]
 		s.players[1].safe = 999                      # считаем только удар по мне
@@ -325,12 +326,14 @@ func guard() -> void:
 		mine(s, q[0])
 		s.cores[0].rim = q[2]
 		ev = go(s, 60, Vector2i.ZERO)
-		ok("ядро в ядро %s" % [q], (has(ev, "clash") == 1) == q[4] and (has(ev, "hit") > 0) == q[5] and p.wear == 0, [has(ev, "clash"), has(ev, "hit"), p.wear])
-		if q == [3, 2, 0, 0, true, false]:
+		ok("ядро в ядро %s" % [q], (has(ev, "clash") == 1) == q[4] and int(s.rules.hp) - p.hp == q[5] and p.wear == 0, [has(ev, "clash"), p.hp, p.wear])
+		if q == [2, 2, 0, 0, true, 1]:
+			ok("ослабленный бросок не считается промахом", ev.filter(func(v: Dictionary) -> bool: return v.e == "whiff").is_empty() and p.tied == 0, p.tied)
+		if q == [3, 2, 0, 0, true, 0]:
 			ok("пробил и летит дальше с полной силой", s.cores[0].state in [Weight.FLY, Weight.LIE] and ev.filter(func(v: Dictionary) -> bool: return v.e == "whiff").is_empty(), s.cores[0].state)
-			ok("обод раскололся у обоих", s.cores[0].rim > 0 and s.cores[1].rim > 0, [s.cores[0].rim, s.cores[1].rim])
+			ok("пластины сгорели у обоих", s.cores[0].rim > 0 and s.cores[1].rim > 0, [s.cores[0].rim, s.cores[1].rim])
 			go(s, int(s.rules.rim), Vector2i.ZERO)
-			ok("за четыре секунды обод собрался", s.cores[0].rim == 0 and s.cores[1].rim == 0, [s.cores[0].rim, s.cores[1].rim])
+			ok("за четыре секунды пластины собрались", s.cores[0].rim == 0 and s.cores[1].rim == 0, [s.cores[0].rim, s.cores[1].rim])
 	s = make()                                       # пролетели рядом, не коснувшись
 	shot(s, 2, 30)
 	mine(s, 2)
@@ -348,6 +351,44 @@ func guard() -> void:
 		p.recover = 0
 		ev = go(s, 3, Vector2i.ZERO, 1)
 		ok("отозвал бросок силы %d" % q[0], has(ev, "back") == 1 and (p.tired > 0) == q[1] and has(ev, "tire") == int(q[1]), [has(ev, "back"), p.tired])
+	# Таран: поднятый щит спереди останавливает и открывает таранщика, сзади не помогает; последнее деление не снимает
+	for q: Array in [[0, 0, 5, 1, true], [2048, 0, 3, 0, false], [-1, 4, 1, 0, false], [-1, 0, 3, 0, false]]:      # [куда смотрит щит (-1 нет), сколько уже потеряно, сколько останется, пластин сбито, остановлен]
+		s = make()
+		p = s.players[0]
+		foe = s.players[1]
+		p.hp -= q[1]
+		foe.x = p.x + 14000
+		foe.y = p.y
+		foe.up = [3, 0, 0]
+		foe.forge = Weight.SPEED
+		foe.charge = 3
+		ev = []
+		for t in 24:
+			s.step([[0, 0, 0, maxi(0, q[0]), int(q[0] >= 0), 0, 0], [-100, 0, 0, 2048, 0, 0, int(t == 10)], Weight.NONE, Weight.NONE])
+			ev += s.events.duplicate()
+		ok("таран %s" % [q], p.hp == q[2] and p.wear == q[3] and (has(ev, "ram_stop") == 1) == q[4] and (foe.open > 0) == q[4] and has(ev, "ram_soft") == int(q[1] == 4), [p.hp, p.wear, has(ev, "ram_stop"), foe.open, has(ev, "ram_soft")])
+	# ложный замах не бесплатный: новый начнётся чуть позже
+	s = make()
+	p = s.players[0]
+	go(s, 20, Vector2i.ZERO, 1, 0)
+	go(s, 1, Vector2i.ZERO, 0, 0, 1)
+	var wait := 0
+	while p.core < 0 and wait < 60:
+		go(s, 1, Vector2i.ZERO, 1, 0)
+		wait += 1
+	ok("после обмана новый замах через %d тиков" % wait, wait >= int(s.rules.feint_cost) - 2 and wait <= int(s.rules.feint_cost) + 12, wait)
+	# ранил один, добил другой: помощь
+	s = make()
+	s._hit(s.players[1], 0, 2, "fly", 1, 0, 0, 0)
+	s.players[1].safe = 0
+	s._hit(s.players[1], 2, 5, "fly", 1, 0, 0, 0)
+	ok("ранил, а добил другой - помощь, добившему выбитый", s.players[0].helps == 1 and s.players[0].kills == 0 and s.players[2].kills == 1 and s.players[2].helps == 0, [s.players[0].helps, s.players[2].kills])
+	s = make()
+	s._hit(s.players[1], 0, 2, "fly", 1, 0, 0, 0)
+	s.players[1].safe = 0
+	s.tick += Weight.HELP + 5
+	s._hit(s.players[1], 2, 5, "fly", 1, 0, 0, 0)
+	ok("ранил давно - не помощь", s.players[0].helps == 0, s.players[0].helps)
 	# сбросил замах, когда в тебя уже летит: это не ложный замах, щит стоит полную цену
 	for near_ in [false, true]:
 		s = make()

@@ -29,7 +29,7 @@ func _initialize() -> void:
 			for i in 4: inp.append((b if i == 0 else g.bots[i]).think(z))
 			b.dashes = false                           # рывок, блок и сбивание делает сам урок
 			b.honest = true
-			if z.rules.block: _pupil(g.lesson, z, me, inp)
+			if z.rules.block: _pupil(g.lesson, z, me, inp, n % 3 == 1)
 			elif g.lesson == g.LAST: inp[0][2] = 0      # ждёт урока: сам не нападает
 			elif g.lesson == g.DODGE:                    # стоит; увидел бросок и, когда ядро рядом, рванулся вбок
 				inp[0] = [0, 100 if me.y < 45000 else -100, 0, -1, 0, 0, 1] if z.incoming(me, 12) >= 0 else Weight.NONE
@@ -57,12 +57,12 @@ func _initialize() -> void:
 	quit(int(bad > 0))
 
 ## Ученик за мышью: держит блок навстречу ядру, уходит рывком от сильного, на последнем шаге жмёт блок в последний миг.
-func _pupil(step: int, z: Weight, me: Weight.Player, inp: Array) -> void:
+func _pupil(step: int, z: Weight, me: Weight.Player, inp: Array, slow: bool) -> void:
 	if step == 3:                                      # смертельный: держит, пока не вырастут все зубцы
 		inp[0] = [0, 0, int(me.core < 0 or z.level(z.cores[me.core].heat) < 3), me.face, 0, 0, 0]
 		return
 	if step < 6: return
-	var i := z.incoming(me, [40, 12, 7][step - 6])
+	var i := z.incoming(me, [40, 12, 25 if slow else 4][step - 6])      # поймать можно только в последние четыре тика; медленный не поймает никогда и должен пройти на пяти блоках
 	inp[0] = [0, 0, 0, -1, 0, 0, 0]
 	if i < 0: return
 	var c := z.cores[i]

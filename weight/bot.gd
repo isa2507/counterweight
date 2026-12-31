@@ -199,6 +199,9 @@ func think(sim: Weight) -> Array:
 			press = false
 			jump = false
 			aim = Weight.angle(foe.x - p.x, foe.y - p.y)
+			if ram_way >= 0: aim = ram_way
+	if p.grab > 0 and ram_way >= 0: aim = ram_way
+	elif p.grab == 0 and grab == 0: ram_way = -1
 	if sim.tick < lie_till and p.core == me:            # ложный замах: сбросил правой кнопкой и сразу отпустил её
 		grab = 1
 		press = false
@@ -229,9 +232,17 @@ func think(sim: Weight) -> Array:
 
 # ---------- щит: толчок и обман ----------
 var lie_till := 0             # показывает ложный замах
+var ram_way := -1             # откуда ждёт таран
 
 ## 0 - ничего, 1 - поднять щит, 2 - толкнуть. Толкает вплотную, а на чужой замах иногда поднимает щит зря: на это его и ловят.
 func _shield_play(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core) -> int:
+	if int(sim.rules.ram_held) > 0 and p.grab == 0 and p.grab_cd == 0 and p.bare == 0 and p.core < 0 and p.pull == 0 and not p.hook:
+		for q in sim.players:                           # рядом горит чужой таран: встретить его щитом
+			if q.id == me or not q.alive or not (q.ramming or q.forge == Weight.SPEED and q.dash_cd < 12) or not sim.near(p, q.x, q.y, 34000 if q.ramming else 24000): continue
+			if _once("r%d:%d" % [q.id, sim.tick / 26], 0.10 + 0.55 * skill):
+				guard_till = sim.tick + 20
+				ram_way = Weight.angle(q.x - p.x, q.y - p.y)
+				return 1
 	var close := sim.near(p, foe.x, foe.y, int(sim.rules.bash[1]) - 1500) and foe.safe == 0 and foe.dash == 0 and foe.fall == 0
 	var soon := _impact(p, c, Weight.CR + Weight.PR) if c != null and c.hits() else -1.0
 	if p.grab > 0:
@@ -1359,7 +1370,7 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 			_threat_stamp.erase(c.id)
 			continue
 		if pc:
-			var stamp := c.born * 8 + c.state
+			var stamp := (c.born * 8 + c.state) * 4 + mini(c.power, 3)      # потеряло силу о чужое ядро - решает заново
 			if int(_threat_stamp.get(c.id,-1)) != stamp:
 				# Ручной возврат — новый видимый удар, а не телепатическая реакция из старого замаха.
 				seen.erase(c.id)
