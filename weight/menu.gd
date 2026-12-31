@@ -178,6 +178,7 @@ var ink := INK
 var master := false                   # видна кнопка мастерской: хозяин страницы или пять касаний по номеру версии
 var knocks := 0
 var newer := 0                   # вышла версия новее, встанет при следующем запуске
+var newer_why := ""              # почему не встала при этом
 var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "rest": 0, "foes": 1, "full": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
 const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 12, "rest": 2, "foes": 3, "full": 2}
 const BUILD := ["Пустой", "Таран", "Взрыв", "Рикошет", "Все усиления"]
@@ -817,7 +818,18 @@ func _spine() -> void:
 	var v := _wide(SOFIA, s, 22)
 	draw_string(SOFIA, Vector2(w + 18.0, -1), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, _soft(0.75) if newer == 0 else ink)
 	draw_set_transform(Vector2.ZERO)
-	if screen == "home": areas.append([Rect2(4, y - w - 18.0 - v - 8.0, 48, v + 16.0), "version"])
+	if screen == "home":
+		areas.append([Rect2(4, y - w - 18.0 - v - 8.0, 48, v + 16.0), "version"])
+		if newer > 0 and _own_window(): _renew()
+
+## Есть версия новее: плашка в верхнем углу. Нажал - игра перезапустится уже обновлённой.
+func _renew() -> void:
+	var r := Rect2(0, 0, X0 - 30.0, 46)
+	areas.append([r, "renew"])
+	draw_rect(r, INK if ink == INK else Color("3b353a"))
+	var w := _text(BLACK, Vector2(20, 24), "ОБНОВИТЬ ДО № %d" % newer, 23, BONE, 1)
+	if newer_why != "": _text(SOFIA, Vector2(20 + w + 16, 24), newer_why, 21, Color(BONE, 0.75), 1, r.size.x - w - 50)
+	draw_rect(Rect2(20, 39, w * _hover_amount("renew"), 3), RED)
 
 ## Плашка заливает лист: уходим в бой.
 func _pour() -> void:

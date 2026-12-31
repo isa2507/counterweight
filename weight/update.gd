@@ -14,6 +14,12 @@ var info := {}
 var note: Label
 var bar: ColorRect
 var t := 0.0
+var tries := 0
+var done := false
+var heard := 0                                       # сколько уже скачано и когда приходило последнее
+var quiet := 0.0
+const ASK := 6.0                                     # столько секунд ждём ответа, дважды
+const STALL := 25.0                                  # и столько тишины, прежде чем бросить загрузку
 
 static func shop() -> String: return FEED_PC if OS.has_feature("pc") else FEED
 
@@ -25,10 +31,32 @@ func _ready() -> void:
 		return
 	_draw_wait()
 	add_child(net)
-	net.timeout = 4.0
 	net.accept_gzip = false                          # файл уже сжат, а так полоса загрузки честная
+	_ask()
+
+func _ask() -> void:
+	tries += 1
+	net.timeout = ASK
 	net.request_completed.connect(_asked, CONNECT_ONE_SHOT)
-	if net.request(feed + "version.json") != OK: _play()
+	if net.request(feed + "version.json") != OK: _give("не вышло спросить")
+
+## Обновиться не вышло: играем в прежнюю, а меню скажет почему и предложит ещё раз.
+func _give(why: String) -> void:
+	var s := ConfigFile.new()
+	s.load(STATE)
+	s.set_value("miss", "build", int(info.get("build", 0)))
+	s.set_value("miss", "why", why)
+	DirAccess.make_dir_recursive_absolute(DIR)
+	s.save(STATE)
+	_play()
+
+## Ждать не хочется: любая клавиша, а во время загрузки Esc.
+func _input(e: InputEvent) -> void:
+	if note == null or done or t < 1.0: return
+	var any: bool = e is InputEventKey and e.pressed or e is InputEventMouseButton and e.pressed or e is InputEventScreenTouch and e.pressed
+	if not any or not info.is_empty() and not (e is InputEventKey and e.physical_keycode == KEY_ESCAPE): return
+	net.cancel_request()
+	_give("загрузка остановлена" if not info.is_empty() else "")
 
 func _draw_wait() -> void:
 	var ui := CanvasLayer.new()
@@ -82,10 +110,18 @@ func _process(dt: float) -> void:
 	t += dt
 	if note == null: return
 	if info.is_empty():
-		if t > 0.8: note.text = "Проверяю обновление"
+		if t > 0.8: note.text = "Проверяю обновление" + ("\nЛюбая клавиша: играть сейчас" if t > 3.0 else "")
+		return
+	quiet += dt
+	if net.get_downloaded_bytes() != heard:
+		heard = net.get_downloaded_bytes()
+		quiet = 0.0
+	if quiet > STALL:
+		net.cancel_request()
+		_give("связь оборвалась")
 		return
 	var part := clampf(net.get_downloaded_bytes() / maxf(1.0, float(info.size)), 0, 1)
-	note.text = "Обновление до версии %d: %d%%" % [info.build, roundi(part * 100)]
+	note.text = "Обновление до версии %d: %d%%" % [info.build, roundi(part * 100)] + ("\nEsc: играть в прежней" if t > 15.0 else "")
 	bar.visible = true
 	bar.get_parent().get_node("Under").visible = true
 	bar.offset_right = -220 + 440 * part
@@ -101,40 +137,57 @@ static func read(body: PackedByteArray) -> Dictionary:
 	return {"build": int(str(d.get("build", 0)).to_float()), "base": int(str(d.get("base", 0)).to_float()), "file": file, "size": size, "sha256": sum}
 
 func _asked(result: int, code: int, _head: PackedStringArray, body: PackedByteArray) -> void:
+	if done: return
 	var d := read(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else {}
+	if d.is_empty():
+		if tries < 2 and result == HTTPRequest.RESULT_TIMEOUT: _ask()
+		else: _give("нет связи" if result != HTTPRequest.RESULT_SUCCESS else "ответ не разобрать")
+		return
 	var s := ConfigFile.new()
 	s.load(STATE)
 	var own := int(str(ProjectSettings.get_setting("application/config/version", "0")))
-	if d.is_empty() or d.build <= build or d.build == int(s.get_value("pack", "bad", 0)) or own < d.base:      # base - самая старая установка, которой подходит эта версия
+	if d.build > build and (d.build == int(s.get_value("pack", "bad", 0)) or own < d.base):      # base - самая старая установка, которой подходит эта версия
+		info = d
+		_give("не запустилась" if own >= d.base else "нужна новая установка")
+		return
+	if d.build <= build:
+		if s.has_section("miss"):
+			s.erase_section("miss")
+			s.save(STATE)
 		_play()
 		return
 	info = d
+	t = 0.0
 	DirAccess.make_dir_recursive_absolute(DIR)
-	net.timeout = 90.0
+	net.timeout = 0.0                                # медленная сеть не помеха, пока байты идут: следит _process
 	net.download_file = DIR + "/part"
 	net.request_completed.connect(_got, CONNECT_ONE_SHOT)
-	if net.request(feed + str(d.file)) != OK: _play()
+	if net.request(feed + str(d.file)) != OK: _give("не вышло начать загрузку")
 
 func _got(result: int, code: int, _head: PackedStringArray, _body: PackedByteArray) -> void:
+	if done: return
 	net.download_file = ""
 	var part := DIR + "/part"
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(part) or FileAccess.get_sha256(part) != info.sha256:
-		DirAccess.remove_absolute(part)
-		_play()
+		if FileAccess.file_exists(part): DirAccess.remove_absolute(part)
+		_give("связь оборвалась" if result != HTTPRequest.RESULT_SUCCESS else "файл пришёл битым")
 		return
 	var pack := DIR + "/%d.pck" % info.build         # имя у каждой версии своё: прежняя ещё открыта
 	if DirAccess.rename_absolute(part, pack) != OK:
-		_play()
+		_give("не записать на диск")
 		return
 	var s := ConfigFile.new()
 	s.load(STATE)
 	s.set_value("pack", "build", info.build)
 	s.set_value("pack", "starts", 1)
+	if s.has_section("miss"): s.erase_section("miss")
 	s.save(STATE)
 	if ProjectSettings.load_resource_pack(pack): build = info.build
 	_play()
 
 func _play() -> void:
+	if done: return
+	done = true
 	set_process(false)
 	var main: GDScript = load("res://weight/main.gd")
 	if main == null or not main.can_instantiate():    # новая версия не собралась: выбросить её, прежняя вернётся со следующего запуска
@@ -156,11 +209,24 @@ static func fine() -> void:
 	for f in DirAccess.get_files_at(DIR):
 		if f.ends_with(".pck") and f != "%d.pck" % int(s.get_value("pack", "build", 0)): DirAccess.remove_absolute(DIR + "/" + f)
 
+## Почему в прошлый раз не обновились: {build, why}; пусто - всё в порядке.
+static func missed() -> Dictionary:
+	var s := ConfigFile.new()
+	if s.load(STATE) != OK or not s.has_section("miss"): return {}
+	return {"build": int(s.get_value("miss", "build", 0)), "why": str(s.get_value("miss", "why", ""))}
+
+## Кнопка «Обновить»: попробовать заново с чистого листа, даже если эта версия уже не запускалась.
+static func again() -> void:
+	var s := ConfigFile.new()
+	s.load(STATE)
+	s.set_value("pack", "bad", 0)
+	s.save(STATE)
+
 ## Приложение вернули на экран, не закрывая: нет ли новой версии. Встанет она при следующем запуске.
 static func ask(host: Node, own: int, then: Callable) -> void:
 	if shop() == "": return
 	var q := HTTPRequest.new()
-	q.timeout = 6.0
+	q.timeout = 15.0
 	host.add_child(q)
 	q.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		q.queue_free()

@@ -94,7 +94,14 @@ func _ready() -> void:
 	hud.atlas = view.atlas
 	hud.view = view
 	if WeightView.PC: hud.easel = WeightDesk.new(hud)
-	if not OS.has_feature("web"): get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
+	if not OS.has_feature("web"):
+		get_tree().create_timer(1.0).timeout.connect(UPDATE.fine)
+		var miss: Dictionary = UPDATE.missed()
+		if not miss.is_empty():                          # при запуске не дождались: спросим ещё раз, уже не задерживая
+			if int(miss.build) > int(WeightMenu.VERSION):
+				hud.menu.newer = miss.build
+				hud.menu.newer_why = miss.why
+			UPDATE.ask(self, int(WeightMenu.VERSION), _fresh)
 	hud.pause.connect(_pause)
 	hud.other.connect(_swap_trick)
 	hud.menu.go.connect(_go)
@@ -224,6 +231,10 @@ func _go(what: String) -> void:
 		"play_lab": start(3)
 		"resume": _resume()
 		"exit_confirm": _quit_cleanly()
+		"renew":                                             # закрыться и открыться: новую версию ставит первый экран
+			UPDATE.again()
+			OS.set_restart_on_exit(true, OS.get_cmdline_args())
+			_quit_cleanly()
 		"retry_practice":
 			if mode==0 and paused:
 				if practice != null: practice.got = 0
@@ -248,6 +259,10 @@ func _go(what: String) -> void:
 			else: start(-1)
 
 ## Приложение на телефоне: звонок, шторка или другой экран - бой ждёт на паузе. В браузере то же делает страница.
+func _fresh(n: int) -> void:
+	hud.menu.newer = n
+	hud.menu.queue_redraw()
+
 const UPDATE := preload("res://weight/update.gd")
 var asked := 0                   # когда последний раз спрашивали о новой версии
 func _notification(what: int) -> void:
@@ -257,7 +272,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and not OS.has_feature("web") and is_node_ready(): _pause()
 	if what == (NOTIFICATION_APPLICATION_RESUMED if OS.has_feature("mobile") else NOTIFICATION_APPLICATION_FOCUS_IN) and not OS.has_feature("web") and is_node_ready() and Time.get_ticks_msec() - asked > 600000:
 		asked = Time.get_ticks_msec()
-		UPDATE.ask(self, int(WeightMenu.VERSION), func(n: int) -> void: hud.menu.newer = n)
+		UPDATE.ask(self, int(WeightMenu.VERSION), _fresh)
 
 func _pause() -> void:
 	if paused or not hud.active: return

@@ -40,6 +40,11 @@ class Shop(http.server.BaseHTTPRequestHandler):
         s = self.server
         s.asked.append(self.path)
         if s.hang: time.sleep(s.hang)
+        if s.cut and self.path != '/version.json':       # связь рвётся на середине файла
+            f = s.files[self.path.lstrip('/')]
+            self.send_response(200); self.send_header('Content-Length', str(len(f))); self.end_headers()
+            self.wfile.write(f[:len(f) // 2]); self.wfile.flush(); self.connection.close()
+            return
         f = s.files.get(self.path.lstrip('/'))
         try:
             self.send_response(200 if f is not None else 404)
@@ -48,9 +53,9 @@ class Shop(http.server.BaseHTTPRequestHandler):
             self.wfile.write(f or b'')
         except OSError: pass
 
-def shop(files, hang=0):
+def shop(files, hang=0, cut=False):
     s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Shop)
-    s.files, s.hang, s.asked = files, hang, []
+    s.files, s.hang, s.cut, s.asked = files, hang, cut, []
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s
 
@@ -98,10 +103,19 @@ def four():
     for name, f in {'страница вместо ответа': b'<!DOCTYPE html><html>', 'пустой ответ': b'', 'не те поля': b'{"build": 99}', 'чужой путь': json.dumps({'build': 99, 'base': 1, 'file': '../../x.pck', 'size': 5, 'sha256': 'a' * 64}).encode(), 'числа строками': b'{"build": [], "size": {}, "file": 5}'}.items():
         v, ms, t = launch(P[here], h, shop({'version.json': f})); ok('мусор: ' + name, v == here and 'SCRIPT ERROR' not in t, t[-300:])
     v, ms, t = launch(P[here], h, shop(feed(N, P[N], base=here + 1))); ok('версия для более новой установки не ставится', v == here, v)
+def why(h):
+    f = list(h.rglob('state.cfg'))
+    m = re.search(r'\[miss\]\s+build=(\d+)\s+why="([^"]*)"', f[0].read_text()) if f else None
+    return (int(m[1]), m[2]) if m else None
 def five():
-    v, ms, t = launch(P[here], tmp / 'h5', shop(feed(N, P[N]), hang=20), 1500); ok('сервер завис: ждём не дольше пяти секунд', v == here and ms < 5500, (v, ms))
+    h = tmp / 'h5'
+    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), hang=20), 4000); ok('сервер завис: две попытки, потом играем, не дольше 14 секунд', v == here and 11000 < ms < 14000, (v, ms)); ok('причина записана', why(h) == (0, 'нет связи'), why(h))
+def six():
+    h = tmp / 'h6'
+    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), cut=True), 1500); ok('связь оборвалась на середине: играем в прежнюю', v == here, (v, t[-300:])); ok('меню узнает, что не встало и почему', why(h) == (N, 'связь оборвалась'), why(h))
+    v, ms, t = launch(P[here], h, shop(feed(N, P[N]), hang=4.5), 1500); ok('медленный ответ: дождались и обновились', v == N, (v, ms)); ok('про неудачу забыли', why(h) is None, why(h))
 with ThreadPoolExecutor(3) as ex:
-    for f in [ex.submit(x) for x in (one, two, three, four, five)]: f.result()
+    for f in [ex.submit(x) for x in (one, two, three, four, five, six)]: f.result()
 shutil.rmtree(tmp)
 print('ИТОГ: всё прошло' if not bad else f'ИТОГ: ошибок {bad}')
 sys.exit(min(bad, 1))
