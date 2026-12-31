@@ -12,7 +12,9 @@ func at(i: int, x: float, y: float) -> void:
 func shot(path: String) -> void:
 	RenderingServer.render_loop_enabled = true
 	Tall.on = false
+	print("SHOT ", path)
 	for i in 3: await process_frame
+	print("END")
 	root.get_texture().get_image().save_png(path)
 	RenderingServer.render_loop_enabled = false
 func _initialize() -> void:
@@ -40,6 +42,7 @@ func _initialize() -> void:
 	v.balls = [int(u[5]), 0, 1, 2, 3, 0, 0, 0]
 	v.cloths = [int(u[6]), 0, 1, 2, 3, 0, 0, 0]
 	Tall.on = false
+	for q in u[2 + 6].split(",") if u.size() > 8 else []: v.heroes[int(q.split(":")[0])] = q.split(":")[1]
 	v.start(s)
 	g.hud.sim = s
 	g.hud.desk = true

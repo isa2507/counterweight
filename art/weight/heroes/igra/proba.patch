@@ -1,48 +1,57 @@
 --- a/weight/view.gd	2026-12-31 15:03:31.000000000 +0000
-+++ b/weight/view.gd	2026-12-31 17:42:08.962037217 +0000
-@@ -1421,7 +1421,7 @@
++++ b/weight/view.gd	2026-12-31 17:48:40.988927208 +0000
+@@ -1421,12 +1421,14 @@
  	for c in sim.cores:                              # цепь всегда идёт к тому, кто держит ядро
  		var p := sim.players[c.by]
  		if p.alive and c.state != Weight.HOLD:
 -			_rope(l, pos(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
-+			if helms[p.id] != 8: _rope(l, pos(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
- 	for i in sim.PLAYERS: if sim.cores[i].state != Weight.HOLD: _core(l, i)
+-	for i in sim.PLAYERS: if sim.cores[i].state != Weight.HOLD: _core(l, i)
++			if not heroes.has(p.id): _rope(l, pos(p.id), ball(c.id), TEAM[p.id], Weight.BACK if p.pull > 0 and c.id == p.id or p.tied > 0 or c.snap else c.state, p.up[Weight.CHAIN] if c.id == p.id else 0)      # подтягивается: цепь натянута
++	for i in sim.PLAYERS:
++		if sim.cores[i].state != Weight.HOLD: _core(l, i)
++		elif heroes.has(i): _glow(l, i, _hero_at(sim.cores[i]))
  	magic.actors(l)
  	for p in sim.players:
-@@ -1596,7 +1596,9 @@
+ 		if (p.alive or p.wreck > 0): _man(l, p)
+-	for i in sim.PLAYERS: if sim.cores[i].state == Weight.HOLD: _core(l, i)
++	for i in sim.PLAYERS: if sim.cores[i].state == Weight.HOLD and not heroes.has(i): _core(l, i)
+ 	l.draw_set_transform(Vector2.ZERO)
+ 
+ ## Знаки поверх бойцов и ядер: жар ядра, раскрутка, броня, оковы. Светятся сами.
+@@ -1596,7 +1598,9 @@
  	if c.big or (c.state == Weight.HOLD and own.titan > 0 and c.by == i):      # добыто у великана
  		epic.shot(l, at, (pos(c.by) - at).angle(), 0.56 * _bulk(c), Color.WHITE)
  		return
 -	piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
-+	if balls[i] == 4: _hero_ball(l, c, at, false, Color.WHITE)
++	if heroes.has(i): _hero_ball(l, c, at, false, Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 +	else: piece(l, M_BALL + balls[i], at, (pos(c.by) - at).angle(), 0.86 * _bulk(c), Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
 +	if c.state == Weight.HOME and not c.live(): _glow(l, i, at)      # лежачее ядро под бойцом целиком, вместе с ободом
  
  ## Пластина на самом ядре: стальной пояс. Сработала - пояса нет, пока не соберётся.
  func _hoop_of(l: Node2D, c: Weight.Core, at: Vector2) -> void:
-@@ -1604,7 +1606,7 @@
+@@ -1604,7 +1608,7 @@
  	var r := 0.40 * _bulk(c)
  	var k: float = shine_[c.id]
  	l.draw_set_transform(Vector2.ZERO)
 -	var thin := 0.6 if tall else 1.0                 # стоя пластина видна над бойцом, а на ядре остаётся узкий пояс
-+	var thin := 0.6 if tall or balls[c.id] == 4 else 1.0                 # стоя пластина видна над бойцом, а на ядре остаётся узкий пояс
++	var thin := 0.6 if tall or heroes.has(c.id) else 1.0                 # стоя пластина видна над бойцом, а на ядре остаётся узкий пояс
  	arc(l, at, r, 0, TAU, Color("161415"), 0.085 * thin, 20)
  	arc(l, at, r, 0, TAU, STEEL.lerp(Color.WHITE, k), 0.04 * thin + 0.05 * k, 20)
  
-@@ -1613,7 +1615,7 @@
+@@ -1613,7 +1617,7 @@
  func _heat(l: Node2D, i: int) -> void:
  	var c := sim.cores[i]
  	if not _shown(c): return
 -	_glow(l, i, ball(i))
-+	if c.state != Weight.HOME or c.live(): _glow(l, i, ball(i))
++	if (c.state != Weight.HOME or c.live()) and not (heroes.has(i) and c.state == Weight.HOLD): _glow(l, i, ball(i))
  	if c.state == Weight.HOLD: _dial(l, c, pos(c.by))
  
  ## Само ядро: трещины жара, обод, стальной пояс.
-@@ -1622,8 +1624,16 @@
+@@ -1622,8 +1626,16 @@
  	var own := sim.players[i]
  	var k := sim.level(c.heat) if c.state == Weight.HOLD else c.power
  	var big := _bulk(c)
-+	if balls[i] == 4:                                # новое ядро рисуется целиком поверх своего обода и огня
++	if heroes.has(i):                                # новое ядро рисуется целиком поверх своего обода и огня
 +		if int(sim.rules.rim) > 0 and own.alive and not c.big: _hoop_of(l, c, at)
 +		if c.live(): put(l, RIM, at, 0, 1.03 * big, hot(k))
 +		_hero_ball(l, c, at, false, Color.WHITE if own.alive else Color(0.6, 0.6, 0.6))
@@ -51,25 +60,30 @@
 +		return
  	if c.live():
 -		put(l, CRACKS, at, at.x * 2.0 + at.y * 1.3, big, hot(k))
-+		if balls[i] == 4: _hero_ball(l, c, at, true, hot(k))
++		if heroes.has(i): _hero_ball(l, c, at, true, hot(k))
 +		else: put(l, CRACKS, at, at.x * 2.0 + at.y * 1.3, big, hot(k))
  		put(l, RIM, at, 0, 1.03 * big, hot(k))
  	elif c.warm > 0:                                 # раскалено полётом хозяина: светится, но не бьёт
  		put(l, CRACKS, at, 0, big, Color(hot(c.warm_lv), 0.65 + 0.3 * pulse(20.0)))
-@@ -1689,6 +1699,54 @@
+@@ -1689,6 +1701,62 @@
  static func plating(part: float) -> Color:
  	return Color("ffb04a").lerp(BONE, clampf(part * 2.0 - 1.0, 0, 1)) if part > 0.5 else Color("ff4a26").lerp(Color("ffb04a"), clampf(part * 2.0, 0, 1))
  
 +var hero := {}
++var heroes := {}                                   # кто из новых персонажей: игрок -> имя
 +func _hero(l: Node2D, n: String, at: Vector2, rot: float, size: float, col: Color) -> void:
 +	if not hero.has(n):
-+		var im := Image.load_from_file(ProjectSettings.globalize_path("res://hero/%s.png" % n))
-+		im.generate_mipmaps()
-+		hero[n] = ImageTexture.create_from_image(im)
++		var file := ProjectSettings.globalize_path("res://hero/%s.png" % n)
++		hero[n] = null
++		if FileAccess.file_exists(file):
++			var im := Image.load_from_file(file)
++			im.generate_mipmaps()
++			hero[n] = ImageTexture.create_from_image(im)
++	if hero[n] == null: return print("NEED ", n)
 +	l.draw_set_transform(at, rot)
 +	var tex: Texture2D = hero[n]
 +	l.draw_texture_rect(tex, Rect2(-size / 2, -size / 2, size, size), false, col)
-+const POSES := {"stoit": [60], "beg": [45, 270], "derzhit": [-23, 20], "udar": [20], "blok": [120]}
++const FISTS := {"stoit": Vector2(0.60, -0.25), "beg": Vector2(0.64, -0.20), "derzhit": Vector2(0.62, -0.15), "udar": Vector2(0.72, -0.19), "blok": Vector2(0.55, -0.22)}
 +func _hero_man(l: Node2D, p: Weight.Player, at: Vector2, rot: float, run: float, col: Color) -> void:
 +	var c := sim.cores[p.id]
 +	var pose := "stoit"
@@ -77,16 +91,16 @@
 +	elif p.grab > 0: pose = "blok"
 +	elif c.state == Weight.FLY: pose = "udar"
 +	elif run > 0.1: pose = "beg"
-+	var best := 0
-+	for a: int in POSES[pose]: if absf(wrapf(rot - deg_to_rad(a), -PI, PI)) < absf(wrapf(rot - deg_to_rad(best), -PI, PI)) or best == 0: best = a
-+	var fist: Vector2 = {"stoit": Vector2(0.60, -0.25), "beg": Vector2(0.64, -0.20), "derzhit": Vector2(0.62, -0.15), "udar": Vector2(0.72, -0.19), "blok": Vector2(0.55, -0.22)}[pose]
-+	_links(l, at + fist.rotated(rot), ball(p.id), c.state == Weight.BACK)
-+	_hero(l, "%s_%d" % [pose, best], at, wrapf(rot - deg_to_rad(best), -PI, PI), 2.02, col)
++	var k := posmod(roundi(rot / (TAU / 32)), 32)
++	var turn := wrapf(rot - k * TAU / 32, -PI, PI)
++	var fist: Vector2 = FISTS[pose]
++	_links(l, at + fist.rotated(rot), _hero_at(c), c.state == Weight.BACK, TEAM[p.id])
++	_hero(l, "%s_%s_%d" % [heroes[p.id], pose, k], at, turn, 2.02, col)
 +func _oval(l: Node2D, at: Vector2, d: Vector2, a: float, b: float, col: Color) -> void:
 +	var p := PackedVector2Array()
 +	for i in 16: p.append(at + d * cos(i * TAU / 16) * a + d.orthogonal() * sin(i * TAU / 16) * b)
 +	l.draw_colored_polygon(p, col)
-+func _links(l: Node2D, a: Vector2, b: Vector2, taut: bool) -> void:
++func _links(l: Node2D, a: Vector2, b: Vector2, taut: bool, col: Color) -> void:
 +	l.draw_set_transform(Vector2.ZERO)
 +	var full := a.distance_to(b) - 0.42
 +	if full < 0.10: return
@@ -100,26 +114,29 @@
 +		was = at
 +		var w := 0.052 if i % 2 == 0 else 0.030
 +		_oval(l, at, t, 0.088, w + 0.018, Color("161415"))
-+		_oval(l, at, t, 0.070, w, Color("a39d90"))
++		_oval(l, at, t, 0.070, w, Color("a39d90") if i % 2 else col)
 +		if i % 2 == 0: _oval(l, at, t, 0.036, w * 0.42, Color("161415"))
++## Раскрученное ядро ходит по кругу чуть дальше от тела и под бойцом: лицо видно всегда.
++func _hero_at(c: Weight.Core) -> Vector2:
++	var at := ball(c.id)
++	return pos(c.by) + (at - pos(c.by)).normalized() * 0.80 if c.state == Weight.HOLD else at
 +func _hero_ball(l: Node2D, c: Weight.Core, at: Vector2, heat: bool, col: Color) -> void:
 +	var f := (pos(c.by) - at).angle()
-+	var y := atan2(-cos(f), -sin(f))
-+	var k := posmod(roundi(y / (TAU / 16)), 16)
-+	_hero(l, "b_%d%s" % [k, "_h" if heat else ""], at, -(y - k * TAU / 16), 1.30 * _bulk(c), col)
++	var k := posmod(roundi(f / (TAU / 32)), 32)
++	_hero(l, "b_%s_%d%s" % [heroes[c.id], k, "_h" if heat else ""], at, wrapf(f - k * TAU / 32, -PI, PI), 1.30 * _bulk(c), col)
 +
  func _man(l: Node2D, p: Weight.Player) -> void:
  	var at := pos(p.id)
  	var man := MAN
-@@ -1730,6 +1788,7 @@
+@@ -1730,6 +1798,7 @@
  	blown[p.id] = lerpf(blown.get(p.id, 0.0), run, 0.18)
  	var wind: float = blown[p.id]
  	var back := rot + PI + clampf(wrapf(v.angle() - rot, -PI, PI) if run > 0.1 else 0.0, -0.45, 0.45) + sin(clock * 5.0 + p.id * 1.7) * (0.04 + 0.05 * wind)
-+	if helms[p.id] == 8: return _hero_man(l, p, at, rot, run, tint)
++	if heroes.has(p.id): return _hero_man(l, p, at, rot, run, tint)
  	var cloth := Color(1, 1, 1, a).lerp(Color(3, 3, 3, a), hit_flash) * col
  	piece(l, M_CLOTH[cloths[p.id]], at + Vector2(-0.10, 0).rotated(rot) + Vector2(0.33 * (0.55 + 0.45 * wind), 0).rotated(back), back + PI, BIG * man * 1.12, cloth, Vector2(0.55 + 0.45 * wind, 1.0 - 0.10 * wind + 0.03 * sin(clock * 7.0 + p.id)))
  	var fists := [Vector2(0.46 + walk * 0.10, 0.27), Vector2(0.46 - walk * 0.10, -0.27)]
-@@ -1740,7 +1799,7 @@
+@@ -1740,7 +1809,7 @@
  		var f: Vector2 = fists[k]
  		var from := Vector2(0.02, 0.33 * signf(f.y))
  		var d := (f - from).normalized()
@@ -128,11 +145,11 @@
  	var suit: int = suits[p.id]
  	piece(l, M_BROKEN if suit == 0 and have < n else M_SUIT[suit], at, rot + walk * 0.07, BIG * man, tint)
  	piece(l, M_HELM + helms[p.id], at + Vector2(0.03, 0).rotated(rot), rot - walk * 0.03, BIG * man * 1.04, tint)
-@@ -1757,6 +1816,7 @@
+@@ -1757,6 +1826,7 @@
  		if sim.rules.block:
  			if tall: tall.wake(l, i)
  			else: _ribbon(l, t, ball(i))
-+			if balls[i] == 4: _glow(l, i, ball(i))
++			if heroes.has(i): _glow(l, i, ball(i))
  			continue
  		for k in range(t.size() - 1, 0, -1):
  			if t[k][1] < 0: continue

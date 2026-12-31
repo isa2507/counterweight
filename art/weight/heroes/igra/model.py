@@ -1,7 +1,8 @@
 # model.py имя поворот выход : персонаж с крупной головой -> _c свет, _d глубина, _i деталь и материал
 import bpy, sys, math, json, random
 from mathutils import Vector as V, Matrix
-WHO,YAW,OUT=sys.argv[1],float(sys.argv[2]),sys.argv[3]
+WHO,OUT=sys.argv[1],sys.argv[2]; TURNS=[int(x) for x in sys.argv[3].split(',')]      # model.py кто выход повороты(доли 1/32 круга, как в игре: 0 вправо, 8 вниз)
+FAM='ringer' if WHO in('porc','jester','buoy') else WHO
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene; made=[]
 MATS={}
 def add(m,smooth=True,sub=0,bev=0):
@@ -26,6 +27,10 @@ def tube(pts,r,m):
     c=bpy.data.curves.new('c','CURVE'); c.dimensions='3D'; c.bevel_depth=r; c.bevel_resolution=5; s=c.splines.new('NURBS'); s.points.add(len(pts)-1); s.use_endpoint_u=True; s.order_u=3
     for p,q in zip(s.points,pts): p.co=(*q,1)
     o=bpy.data.objects.new('t',c); bpy.context.collection.objects.link(o); [x.select_set(False) for x in bpy.data.objects]; o.select_set(True); bpy.context.view_layer.objects.active=o; bpy.ops.object.convert(target='MESH'); return add(m)
+def horn(pts,R,m):
+    c=bpy.data.curves.new('c','CURVE'); c.dimensions='3D'; c.bevel_depth=1; c.bevel_resolution=6; s=c.splines.new('NURBS'); s.points.add(len(pts)-1); s.use_endpoint_u=True; s.order_u=3
+    for p,q,k in zip(s.points,pts,R): p.co=(*q,1); p.radius=k
+    o=bpy.data.objects.new('t',c); bpy.context.collection.objects.link(o); [x.select_set(False) for x in bpy.data.objects]; o.select_set(True); bpy.context.view_layer.objects.active=o; bpy.ops.object.convert(target='MESH'); return add(m)
 def sheet(f,m,nu=40,nv=30,th=.05):
     vs=[f(i/(nu-1),j/(nv-1)) for j in range(nv) for i in range(nu)]; fs=[(j*nu+i,j*nu+i+1,(j+1)*nu+i+1,(j+1)*nu+i) for j in range(nv-1) for i in range(nu-1)]
     me=bpy.data.meshes.new('s'); me.from_pydata(vs,[],fs); o=bpy.data.objects.new('s',me); bpy.context.collection.objects.link(o); [x.select_set(False) for x in bpy.data.objects]; o.select_set(True); bpy.context.view_layer.objects.active=o; add(m); s=o.modifiers.new('w','SOLIDIFY'); s.thickness=th; return o
@@ -40,7 +45,15 @@ def legs(m,boot,step=-.20,r=.19):
     for q in(-1,1):
         y=q*step; cyl((q*.27,0,.76),(q*.44,y,.28),r,m,r*.92); ball((q*.46,y-.10,.17),.235,boot,(.92,1.32,.66)); cyl((q*.46,y-.02,.20),(q*.42,y,.44),.20,boot,.215)
 def trunk(m,w=.60,d=.46): lathe([(.0,.52),(.46,.52),(.56,.70),(.60,.95),(.62,1.20),(.52,1.42),(.30,1.52)],m,(w/.60,d/.60))
-def arms(m,glove,left=((-1.12,.10,1.05),(-1.24,-.66,1.0)),right=((1.00,-.66,1.15),(.42,-1.46,1.15)),r=.225,g=.31):
+import os
+POSE=dict(                                          # локоть и кулак: левая, правая
+    stoit=(((-1.02,.04,1.05),(-1.02,-.60,1.00)),((.96,-.46,1.12),(.50,-1.16,1.12))),
+    beg=(((-1.00,.14,1.05),(-1.10,-.44,1.00)),((.92,-.56,1.12),(.40,-1.26,1.14))),
+    derzhit=(((-.96,-.32,1.08),(-.36,-1.06,1.12)),((.96,-.38,1.12),(.30,-1.20,1.18))),
+    udar=(((-1.04,.16,1.05),(-1.12,-.44,1.00)),((.84,-.72,1.15),(.38,-1.46,1.15))),
+    blok=(((-1.00,-.34,1.08),(-.46,-1.04,1.12)),((1.00,-.34,1.08),(.46,-1.04,1.12))))
+def arms(m,glove,left=None,right=None,r=.17,g=.25):
+    r,g=.17,.25; left,right=POSE[os.environ.get('POSE','stoit')]
     for q,(e,h) in((-1,left),(1,right)):
         s=(q*.56,0,1.30); ball(s,r+.06,m); cyl(s,e,r+.03,m,r); ball(e,r,m); e2,h2=V(e),V(h); cyl(e,h,r,m,r*.95); cyl(e2.lerp(h2,.55),e2.lerp(h2,.9),r*1.28,glove,r*1.4); ball(h,g*.92,'gaunt',(1,1.05,.9)); fist(h2,(h2-e2).normalized(),q,g); ell_(s,q)
 def fist(h,d,q,g):
@@ -81,18 +94,19 @@ def diver():
     cyl((0,.10,2.84),(0,.12,2.98),.20,'iron',.15); tor((0,.12,3.0),.17,.045,'brass'); tor((0,-.02,2.12),.80,.04,'copper',(0,math.pi/2,0))
     for q in(-1,1): tube([(q*.27,.62,1.62),(q*.38,.92,1.95),(q*.42,.86,2.35),(q*.34,.58,2.42)],.075,'rubber')
     box((0,-.48,.80),(.62,.09,.16),'team',bev=.03); box((0,-.54,.80),(.22,.07,.22),'brass'); 
-POSE=dict(                                          # локоть и кулак: левая, правая
-    stoit=(((-1.02,.04,1.05),(-1.02,-.60,1.00)),((.96,-.46,1.12),(.50,-1.16,1.12))),
-    beg=(((-1.00,.14,1.05),(-1.10,-.44,1.00)),((.92,-.56,1.12),(.40,-1.26,1.14))),
-    derzhit=(((-.96,-.32,1.08),(-.36,-1.06,1.12)),((.96,-.38,1.12),(.30,-1.20,1.18))),
-    udar=(((-1.04,.16,1.05),(-1.12,-.44,1.00)),((.84,-.72,1.15),(.38,-1.46,1.15))),
-    blok=(((-1.00,-.34,1.08),(-.46,-1.04,1.12)),((1.00,-.34,1.08),(.46,-1.04,1.12))))
 import os
 def ringer():
     lathe([(.76,.10),(.70,.45),(.60,.85),(.60,1.20),(.46,1.46)],'cloth',(1,.86)); 
     for q in(-1,1): ball((q*.28,-.42,.12),.21,'boot',(.95,1.35,.6))
-    L,Rr=POSE[os.environ.get('POSE','stoit')]; arms('cloth','skin',L,Rr,.17,.25); scarf('team')
+    arms('cloth','skin'); scarf('team')
     cape('team',.98,.60)
+    dict(ringer=h_bell,porc=h_porc,jester=h_jester,buoy=h_buoy)[WHO]()
+BELL=[(.97,1.42),(.985,1.50),(.88,1.62),(.76,1.84),(.70,2.12),(.66,2.38),(.55,2.58),(.32,2.72),(.0,2.76)]
+def face(r=.765,z0=2.15,z1=1.79,y=-.775):
+    def slit(u,v): a=lerp(-.60,.60,u); return (math.sin(a)*r,-math.cos(a)*r,lerp(z0,z1,v)+.04*math.cos(a*3))
+    sheet(slit,'dark',30,6,.05)
+    for q in(-1,1): ball((q*.24,y,(z0+z1)/2),.115,'eye')
+def h_bell():
     lathe([(.97,1.42),(.985,1.50),(.88,1.62),(.76,1.84),(.70,2.12),(.66,2.38),(.55,2.58),(.32,2.72),(.0,2.76)],'bronze')
     tor((0,0,1.46),.965,.055,'brass'); tor((0,0,1.70),.835,.03,'brass'); tor((0,0,2.34),.68,.035,'brass'); tor((0,0,2.43),.655,.022,'brass')
     tor((0,0,2.90),.21,.085,'iron',(math.pi/2,0,0)); cyl((0,0,2.70),(0,0,2.80),.26,'brass',.20); tube([(math.sin(math.radians(g))*R,-math.cos(math.radians(g))*R,z) for g,z,R in((36,1.52,.98),(52,1.72,.83),(40,1.92,.755),(54,2.12,.715),(43,2.32,.69),(52,2.50,.62))],.035,'dark')
@@ -100,6 +114,26 @@ def ringer():
     sheet(slit,'dark',30,6,.05)
     for q in(-1,1): ball((q*.24,-.775,1.97),.115,'eye')
     for i in range(7): t=math.radians(-150+i*50); 
+def h_porc():                                       # Фарфор: белый колокол, склеенный золотом, край отколот
+    lathe(BELL,'porc'); tor((0,0,1.70),.835,.035,'gold'); tor((0,0,2.40),.665,.035,'gold'); tor((0,0,2.90),.21,.085,'gold',(math.pi/2,0,0)); cyl((0,0,2.70),(0,0,2.80),.26,'gold',.20)
+    R_=lambda z:next(x+(y-x)*(z-a)/(b-a) for (x,a),(y,b) in zip(BELL,BELL[1:]) if a<=z<=b)
+    for P in(((58,1.50),(44,1.66),(62,1.86),(48,2.08),(70,2.30),(52,2.50),(60,2.66)),((62,1.86),(88,1.98),(110,1.80),(128,1.90)),((-70,1.50),(-84,1.72),(-66,1.92),(-80,2.16),(-58,2.36)),((-66,1.92),(-46,1.80),(-40,1.62)),((160,1.50),(172,1.80),(150,2.10),(176,2.36),(160,2.60))):
+        tube([(math.sin(math.radians(g))*(R_(z)+.035),-math.cos(math.radians(g))*(R_(z)+.035),z) for g,z in P],.04,'gold')
+    face()
+def h_jester():                                     # Шут: бубенец в колпаке, на концах бубенцы
+    ball((0,0,2.02),.76,'gold',(1,1,.94)); tor((0,0,2.02),.765,.06,'iron')
+    for q,az in((-1,-78),(1,78),(0,180)):
+        t=math.radians(az); d=V((math.sin(t),-math.cos(t),0)); pts=[V((0,0,2.60))+d*.10,V((0,0,2.86))+d*.52,V((0,0,2.70))+d*.98,V((0,0,2.30))+d*1.26]; m='plum' if q else 'steel'
+        horn([pts[0]-d*.2]+pts,(.44,.46,.40,.27,.12),m)
+        ball(pts[-1]+V((0,0,-.12)),.21,'gold'); tor(pts[-1]+V((0,0,-.12)),.205,.035,'dark')
+    ball((0,0,2.46),.60,'plum',(1,1,.62)); face(.78,2.16,1.84,-.79)
+def h_buoy():                                       # Буй: полосатый конус, сверху фонарь в клетке
+    P=[(.80,1.52),(.80,1.72),(.72,1.98),(.58,2.24),(.46,2.46),(.34,2.62)]; tor((0,0,1.50),.86,.17,'coat')
+    for (a,b),m in zip(zip(P,P[1:]),('teal','steel','teal','steel','teal')): lathe([a,b],m)
+    for i in range(6): t=i*math.tau/6+.3; ball((math.sin(t)*.92,-math.cos(t)*.92,1.58),.10,'steel',(1,1,.8))
+    cyl((0,0,2.60),(0,0,2.70),.40,'iron'); ball((0,0,2.92),.24,'eye_') 
+    for i in range(4): t=i*math.tau/4+.78; tube([(math.sin(t)*.36,math.cos(t)*.36,2.66),(math.sin(t)*.36,math.cos(t)*.36,3.00),(0,0,3.24)],.05,'iron')
+    face(.80,2.08,1.74,-.79)
 def clock():
     legs('trouser','boot'); trunk('vest',.60,.46); arms('shirt','glove'); box((0,-.44,1.02),(.10,.08,.72),'brass',bev=.03); tube([(.06,-.50,.92),(.24,-.56,.78),(.42,-.44,.94)],.03,'brass')
     cape('team',.86,.56); scarf('team')
@@ -112,21 +146,21 @@ def clock():
     for q in(-1,1): ball(c+V((q*.36,.0,.86)),.25,'copper',(1,1,.8)); ball(c+V((q*.36,0,1.06)),.06,'iron')
 def convict():
     legs('stripe','boot'); lathe([(.0,.52),(.46,.52),(.58,.70),(.62,.95),(.62,1.20),(.5,1.42)],'stripe',(1,.8)); arms('skin','skin',r=.18,g=.25)
-    box((0,-.02,1.50),(2.02,1.02,.19),'wood',bev=.05)
-    for q in(-1,1): box((q*.86,-.02,1.50),(.13,1.07,.24),'iron'); 
+    box((0,-.02,1.50),(1.70,.98,.19),'wood',bev=.05)
+    for q in(-1,1): box((q*.72,-.02,1.50),(.12,1.03,.24),'iron'); 
     box((0,-.55,1.50),(.30,.08,.25),'iron'); ball((0,-.60,1.50),.06,'dark')
     k8=dict(n=8,rot=(0,0,math.pi/8))
-    lathe([(.70,1.56),(.76,1.90),(.76,2.36),(.60,2.70),(.0,2.74)],'iron',**k8); made[-1][0].data.shade_flat(); lathe([(.80,2.30),(.80,2.44)],'brass',**k8)
-    box((0,-.70,2.10),(.60,.12,.25),'dark',bev=.0); box((0,-.74,1.80),(.075,.10,.24),'dark',bev=0)
-    for q in(-1,1): ball((q*.16,-.775,2.11),.062,'eye'); box((q*.17,-.74,1.80),(.075,.10,.24),'dark',bev=0)
-    box((0,0,2.75),(1.34,.20,.07),'brass',bev=.02); box((0,0,2.76),(.20,1.34,.07),'brass',bev=.02); cyl((0,0,2.76),(0,0,2.86),.17,'iron',.13)
-    for q in(-1,1): ball((q*.48,0,2.80),.055,'dark'); ball((0,q*.48,2.80),.055,'dark'); box((q*.62,-.02,1.605),(.62,.035,.02),'dark',bev=0); ball((q*.60,-.30,1.60),.05,'dark'); ball((q*.60,.28,1.60),.05,'dark')
+    lathe([(.70,1.56),(.76,1.90),(.76,2.36),(.60,2.70),(.0,2.74)],'steel',**k8); made[-1][0].data.shade_flat(); lathe([(.80,2.32),(.80,2.46)],'iron',**k8)
+    box((0,-.70,2.08),(.78,.14,.34),'dark',bev=.0)
+    for q in(-1,1): ball((q*.21,-.80,2.08),.11,'eye'); box((q*.13,-.74,1.74),(.06,.10,.16),'dark',bev=0)
+    box((0,0,2.75),(1.24,.17,.07),'iron',bev=.02); box((0,0,2.76),(.17,1.24,.07),'iron',bev=.02); cyl((0,0,2.76),(0,0,2.86),.17,'iron',.13)
+    for q in(-1,1): ball((q*.48,0,2.80),.055,'dark'); ball((0,q*.48,2.80),.055,'dark'); ball((q*.52,.28,1.60),.05,'dark')
     for i in range(8): t=i*math.tau/8; ball((math.cos(t)*.82,math.sin(t)*.82,2.37),.05,'dark')
     box((0,-.44,.70),(.74,.10,.17),'team',bev=.03); cape('team',.78,.56,1.36)
 def saw():
     legs('trouser','boot'); trunk('leather',.66,.50); arms('skin','glove',r=.18,g=.25); cape('team',.95,.62); box((0,-.50,.94),(.66,.08,.72),'leather',bev=.05); box((0,-.50,.72),(1.0,.12,.13),'iron')
     for q in(-1,1):
-        c=V((q*.86,.0,1.50)); n=V((q*.50,-.18,.85)).normalized(); R=V((0,0,1)).rotation_difference(n); blade(c,n,.44,9,'steel',1.36,.09); cyl(c+n*.02,c+n*.12,.18,'copper',.14)
+        c=V((q*.74,.0,1.50)); n=V((q*.62,-.18,.80)).normalized(); R=V((0,0,1)).rotation_difference(n); blade(c,n,.37,9,'steel',1.34,.09); cyl(c+n*.02,c+n*.12,.18,'copper',.14)
         for i in range(4): t=i*math.tau/4+.4; p=R@V((math.cos(t)*.30,math.sin(t)*.30,0)); cyl(c+p,c+p+n*.065,.07,'dark',.07,16)
     ball((0,.0,2.12),.70,'mask',(1,1,1.02)); tor((0,0,2.12),.70,.05,'hood',(math.radians(78),0,0)); lathe([(.60,1.42),(.70,1.62),(.72,1.90)],'hood')
     def mask(u,v): a=lerp(-1.0,1.0,u); r=.76-.10*v; return (math.sin(a)*r,-math.cos(a)*(r+.05),lerp(2.44,1.54,v)+.10*abs(a)*v)
@@ -144,13 +178,32 @@ def b_mine():
     ball(C0,.68,'iron'); tor(C0,.685,.075,'copper',(0,math.pi/2,0)); tor(C0,.685,.045,'dark')
     for az,el in[(a+22.5,4) for a in range(0,360,45) if a not in(135,180)]+[(a+45,44) for a in range(0,360,90)]:
         p=on(.62,az,el,C0); n=(p-C0).normalized(); cyl(p,p+n*.12,.19,'iron',.17); cyl(p+n*.10,p+n*.27,.125,'brass',.10); ball(p+n*.28,.105,'copper')
-    port(on(.73,0,78,C0),on(1,0,78,(0,0,0)),.25); eyelet(.72)
+    port(on(.73,0,78,C0),on(1,0,78,(0,0,0)),.25); eyelet(.72); tie(V(C0)+V((0,.62,.08)),.25,(math.radians(80),0,0))
 def b_bell():
     M=Matrix.Rotation(math.radians(58),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(58),0,0)
     lathe([(.0,-.66),(.30,-.64),(.46,-.48),(.51,-.10),(.57,.20),(.70,.44),(.80,.54)],'bronze',(1,1),C0,56,e)
     tor(at(0,0,.54),.79,.075,'brass',e); tor(at(0,0,.12),.565,.045,'brass',e); tor(at(0,0,-.34),.50,.04,'brass',e)
     cyl(at(0,0,.36),at(0,0,.40),.66,'heat',.70); cyl(at(0,0,.38),at(0,.10,.62),.07,'iron',.09); ball(at(0,.12,.68),.21,'iron')
-    eyelet(.70,.62)
+    eyelet(.70,.62); tie(at(0,0,-.50),.42,e)
+def tie(p,R,rot=(0,0,0)): tor(p,R,.075,'team',rot)         # лента цвета игрока у петли ядра
+def b_porc():
+    M=Matrix.Rotation(math.radians(58),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(58),0,0)
+    lathe([(.0,-.66),(.30,-.64),(.46,-.48),(.51,-.10),(.57,.20),(.70,.44),(.80,.54)],'porc',(1,1),C0,56,e); tor(at(0,0,.54),.79,.07,'porc',e); tor(at(0,0,.12),.565,.04,'gold',e); tor(at(0,0,-.34),.50,.04,'gold',e)
+    for P in(((20,.54),(34,.36),(12,.16),(30,-.10),(16,-.34)),((150,.54),(164,.30),(140,.10),(158,-.2)),((-70,.54),(-56,.32),(-78,.12))): tube([at(math.sin(math.radians(g))*(.62+.42*max(0,z)),-math.cos(math.radians(g))*(.62+.42*max(0,z)),z) for g,z in P],.035,'gold')
+    cyl(at(0,0,.36),at(0,0,.40),.66,'heat',.70); cyl(at(0,0,.38),at(0,.10,.62),.07,'gold',.09); ball(at(0,.12,.68),.21,'gold'); eyelet(.70,.62); tie(at(0,0,-.50),.42,e)
+def b_jester():
+    ball(C0,.70,'gold'); tor(C0,.71,.07,'iron',(math.radians(-24),0,0)); tie(V(C0)+V((0,.60,.10)),.26,(math.radians(80),0,0))
+    for a in(0,math.pi/2):                            # прорезь бубенца крестом: в ней горит заряд
+        n=V((0,-.20,1)).normalized(); q=V((0,0,1)).rotation_difference(n); u=q@V((math.cos(a),math.sin(a),0))
+        tube([V(C0)+(n*math.cos(t)+u*math.sin(t))*.695 for t in[-.62+k*.155 for k in range(9)]],.085,'heat')
+        for k in(-1,1): ball(V(C0)+(n*math.cos(.66)+u*k*math.sin(.66))*.67,.15,'heat')
+    eyelet(.72)
+def b_buoy():
+    for z0,z1,m in((-.66,-.36,'teal'),(-.36,-.08,'steel'),(-.08,.20,'teal'),(.20,.46,'steel')):
+        P=[(math.sqrt(max(0,.49-z*z)),z) for z in[lerp(z0,z1,k/5) for k in range(6)]]; lathe(P,m,(1,1),C0,56,(math.radians(-14),0,0))
+    M=Matrix.Rotation(math.radians(14),3,'X'); at=lambda x,y,z:C0+M@V((x,y,z)); e=(math.radians(14),0,0); tor(at(0,0,-.06),.70,.13,'coat',e); cyl(at(0,0,.44),at(0,0,.52),.40,'iron',.40); cyl(at(0,0,.50),at(0,0,.56),.30,'heat',.30)
+    for a in(0,math.pi/2): tube([at(math.cos(a)*.36,math.sin(a)*.36,.52),at(0,0,.78),at(-math.cos(a)*.36,-math.sin(a)*.36,.52)],.05,'iron')
+    tie(V(C0)+V((0,.66,-.02)),.24,(math.radians(80),0,0)); eyelet(.76)
 def b_clock():
     n=V((0,-.22,1)).normalized(); R=V((0,0,1)).rotation_difference(n); at=lambda x,y,z:C0+R@V((x,y,z)); cyl(at(0,0,-.26),at(0,0,.20),.62,'copper',.62,56,.05); q=R.to_euler()
     for i in range(12):
@@ -159,24 +212,24 @@ def b_clock():
     for i in range(12):
         t=i*math.tau/12; o=box(at(math.sin(t)*.44,math.cos(t)*.44,.225),(.05 if i%3 else .085,.09 if i%3 else .15,.02),'dark',(0,0,0),0); o.rotation_mode='QUATERNION'; o.rotation_quaternion=R@Matrix.Rotation(-t,3,'Z').to_quaternion()
     for a,l,w in((-58,.28,.09),(28,.40,.06)): t=math.radians(a); o=box(at(math.sin(t)*l*.45,math.cos(t)*l*.45,.245),(w,l,.02),'dark',(0,0,0),0); o.rotation_mode='QUATERNION'; o.rotation_quaternion=R@Matrix.Rotation(-t,3,'Z').to_quaternion()
-    port(at(0,-.22,.23),n,.17,'copper'); ball(at(0,0,.25),.07,'copper'); eyelet(.74)
+    port(at(0,-.22,.23),n,.17,'copper'); ball(at(0,0,.25),.07,'copper'); eyelet(.74); box((0,.60,.90),(.34,.10,.34),'team',bev=.03)
 def b_convict():
     ball(C0,.70,'lead'); 
     for z in(0,math.pi/2): lathe([(.735,-.12),(.75,0),(.735,.12)],'steel',(1,1),C0,56,(math.pi/2,0,z))
     for az in range(0,360,90):
         for el in(12,40): ball(on(.76,az,el,C0),.06,'dark')
-    box((0,0,1.60),(.70,.70,.14),'copper',(0,0,math.pi/4),.04); port((0,0,1.68),(0,-.1,1),.21); eyelet(.70)
+    box((0,0,1.60),(.70,.70,.14),'copper',(0,0,math.pi/4),.04); port((0,0,1.68),(0,-.1,1),.21); eyelet(.70); tie(V(C0)+V((0,.60,.08)),.25,(math.radians(80),0,0))
 def b_saw():
     n=V((0,-.10,1)).normalized(); R=V((0,0,1)).rotation_difference(n); at=lambda x,y,z:C0+R@V((x,y,z)); blade(C0,n,.62,10,'steel',1.36,.12)
     for i in range(5): t=i*math.tau/5+.3; cyl(at(math.cos(t)*.41,math.sin(t)*.41,.0),at(math.cos(t)*.41,math.sin(t)*.41,.09),.12,'heat',.12)
-    ball(at(0,0,.05),.27,'copper',(1,1,.9)); ball(at(0,0,.30),.09,'iron'); tor(at(0,0,.06),.27,.05,'iron',R.to_euler()); eyelet(.62,.80)
-if not WHO.startswith('b_'): rags(l=.98 if WHO!='ringer' else 1.2,w=.72)
+    ball(at(0,0,.05),.27,'copper',(1,1,.9)); ball(at(0,0,.30),.09,'iron'); tor(at(0,0,.06),.27,.05,'iron',R.to_euler()); eyelet(.62,.80); box((0,.56,.86),(.32,.12,.30),'team',bev=.03)
+if not WHO.startswith('b_'): rags(l=.98 if FAM!='ringer' else 1.2,w=.72)
 def flap(l=.62,w=.19):
     def f(u,v): x=(u-.5)*2*lerp(w,w*1.25,v); return (x,-.50-.10*v+.03*math.sin(u*9),.98-l*v+(.06*abs(math.sin(u*9)) if v>.94 else 0))
     sheet(f,'team')
-globals()[WHO]()
-if WHO!='ringer' and not WHO.startswith('b_'): flap()
-if WHO=='ringer':
+globals()[WHO if WHO.startswith('b_') else FAM]()
+if FAM!='ringer' and not WHO.startswith('b_'): flap()
+if FAM=='ringer':
     def f(u,v): return ((u-.5)*lerp(.40,.52,v),-(lerp(.56,.70,v)+.02*math.sin(u*9)),1.02-.80*v)
     sheet(f,'team')
 if WHO=='diver': cape('team',.80,.50,1.30)
@@ -185,7 +238,7 @@ if not WHO.startswith('b_'):                          # суше и стройн
     for o,me,M,mm in L:
         P=[M@v.co for v in me.vertices]; zc=(min(p.z for p in P)+max(p.z for p in P))/2
         for v,p in zip(me.vertices,P):
-            if zc>=(1.40 if WHO=='ringer' and mm in('bronze','brass') else 1.62): h=Matrix.Rotation(math.radians(-dict(clock=46,ringer=32,convict=42,saw=42,diver=36).get(WHO,30)),3,'X')@V((p.x*.71,p.y*.71,(p.z-1.85)*.72)); q=V((h.x,h.y-.17,h.z+2.02))
+            if zc>=(1.40 if FAM=='ringer' and mm in('bronze','brass','porc','gold','teal','plum','steel','coat','dark') and not(mm=='coat' and max(p.z for p in P)>1.75-0 and WHO!='buoy') else 1.62): h=Matrix.Rotation(math.radians(-dict(clock=46,ringer=32,convict=42,saw=42,diver=36).get(FAM,30)),3,'X')@V((p.x*.71,p.y*.71,(p.z-1.85)*.72)); q=V((h.x,h.y-.17,h.z+2.02))
             else:
                 z=p.z; k=lerp(1.0,.78,min(1,z/.8)) if z<.8 else .78+.30*min(1,(z-.8)/.5); q=V((p.x*k,p.y*k,z if z<.35 else .35+(z-.35)*1.95 if z<.72 else z+.35))
             q.y-=max(0,min(q.z,1.8)-1.0)*.12; v.co=q
@@ -196,14 +249,16 @@ def em(c):
     m=bpy.data.materials.new('e'); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); e=t.nodes.new('ShaderNodeEmission'); y=t.nodes.new('ShaderNodeOutputMaterial'); e.inputs[0].default_value=(*c,1); t.links.new(e.outputs[0],y.inputs[0]); return m
 for i,(o,m) in enumerate(made):
     o.data.materials.clear(); o.data.materials.append(em((((i*37)%251+1)/255,(i//251)/255,(names.index(m)*8+4)/255))); o.parent=root
-root.rotation_euler=(0,0,math.radians(YAW))
 W=4.4; TH=math.radians(float(__import__('os').environ.get('EL','74'))); D=30; ZM=1.55
 cam=bpy.data.cameras.new('c'); cam.type='ORTHO'; cam.ortho_scale=W; co=bpy.data.objects.new('c',cam); co.location=(0,-D*math.cos(TH),ZM+D*math.sin(TH)); co.rotation_euler=(math.pi/2-TH,0,0); bpy.context.collection.objects.link(co); sc.camera=co
 w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,1,1,1); w.node_tree.nodes['Background'].inputs[1].default_value=.11
 l=bpy.data.lights.new('s','SUN'); l.energy=3.3; l.angle=.05; l.use_shadow=False; s=bpy.data.objects.new('s',l); s.rotation_euler=V((.70,.46,-.58)).to_track_quat('-Z','Y').to_euler(); bpy.context.collection.objects.link(s)
 l2=bpy.data.lights.new('s2','SUN'); l2.energy=.9; l2.angle=.05; l2.use_shadow=False; s2=bpy.data.objects.new('s2',l2); s2.rotation_euler=V((-.92,-.25,-.30)).to_track_quat('-Z','Y').to_euler(); bpy.context.collection.objects.link(s2)
-r=sc.render; r.engine='CYCLES'; sc.cycles.max_bounces=2; r.film_transparent=True; r.resolution_x=r.resolution_y=880; r.image_settings.color_mode='RGBA'
+r=sc.render; r.engine='CYCLES'; sc.cycles.max_bounces=2; r.film_transparent=True; r.resolution_x=r.resolution_y=704; r.image_settings.color_mode='RGBA'
 clay=bpy.data.materials.new('clay'); clay.use_nodes=True; b=clay.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(.8,.8,.8,1); b.inputs['Roughness'].default_value=.5
 dm=bpy.data.materials.new('d'); dm.use_nodes=True; t=dm.node_tree; t.nodes.clear(); e=t.nodes.new('ShaderNodeEmission'); y=t.nodes.new('ShaderNodeOutputMaterial'); g=t.nodes.new('ShaderNodeCameraData'); mr=t.nodes.new('ShaderNodeMapRange'); mr.inputs['From Min'].default_value=D+3; mr.inputs['From Max'].default_value=D-3; t.links.new(g.outputs['View Z Depth'],mr.inputs[0]); t.links.new(mr.outputs[0],e.inputs[0]); t.links.new(e.outputs[0],y.inputs[0])
 def go(n,ov,spp,dn,view): sc.view_layers[0].material_override=ov; sc.cycles.samples=spp; sc.cycles.use_denoising=dn; r.dither_intensity=0; sc.cycles.pixel_filter_type='BLACKMAN_HARRIS' if dn else 'BOX'; sc.cycles.filter_width=1.5 if dn else .01; sc.view_settings.view_transform=view; r.filepath=OUT+n; bpy.ops.render.render(write_still=True)
-go('_c.png',clay,12,True,'Standard'); l.use_shadow=True; go('_s.png',clay,12,True,'Standard'); l.use_shadow=False; go('_d.png',dm,1,False,'Raw'); go('_i.png',None,1,False,'Raw'); json.dump(names,open(OUT+'.json','w'))
+BASE=OUT
+for k in TURNS:                                       # одна сборка модели, много поворотов
+    d=k*11.25; root.rotation_euler=(0,0,math.radians(90-d if not WHO.startswith('b_') else math.degrees(math.atan2(-math.cos(math.radians(d)),-math.sin(math.radians(d)))))); OUT='%s_%d'%(BASE,k)
+    go('_c.png',clay,12,True,'Standard'); l.use_shadow=True; go('_s.png',clay,12,True,'Standard'); l.use_shadow=False; go('_d.png',dm,1,False,'Raw'); go('_i.png',None,1,False,'Raw'); json.dump(names,open(OUT+'.json','w'))
