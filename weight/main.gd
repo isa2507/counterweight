@@ -68,7 +68,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -923,6 +923,14 @@ func _teach_pc(p: Weight.Player) -> void:
 	_pc_lesson(p)
 
 ## Новый приём объясняется в тот миг, когда он случился, и только первые два раза.
+const OMENS := {Happening.LAVA: ["Выплеск лавы", "Красные клетки сейчас зальёт на 10 секунд"], Happening.PIPE: ["Рвёт трубы", "Из красных клеток 8 секунд будет бить пар"], Happening.TRAIN: ["Поезд", "Уйди с путей: снимает 3 и ломает всё"],
+	Happening.CRANE: ["Кран бросает груз", "На красные клетки упадут контейнеры"], Happening.ICE: ["Лёд трещит", "Красные клетки провалятся. Ядра над дырами летают"]}
+
+## Большое слышно всем, но издалека тише.
+func _far(e: Dictionary, vol: float) -> float:
+	var p := sim.players[ME]
+	return vol - (clampf((Vector2(e.x - p.x, e.y - p.y).length() / Weight.U - 5.0) * 1.1, 0.0, 14.0) if p.alive else 7.0)
+
 func _nudge(key: String, text: String) -> void:
 	if mode <= 0 or not hud.active or not hud.menu.tips or learned.get(key, 0) >= 2: return
 	learned[key] = learned.get(key, 0) + 1
@@ -1017,7 +1025,7 @@ func _urge_ring(p: Weight.Player) -> int:
 func _deathblow(i: int) -> String:
 	for e: Dictionary in sim.events:
 		if e.e == "hit" and e.p == i and e.kill and e.get("power", 0) == 3 and e.how == "fly" and sim.rules.block: return "Наповал!"
-		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Ядром в спину!", "burst": "Взрывом!", "ram": "Протаранил!", "fall": "В провал!"}.get(e.how, "Выбит!")
+		if e.e == "hit" and e.p == i and e.kill: return "Расплата!" if e.pay else {"back": "Ядром в спину!", "burst": "Взрывом!", "ram": "Протаранил!", "fall": "В провал!", "giant": "Под великана!", "event": ["В лаву!", "В пар!", "Под поезд!", "Под груз!", "Под лёд!"][int(sim.rules.arena)]}.get(e.how, "Выбит!")
 	return "Выбит!"
 
 func _hit_ring(e: Dictionary) -> void:
@@ -1110,6 +1118,64 @@ func _react() -> void:
 				if e.q == ME: hud.pop("Сбили")
 			"steam": puff = minf(puff, Vector2(e.x - p.x, e.y - p.y).length() / Weight.U)
 			"lit": _sound("hiss", -10)
+			"giant_soon":
+				_sound("alarm", -4)
+				if mode > 0 and hud.active: hud.shout("Железный великан", 2.6, "Падает в центр арены. Отойди от красного круга")
+			"giant":
+				_sound("quake", 1.0)
+				_sound("creak", -9, 0.8)
+				duck = 0.9
+				_buzz(120)
+			"giant_step": _sound("quake", _far(e, -13), 1.35)
+			"giant_wind":
+				_sound("creak", _far(e, -4), {Giant.FIST: 1.15, Giant.BALL: 0.95, Giant.STOMP: 0.78}[e.what])
+				if p.alive and sim.near(p, e.x, e.y, 70000):
+					if e.what == Giant.STOMP: _nudge("stomp", "Сейчас топнет: пойдёт кольцо. Прыгни сквозь него рывком или держи блок лицом к великану")
+					elif e.what == Giant.FIST: _nudge("fist", "Красный круг: сюда ударит кулак. Уйди из круга, блок не спасёт")
+			"giant_slam", "giant_stomp":
+				_sound("quake", _far(e, 0), 1.0 if e.e == "giant_slam" else 0.86)
+				if p.alive and sim.near(p, e.x, e.y, 90000): _nudge("open", "После удара он стоит открытый. Бей в топку на спине: урон вдвое")
+			"giant_throw":
+				_sound("throw", _far(e, 0), 0.6)
+				_sound("clank", _far(e, -5), 0.5)
+			"giant_ball": _sound("quake", _far(e, -3), 1.15)
+			"giant_hit":
+				_sound("clank", v - 1, 0.62 if e.weak else 0.8)
+				if e.weak: _sound("blast", v - 7, 1.35)
+				if e.p == ME:
+					_buzz(25)
+					hud.pop("В топку: -%d" % e.dmg if e.weak else "По броне: -%d" % e.dmg)
+			"giant_rage":
+				_sound("ruins", _far(e, -9), 1.5)
+				_sound("creak", _far(e, -3), 0.7)
+				if mode > 0 and hud.active: hud.pop("Великан в ярости")
+			"giant_down":
+				_sound("ruins", 1.0)
+				_sound("blast", -5, 0.6)
+				duck = 1.0
+				_buzz(140)
+				if mode > 0 and hud.active:
+					hud.shout("Великан повержен", 2.2, "Его ядро твоё на 20 секунд" if e.p == ME else "Его ядро забирает %s" % hud.names[e.p] if e.p >= 0 else "")
+					if e.p == ME: _nudge("titan", "Ядро великана больше и бьёт на 1 сильнее, но летит медленнее, и ты с ним ходишь медленнее")
+			"giant_gone": if mode > 0 and hud.active: hud.pop("Великан остыл и ушёл")
+			"titan_off":
+				_sound("snap", v - 3, 0.6)
+				if e.p == ME: hud.pop("Своё ядро снова на цепи")
+			"omen":
+				_sound("horn" if e.kind == Happening.TRAIN else "alarm", -3)
+				if mode > 0 and hud.active: hud.shout(OMENS[e.kind][0], 2.4, OMENS[e.kind][1])
+			"strike":
+				var loud := _far(e, 0)
+				match int(e.kind):
+					Happening.LAVA: _sound("lava", loud)
+					Happening.PIPE:
+						_sound("blast", loud - 4.0, 1.2)
+						_sound("steam", loud - 2.0, 0.8)
+					Happening.TRAIN: _sound("train", loud + 1.0)
+					Happening.CRANE:
+						_sound("quake", loud)
+						_sound("clank", loud - 4.0, 0.55)
+					Happening.ICE: _sound("split", loud)
 			"blast": _sound("blast", -4, randf_range(0.9, 1.08))
 			"clash":                                   # каждая ступень перестрелки звучит выше
 				var in_it: bool = e.p == ME or e.q == ME
@@ -1246,7 +1312,7 @@ func _react() -> void:
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
 					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "guard": "Удержал смертельный" if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
-				elif e.p == ME and not e.kill: hud.pop(("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
+				elif e.p == ME and not e.kill: hud.pop(("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)

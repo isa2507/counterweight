@@ -35,3 +35,28 @@ def breath(s,lo,hi,peak):
  q*=np.exp(-((np.log2(np.maximum(f,1))-np.log2((lo*hi)**.5))/(.5*np.log2(hi/lo)))**2)
  y=np.fft.irfft(q,len(t));x=t/s;return y/np.max(np.abs(y))*np.where(x<peak,x/peak,((1-x)/(1-peak)))**1.6
 save("pant",add(1.05,(0,1.0*breath(.52,260,1500,.22)),(.0,.35*slide(.16,120,70,20)),(.60,.55*breath(.40,500,2600,.6))),.55)
+# железный великан: шаг и удар, скрип замаха, падение; события арен: гудок, поезд, лёд, лава, тревога
+def rubble(s,n,lo,hi,decay,seed):
+ r=np.random.default_rng(seed);return add(s,*[(float(a),float(r.uniform(.2,1))*noise(.09,lo,hi,55)) for a in np.sort(r.exponential(s/decay,n)) if a<s-.1])
+save("quake",add(1.15,(0,1.7*slide(.95,92,27,4.2)),(0,.9*noise(.22,60,900,16)),(0,.55*impact(.8,61,5,partials)),(.03,.45*rubble(1.05,26,500,3800,4,7))),.84)
+def creak(s,f0,f1):
+ t=time(s);x=t/s;f=f0+(f1-f0)*x+9*np.sin(2*np.pi*5.3*t);ph=2*np.pi*np.cumsum(f)/R
+ y=np.sign(np.sin(ph))*.35+np.sin(ph*2.03)*.35+np.sin(ph*3.97)*.22;g=.6+.4*np.sign(np.sin(2*np.pi*np.cumsum(18+26*x)/R));return y*g*np.sin(np.pi*np.minimum(1,x*1.02))**.7
+save("creak",add(1.0,(0,.55*creak(.95,74,121)),(0,.30*breath(.95,180,1900,.75)),(.80,.45*impact(.2,212,24,partials))),.60)
+save("ruins",add(2.6,(0,1.6*slide(1.4,110,24,3.0)),(0,.9*noise(.5,60,1600,7)),(.0,.8*impact(1.6,87,2.6,partials)),(.22,.55*impact(1.2,139,4,partials)),(.46,.5*impact(1.0,118,5,partials)),(.80,.40*impact(.9,176,6,partials)),(.05,.6*rubble(2.4,70,400,4600,3.2,11)),(.35,.35*breath(2.1,900,5200,.18))),.84)
+def whistle(s,fs):
+ t=time(s);x=t/s;e=np.minimum(1,t/.07)*np.minimum(1,(s-t)/.16);v=1+.004*np.sin(2*np.pi*6.1*t)-.05*np.exp(-t*16)
+ return e*sum(np.sin(2*np.pi*np.cumsum(f*v)/R)+.30*np.sin(4*np.pi*np.cumsum(f*v)/R) for f in fs)/len(fs)
+save("horn",add(1.7,(0,.9*whistle(.42,(466,587,698))),(.52,1.0*whistle(1.1,(466,587,698))),(0,.18*breath(.45,1500,6500,.3)),(.52,.20*breath(1.15,1500,6500,.3))),.52)
+def rumble(s):
+ t=time(s);x=t/s;e=np.sin(np.pi*x)**.8;clack=[(k*.137+(.045 if k%2 else 0),(.5+.5*np.sin(np.pi*k*.137/s))*impact(.10,196 if k%2 else 170,46,partials)) for k in range(int((s-.12)/.137))]
+ return .8*e*noise(s,38,420,0)+.35*e*noise(s,700,2600,0)+.55*add(s,*clack)
+save("train",rumble(2.6),.80)
+save("split",add(1.2,(0,1.0*noise(.05,1600,11000,90)),(0,.9*slide(.7,160,38,6)),(.05,.7*rubble(1.1,40,1800,9000,5,23)),(.01,.35*impact(.6,1240,10,partials)),(.14,.7*noise(.06,900,8000,70)),(.30,.5*breath(.8,300,2400,.12))),.72)
+def bubbles(s,n,seed):
+ r=np.random.default_rng(seed);out_=[]
+ for a in np.sort(r.uniform(0,s-.2,n)):
+  d=r.uniform(.06,.14);t=time(d);f=r.uniform(90,230);out_.append((float(a),r.uniform(.4,1)*np.sin(2*np.pi*np.cumsum(f*(1+1.6*t/d))/R)*np.sin(np.pi*t/d)))
+ return add(s,*out_)
+save("lava",add(1.6,(0,1.2*slide(.8,120,36,5)),(0,.7*breath(1.3,220,2600,.10)),(.05,.7*bubbles(1.5,26,5))),.74)
+save("alarm",add(1.5,(0,.8*impact(.7,311,4.5,partials)),(.24,.8*impact(.7,311,4.5,partials)),(.48,1.0*impact(1.0,233,3.6,partials)),(0,.5*slide(.4,90,46,9))),.62)

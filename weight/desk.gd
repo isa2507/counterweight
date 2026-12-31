@@ -12,7 +12,7 @@ const CELL := 192.0                    # клетка листа лиц
 const KEYS := [["ЛКМ", "Пробел", "ПКМ", "E"], ["RT", "A", "RB", "LB"]]
 const SAYS := ["Удар", "Рывок", "Блок", "К ядру"]
 const SAYS_RING := ["Бросок", "Рывок", "Перехват", "К ядру"]
-const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT}      # чем выбит; остальное - ядром
+const HOW := {"steam": WeightView.GRATE, "blast": WeightView.BOILER, "burst": WeightView.TOOL_BLAST, "ram": WeightView.TOOL_RAM, "fall": WeightView.RIFT, "event": WeightView.RIFT}      # чем выбит; остальное - ядром
 const BALLS := [WeightView.CORE, WeightView.RIBS, WeightView.THORN, WeightView.STONE, WeightView.FACET]
 const WARM := [[26, 8, true], [26, 0, true], [19, 0, false], [24, 8, true], [14, 6, true], [13, 6, true], [58, 16, 2], [92, 20, 2], [27, 8, true], [22, 8, true], [18, 6, false], [16, 6, false], [12, 0, true]]      # буквы этих размеров рисуются заранее
 var h: WeightHud
@@ -170,10 +170,52 @@ func _strip(s: Vector2) -> void:
 	var half := (n + 1) / 2
 	high.draw_rect(Rect2(s.x / 2 - 42, 8, 84, 34), INK)
 	_clock(Vector2(s.x / 2, 25), h.sim.tick / Weight.TPS)
-	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 50), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
+	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(s.x / 2, 52), h.tip, 14, EMBER if h.tip.begins_with("Обвал") else BONE, 0, 6)
+	_boss(s)
+	_alarm(s)
 	for i in n:
 		var k := half - 1 - i if i < half else i - half
 		face(i, Vector2(s.x / 2 + (-1.0 if i < half else 1.0) * (54.0 + r + k * (r * 2.0 + 11.0)), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой
+
+## Голова великана с листа его частей.
+func _iron(at: Vector2, r: float, a := 1.0) -> void:
+	var t := WeightView.sheet("rich/giant")
+	_disc(at, r + 3.0, Color(INK, 0.9 * a))
+	on_.draw_set_transform(at, PI / 2)
+	on_.draw_texture_rect_region(t, Rect2(-r * 1.18, -r * 1.12, r * 2.24, r * 2.24), Rect2(1280 + 120, 120, 400, 400), Color(1, 1, 1, a))
+	on_.draw_set_transform(Vector2.ZERO)
+
+## Великан на поле: его здоровье одной полосой под часами. Засечка посередине - там он приходит в ярость.
+var boss := 1.0
+func _boss(s: Vector2) -> void:
+	var g := h.sim.giant
+	if g == null:
+		boss = 1.0
+		return
+	if not g.alive(): return
+	var part := g.hp / float(g.most)
+	boss = maxf(part, boss - 0.006)
+	var w := minf(420.0, s.x * 0.36)
+	var bar := Rect2(s.x / 2 - w / 2 + 16.0, 70, w, 13)
+	on_.draw_rect(bar.grow(4.0), Color(INK, 0.92))
+	on_.draw_rect(bar, Color("4a4043"))
+	on_.draw_rect(Rect2(bar.position, Vector2(w * boss, 13)), Color("fff6e6"))
+	on_.draw_rect(Rect2(bar.position, Vector2(w * part, 13)), Color("e2502c") if g.rage else Color("d9cdb4"))
+	for k in range(1, 10): on_.draw_rect(Rect2(bar.position + Vector2(w * k / 10.0 - 1.0, 0), Vector2(2, 13)), Color(INK, 0.95 if k == 5 else 0.35))
+	_iron(Vector2(bar.position.x - 18.0, 76), 17.0)
+	_text(h.bold, Vector2(bar.get_center().x, 94), "Железный великан", 14, BONE, 0, 6)
+
+## До удара арены: большие секунды под часами, пока не бьёт.
+func _alarm(s: Vector2) -> void:
+	var o := h.sim.omen
+	var left := h.sim.coming()
+	if o != null and not o.parts.is_empty(): left = o.left(o.parts[0])
+	if left <= 0: return
+	var sec := ceili(left / 60.0)
+	var beat := 1.0 + 0.25 * pow(1.0 - (left % 60) / 60.0 if left % 60 > 0 else 0.0, 6)
+	on_.draw_set_transform(Vector2(s.x / 2, 72), 0, Vector2.ONE * 1.7 * beat)
+	_text(h.bold, Vector2.ZERO, str(sec), 26, Color("ff6a4a"), 0, 8)
+	on_.draw_set_transform(Vector2.ZERO)
 
 func _two() -> bool: return h.duel_round > 0 and h.sim.PLAYERS == 2 or not h.duo.is_empty()
 
@@ -246,7 +288,7 @@ func face(i: int, at: Vector2, r: float, pips := true) -> void:
 
 ## Кто кого выбил: лицо, чем, лицо. Держится четыре секунды.
 func _feed(s: Vector2) -> void:
-	var y := 78.0
+	var y := 78.0 if h.sim.giant == null else 104.0
 	for q: Dictionary in feed:
 		var a := minf(1.0, (4.5 - q.t) * 2.5)
 		var slide := 46.0 * pow(maxf(0.0, 1.0 - q.t / 0.16), 2)
@@ -258,7 +300,8 @@ func _feed(s: Vector2) -> void:
 		_text(h.bold, Vector2(x, y), who, 14, Color(h.team[q.who].lightened(0.25), a), 2, 6)
 		_head(h.view.helms[q.who], h.view.metals[q.who], Vector2(x - w1 - 18, y), 12.0, Color(0.62, 0.60, 0.64, a))
 		x -= w1 + 50
-		_spr(HOW.get(q.how, BALLS[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
+		if q.how == "giant": _iron(Vector2(x, y), 15.0, a)
+		else: _spr(HOW.get(q.how, BALLS[h.view.balls[q.by]] if q.by >= 0 else WeightView.CORE), Vector2(x, y), 26, 0.0, Color(1, 1, 1, a))
 		if by != "":
 			x -= 20
 			_text(h.bold, Vector2(x, y), by, 14, Color(h.team[q.by].lightened(0.25), a), 2, 6)

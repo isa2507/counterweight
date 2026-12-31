@@ -722,6 +722,9 @@ func _edges(s: Vector2) -> void:
 		if not seen_.has_point(at):
 			_arrow(at,s,view.trace(sim.cores[i].power),17.0 if desk else 30.0+5.0*sin(Time.get_ticks_msec()/45.0))
 			if desk:return # a real incoming core takes priority over nearby enemy direction
+	if desk and (sim.giant != null and sim.giant.alive() or sim.coming() >= 0):      # великан за краем экрана: его голова у края
+		var big := Vector2(sim.giant.x, sim.giant.y) / Weight.U if sim.giant != null else view.at_cell(sim.HUB)
+		if not seen_.grow(20).has_point(view.on_screen(big)): _mark(view.on_screen(big), s, true)
 	if desk and (p.hp * 2 <= int(sim.rules.hp) or p.hp < int(sim.rules.hp) and not sim.rules.plates.is_empty()) and not sim.forges.is_empty():      # побит, вокруг тихо: где горячая плита
 		var shop := -1
 		var way := 1e18
@@ -747,17 +750,18 @@ func _edges(s: Vector2) -> void:
 	if best > 0: _arrow(view.on_screen(view.pos(best)), s, Color(team[best], 0.85), 12.0 if desk else 20.0,not desk)
 
 ## Ремонтная плита за краем экрана: её знак у края и уголок в ту сторону.
-func _mark(to: Vector2, s: Vector2) -> void:
+func _mark(to: Vector2, s: Vector2, giant := false) -> void:
 	var room := view._combat_box().grow(-34.0)
 	var d := (to - spot).normalized()
 	var k := 1e9
 	for a in 2:
 		if absf(d[a]) > 0.001: k = minf(k, ((room.end[a] if d[a] > 0 else room.position[a]) - spot[a]) / d[a])
 	var at := spot + d * maxf(0.0, k)
-	_disc(at, 19, INK)
-	WeightView.hoop(pad, atlas, at, 18, BONE)
-	_icon(at, WeightView.PLATE, 26)
-	_arrow(to, s, BONE, 10.0, false)
+	if giant: easel._iron(at, 19.0)
+	else: _disc(at, 19, INK)
+	WeightView.hoop(pad, atlas, at, 22 if giant else 18, Color("ff6a4a") if giant else BONE)
+	if not giant: _icon(at, WeightView.PLATE, 26)
+	_arrow(to, s, Color("ff6a4a") if giant else BONE, 10.0, false)
 
 func _arrow(to: Vector2, s: Vector2, col: Color, size: float,filled:=true) -> void:
 	var d := (to - spot).normalized()

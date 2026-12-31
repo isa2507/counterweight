@@ -143,7 +143,7 @@ func _mark(e:Dictionary,at:int)->void:
 			var dmg:=int(e.get("dmg",1))
 			if id==0:
 				title="Получен удар · −%d"%dmg
-				detail="Пар" if e.get("how","")=="steam" else ("Обвал" if e.get("how","")=="fall" else (_name(by)+" · возврат цепи" if e.get("how","")=="back" else _name(by)))
+				detail="Пар" if e.get("how","")=="steam" else "Железный великан" if e.get("how","")=="giant" else "Событие арены" if e.get("how","")=="event" else ("Обвал" if e.get("how","")=="fall" else (_name(by)+" · возврат цепи" if e.get("how","")=="back" else _name(by)))
 				mood=-1
 			elif by==0:
 				title="Попадание · −%d"%dmg;detail=_name(id);mood=1

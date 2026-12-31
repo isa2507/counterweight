@@ -136,7 +136,7 @@ func react(e: Dictionary) -> void:
 			bump = 1.0
 			v.shake = maxf(v.shake, 0.26 * close)
 			v.quakes.append({"p": at, "t": 0.0, "k": 1.0})
-			v._smoke(at, 10, 1.4)
+			for n in 10: v._smoke(at + Vector2.from_angle(n * TAU / 10) * 1.5, 1, 0.8)
 			v.scars.append({"p": at + Vector2(0.3, 0.6).rotated(face), "r": randf() * TAU, "s": 1.8, "t": 0.0, "k": WeightView.CRATER})
 		"giant_hit":
 			flash = 1.0

@@ -1348,6 +1348,11 @@ func _paint_signs(l: Node2D) -> void:
 				put(l, CHEVRON, pos(p.id) + Vector2.from_angle(a) * (0.80 + 0.10 * pulse(16.0)), a + PI, 0.42, Color(BONE, 0.95))
 			l.draw_set_transform(Vector2.ZERO)
 			arc(l, pos(p.id), 0.70, -PI / 2, -PI / 2 + TAU * k, BONE, 0.07, 20)
+	for p in sim.players:                            # на цепи ядро великана: светлая дуга тает двадцать секунд
+		if not p.alive or p.titan <= 0: continue
+		l.draw_set_transform(Vector2.ZERO)
+		arc(l, pos(p.id), 1.14, 0, TAU, Color("161415", 0.75), 0.17, 40)
+		arc(l, pos(p.id), 1.14, -PI / 2, -PI / 2 + TAU * maxf(0.02, p.titan / float(sim.rules.titan[0])), BONE if p.titan > 240 or p.titan % 20 > 8 else Color("8a8079"), 0.09, 40)
 	for i in sim.PLAYERS: _heat(l, i)
 	for p in sim.players:
 		if sim.rules.block:
