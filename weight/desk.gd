@@ -323,6 +323,9 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 			if more > 0.02:
 				WeightView.arc(on_, at, R + 8.0, 0.0, TAU, INK, 8.0, 30)
 				WeightView.arc(on_, at, R + 8.0, -PI / 2, -PI / 2 + TAU * more, WeightView.FATAL, 6.0, 30)
+			elif p.tired > 0 and p.core == p.id:
+				WeightView.arc(on_, at, R + 8.0, 0.0, TAU, INK, 8.0, 30)
+				WeightView.arc(on_, at, R + 8.0, -PI / 2, -PI / 2 + TAU * p.tired / float(sim.rules.tire), WeightView.WEARY, 5.0, 30)
 		else: for n in 3:
 			var a: float = sim.rules.steps[n]
 			var b: float = sim.rules.steps[n + 1] if n < 2 else a + 1.0

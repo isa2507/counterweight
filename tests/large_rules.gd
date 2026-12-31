@@ -116,14 +116,14 @@ func _run() -> void:
 	print("ИТОГ: всё прошло" if bad == 0 else "ИТОГ: ошибок %d" % bad)
 	quit(mini(bad, 1))
 
-## Поле компьютера, 31 на 19: пять арен по три расстановки из weight/fields.gd.
+## Поле компьютера, 39 на 23: пять арен по три расстановки из weight/fields.gd.
 func _huge() -> void:
 	var bad_ := {"симметрия": [], "карманы": [], "места": [], "середина": [], "плиты": [], "тупики": [], "теснота": []}
 	for a in 5:
 		for m in 3:
 			var name_ := "%d/%d" % [a, m]
 			var s := Weight.new({"desktop": true, "big": 2, "arena": a, "map": m, "seed": a * 3 + m})
-			if s.W != 31 or s.H != 19 or s.PLAYERS != 8: bad_["середина"].append(name_ + " размер")
+			if s.W != 39 or s.H != 23 or s.PLAYERS != 8: bad_["середина"].append(name_ + " размер")
 			var stone := [Weight.PILLAR, Weight.POST, Weight.BOILER]
 			var full := 0
 			for i in s.cells.size():
@@ -132,7 +132,7 @@ func _huge() -> void:
 					var j := q.y * s.W + q.x
 					if s.cells[j] != s.cells[i] or s.grates.has(i) != s.grates.has(j) or s.forges.has(i) != s.forges.has(j) or s.ice.has(i) != s.ice.has(j):
 						if not name_ in bad_["симметрия"]: bad_["симметрия"].append(name_)
-			if full < 40 or full > 120: bad_["теснота"].append([name_, full])
+			if full < 60 or full > 180: bad_["теснота"].append([name_, full])
 			var seen := {s.HUB: true}
 			var line := [s.HUB]
 			while not line.is_empty():
@@ -151,8 +151,8 @@ func _huge() -> void:
 					var v := Vector2i(i % s.W, i / s.W) + d
 					if v.x >= 0 and v.y >= 0 and v.x < s.W and v.y < s.H and not s.cells[v.y * s.W + v.x] in stone: ways += 1
 				if ways < 2: bad_["тупики"].append([name_, i % s.W, i / s.W])
-			for y in range(7, 12):
-				for x in range(11, 20):
+			for y in range(9, 14):
+				for x in range(15, 24):
 					if s.cells[y * s.W + x] != Weight.FREE: bad_["середина"].append([name_, x, y])
 			for p in s.players:
 				var free := 0

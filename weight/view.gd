@@ -250,6 +250,9 @@ func sync() -> void:
 		if sim.players[i].dash > 0 and sim.players[i].alive: ghosts.append({"p": cur[i], "r": sim.players[i].face * TAU / Weight.N, "t": 0.0, "id": i})
 		step_[i] += cur[i].distance_to(prev[i])
 		var p := sim.players[i]
+		if p.tired > 0 and p.alive and sim.tick % 38 == 0:      # тяжёлое дыхание паром
+			var out := Vector2.from_angle(p.face * TAU / Weight.N)
+			for n in 3: bits.append({"k": SMOKE, "p": cur[i] + out * 0.42, "v": out.rotated(randf_range(-0.35, 0.35)) * randf_range(1.2, 2.4), "t": 0.0, "life": randf_range(0.45, 0.75), "c": Color(0.86, 0.90, 0.92, 0.5), "s": randf_range(0.4, 0.65), "drag": 2.4, "r": randf() * TAU, "w": randf_range(-1, 1)})
 		if (p.alive or p.wreck > 0) and p.kx * p.kx + p.ky * p.ky > 700 * 700:      # сбитый пашет пол и пылит
 			scuffs.append({"a": prev[i], "b": cur[i], "t": 0.0, "ice": sim.ice.has(sim.cell(p.x, p.y)), "w": 0.10 if p.alive else 0.16})
 			if scuffs.size() > 60: scuffs.pop_front()
@@ -493,6 +496,7 @@ func _react() -> void:                           # громко звучит т�
 				_shards(at, 5, Color("8b8590"), Vector2.from_angle(randf() * TAU))
 				_ring(cur[e.p], 1.5, BONE, 0.35)
 				if e.p == me: kick_v += (at - cur[e.p]).normalized() * 2.6
+			"rested": _ring(at, 1.2, WEARY, 0.3)
 			"burst":                                   # перекованное ядро взорвалось: круг ровно того размера, что в прицеле
 				var r: float = e.r / float(Weight.U)
 				_ring(at, r, BONE, 0.30)
@@ -1332,6 +1336,7 @@ func _paint_signs(l: Node2D) -> void:
 	for i in sim.PLAYERS: _heat(l, i)
 	for p in sim.players:
 		if sim.rules.block:
+			if p.alive and p.tired > 0 and p.tied == 0: _winded(l, p)
 			if p.alive and p.grab > 0: _aegis(l, p)
 			elif p.alive and p.open > 0:                  # блок пробит: пошатывается
 				for n in 3: put(l, SPARK, pos(p.id) + Vector2.from_angle(clock * 5.0 + n * TAU / 3) * 0.78, clock * 5.0 + n * TAU / 3 + PI / 2, 0.42, Color(BONE, 0.9))
@@ -1341,6 +1346,19 @@ func _paint_signs(l: Node2D) -> void:
 		elif p.alive and (p.grab > 0 or (p.grab_cd > 0 and p.open > 0)):   # отбор: руки вперёд, после промаха боец открыт
 			put(l, RING, pos(p.id), 0, 1.0, Color(0.6, 0.95, 1.0, 0.95) if p.grab > 0 else Color(0.5, 0.45, 0.45, 0.5))
 	l.draw_set_transform(Vector2.ZERO)
+
+## Не отдышался после промаха смертельным: под ногами убывает серая дуга, а на плечах висят две складки, как на тяжёлом вдохе.
+func _winded(l: Node2D, p: Weight.Player) -> void:
+	var at := pos(p.id)
+	var breath := sin(clock * 5.2) * 0.5 + 0.5
+	arc(l, at, 0.98, PI * 0.2, PI * 0.8, Color("161415", 0.85), 0.15, 12)
+	arc(l, at, 0.98, PI * 0.8 - PI * 0.6 * clampf(p.tired / float(int(sim.rules.tire) - int(sim.rules.whiff)), 0.03, 1.0), PI * 0.8, WEARY, 0.09, 12)
+	for n: float in [-1.0, 1.0]:
+		var a := PI / 2 + n * (1.95 + 0.12 * breath)
+		arc(l, at, 0.86 + 0.07 * breath, a - 0.17, a + 0.17, Color("161415", 0.8), 0.13, 5)
+		arc(l, at, 0.86 + 0.07 * breath, a - 0.14, a + 0.14, WEARY, 0.07, 5)
+	l.draw_set_transform(Vector2.ZERO)
+const WEARY := Color("9aa7b4")
 
 const STEEL := Color("bcd6e2")
 ## Щит блока: дуга ровно той ширины, с которой он держит. Первый миг белая и шире: сейчас ядро останется в руках.
@@ -1445,6 +1463,12 @@ func _heat(l: Node2D, i: int) -> void:
 				return
 			if more >= 1.0 or more < 0.02: arc(l, mid_, 0.82, -PI / 2, -PI / 2 + TAU * maxf(rest, 0.03), FATAL if more >= 1.0 else POWER[1], 0.13 + 0.05 * pulse(18.0), maxi(3, int(30 * rest)))
 			else: arc(l, mid_, 0.82, 0, TAU, POWER[1], 0.11, 30)
+			if p.tired > 0 and c.id == c.by:                # не отдышался: на месте красных зубьев серые обломки
+				for n in 12:
+					var d := Vector2.from_angle(-PI / 2 + n * TAU / 12.0)
+					l.draw_line(mid_ + d * 0.92, mid_ + d * 1.05, Color("161415"), 0.16)
+					l.draw_line(mid_ + d * 0.92, mid_ + d * 1.02, WEARY, 0.09)
+				return
 			if more < 0.02: return
 			var teeth := ceili(12 * more)                  # зубья вырастают по одному и начинают вращаться
 			var turn := clock * 2.6 if more >= 1.0 else 0.0

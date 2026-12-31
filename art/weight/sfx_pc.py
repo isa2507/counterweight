@@ -29,3 +29,9 @@ save("ready",add(.16,(0,.9*noise(.07,1400,8000,53)),(.015,.45*impact(.13,610,43,
 # финал один на один: удар гонга-наковальни и пульс, который учащается
 save("gong",add(2.2,(0,1.3*impact(2.1,98,1.5,partials)),(0,.9*impact(1.6,196.8,2.1,partials)),(0,1.1*slide(.7,120,34,4.6)),(0,.6*noise(.10,300,5200,34)),(.012,.30*impact(1.9,293,1.9,partials))),.80)
 save("heart",add(.42,(0,1.3*slide(.20,96,40,17)),(0,.10*noise(.05,60,420,40)),(.155,.85*slide(.22,78,34,18))),.72)
+# тяжёлый выдох и вдох: промахнулся смертельным
+def breath(s,lo,hi,peak):
+ t=time(s);q=np.fft.rfft(rng.normal(0,1,len(t)));f=np.fft.rfftfreq(len(t),1/R)
+ q*=np.exp(-((np.log2(np.maximum(f,1))-np.log2((lo*hi)**.5))/(.5*np.log2(hi/lo)))**2)
+ y=np.fft.irfft(q,len(t));x=t/s;return y/np.max(np.abs(y))*np.where(x<peak,x/peak,((1-x)/(1-peak)))**1.6
+save("pant",add(1.05,(0,1.0*breath(.52,260,1500,.22)),(.0,.35*slide(.16,120,70,20)),(.60,.55*breath(.40,500,2600,.6))),.55)

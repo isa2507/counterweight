@@ -620,6 +620,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			if absi(off) < 20 and sim.cores[p.core].heat > 200 and sim.level(sim.cores[p.core].heat) >= job_lv: _loose()
 			return
 		else: steady = 0
+		if pc and p.tired > 40 and want == 3: want = 2      # не отдышался: смертельного сейчас не будет
 		var lv := sim.level(sim.cores[p.core].heat)
 		var prize := foe != null and sim.players.any(func(q): return q.id != me and q.alive and _remaining(sim,_state(sim,q),STIED) > 8 and _remaining(sim,_state(sim,q),SSAFE) == 0 and absi(Weight.turn(Weight.angle(q.x - p.x, q.y - p.y) - aim)) < 160)
 		var close := foe != null and sim.near(p, foe.x, foe.y, 24000)

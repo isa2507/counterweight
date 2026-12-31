@@ -280,6 +280,26 @@ func guard() -> void:
 			go(s, 1)
 			n += int(p.tied > 0)
 		held.append(n)
+	s = make()                                          # усталость: после промаха смертельным второй такой сразу не накопить
+	p = s.players[0]
+	s._hold(p, s.cores[0])
+	s.cores[0].heat = s.rules.steps[2]
+	s._throw(p, false)
+	ev = go(s, 130)
+	ok("промахнулся смертельным - не отдышался", p.tired > 0 and ev.any(func(e: Dictionary) -> bool: return e.e == "whiff" and e.tired), p.tired)
+	while p.tied > 0 or s.cores[0].state != Weight.HOME: go(s, 1)
+	var short := p.tired
+	go(s, short - 5, Vector2i.ZERO, 1, 0)
+	ok("пока не отдышался, копится только сильный", s.level(s.cores[0].heat) == 2 and short > 60, [s.cores[0].heat, short])
+	go(s, 170, Vector2i.ZERO, 1, 0)
+	ok("отдышался - смертельный снова есть", s.level(s.cores[0].heat) == 3 or p.core < 0, s.cores[0].heat)
+	s = make()
+	p = s.players[0]
+	s._hold(p, s.cores[0])
+	s.cores[0].heat = s.rules.steps[1]
+	s._throw(p, false)
+	go(s, 130)
+	ok("промах сильным не утомляет", p.tired == 0 and p.whiffs == 1, [p.tired, p.whiffs])
 	ok("промах держит на цепи: сильный коротко, смертельный вдвое дольше", held[0] >= 40 and held[1] >= held[0] * 3 / 2, held)
 	big()
 	extras()

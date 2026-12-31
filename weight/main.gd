@@ -68,7 +68,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -1153,6 +1153,7 @@ func _react() -> void:
 				_sound("yank", v - 7, 1.35 if not e.ram else 0.9)
 				if e.p == ME: _buzz(10)
 			"damp": _sound("hiss", v - 8, 1.5)
+			"rested": if e.p == ME: _sound("ready", -6)
 			"dodge":
 				if e.p == ME:
 					_sound("grab", -5, 1.5)
@@ -1194,8 +1195,11 @@ func _react() -> void:
 				_sound("snap", v - 2, 0.65)
 				if e.p == ME:
 					_sound("clank", -6, 0.55)
-					hud.pop("Промах!")
-					_nudge("whiff", "Промах. Сбрось цепь командой «К ядру»")
+					hud.pop("Промах! Не отдышался" if e.get("tired", false) else "Промах!")
+					if e.get("tired", false):
+						_sound("pant", -4)
+						_nudge("tired", "Промах смертельным: несколько секунд копится только сильный удар")
+					else: _nudge("whiff", "Промах. Сбрось цепь командой «К ядру»")
 				elif sim.near(p, sim.players[e.p].x, sim.players[e.p].y, 60000) and hud.active:
 					_nudge("prize", "Пока враг на цепи, твой удар сильнее на 1")
 			"burst": _sound("blast", v - 3, 1.25)

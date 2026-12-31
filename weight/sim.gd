@@ -80,6 +80,8 @@ const RULES := {
 	"heal_loot": true,
 	"last": {},                # финал один на один на большом поле, см. HUGE
 	"whiff_low": 0,            # и промах силой 2 тоже держит, столько тиков
+	"tire": 0,                 # промах силой 3 ещё и утомляет: столько тиков от промаха не накопить снова больше силы 2
+	"tire_walk": 85,           # и ноги чуть тяжелее, % скорости
 	"carry_full": 100,         # % скорости после силы 2, не больше carry
 	"trap": [],                # ловушка под ногами: краснеет, бьёт, отдыхает. Пусто - бьёт сама по кругу steam
 	"trap_dmg": 1,             # сколько снимает ловушка и упавшая плита
@@ -125,6 +127,7 @@ const DESKTOP := {
 	"lie": 14, "lie_full": 40, "drag": 700, "back": 950, "snap": 1200,
 	"dash_cd": 165, "safe": 60, "safe_full": 110,
 	"whiff": 90, "whiff_low": 48, "tied": 50,          # промах смертельным держит вдвое дольше, чем сильным
+	"tire": 270,               # и ещё три секунды после цепи боец не отдышался: смертельного нет, остальное как обычно
 	"block": true, "grab": 100, "grab_cone": 700, "grab_cd": 32, "guard_walk": 52,      # стойку держат до 1,7 с, спереди в пределах 61 градуса
 	"precision_ticks": 8, "precision_cone": 700,       # первые 8 тиков стойки ядро не отскакивает, а остаётся в руках
 	"open": 26, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
@@ -158,19 +161,19 @@ const LARGE := {
 	"press": [60, 80, 100, 120],
 	"limit": 180,
 }
-## Восемь бойцов на компьютере: поле 31x19, до соседа десять клеток.
+## Восемь бойцов на компьютере: поле 39x23, до соседа двенадцать клеток. Один длинный матч: сборы, событие арены, великан, обвал краёв, двое.
 const HUGE := {
 	"walls": false, "gate": 0,
 	"fill": 40, "iron": 25, "riches": 9,
-	"chest": 50 * 60,
+	"chest": 35 * 60,
 	"supply": [45 * 60, 20 * 60],
-	"press": [105, 145, 185, 220], "limit": 280,
+	"press": [180, 215, 245, 270], "limit": 330,
 	"plates": [55 * 60, 50 * 60],      # горячая ремонтная плита на всю арену одна: первая и через столько после прошлой
 	"heal_loot": false,                # в ящиках починки нет, только в сундуке посередине
 	"last": {"truce": 240, "plate": 6, "gaps": [14, 14, 40, 36], "tail": 40},      # остались двое: передышка, одна плита в самом центре через столько секунд и свой ход обвалов; здоровье у каждого своё
 }
 const HUGE_ARENAS: Array = preload("res://weight/fields.gd").HUGE
-const HUGE_STARTS: Array[Vector2i] = [Vector2i(10, 1), Vector2i(2, 4)]
+const HUGE_STARTS: Array[Vector2i] = [Vector2i(13, 1), Vector2i(2, 5)]      # по борту между соседями всюду по 12 клеток
 const LARGE_STARTS: Array[Vector2i] = [Vector2i(6, 0), Vector2i(0, 2)]      # в четверти; по борту между соседями всюду по 8 клеток
 const LARGE_ARENAS := [
 	[
@@ -388,6 +391,7 @@ class Player:
 	var forge := -1           # что перековано: SPEED, HEAT, CHAIN
 	var tied := 0             # промахнулся полным броском: столько цепь ещё держит
 	var whiffs := 0
+	var tired := 0            # промахнулся смертельным: столько ещё не отдышался
 	var pull := 0             # цепь несёт к ядру, столько тиков ещё можно
 	var pull_cd := 0
 	var pulls := 0
@@ -545,17 +549,17 @@ func _duel_setup() -> void:
 	PRESS = [Vector2i(0, 0), Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 2), Vector2i(4, 2)]
 	STARTS = [Vector2i(25000, 35000), Vector2i(85000, 35000)]
 
-## Большое поле: восемь бойцов, стен между ними нет. 1 - телефон, 21x13, 2 - компьютер, 31x19.
+## Большое поле: восемь бойцов, стен между ними нет. 1 - телефон, 21x13, 2 - компьютер, 39x23.
 func _large(kind: int) -> void:
 	var huge := kind == 2
-	W = 31 if huge else 21
-	H = 19 if huge else 13
+	W = 39 if huge else 21
+	H = 23 if huge else 13
 	PLAYERS = 8
 	HUB = H / 2 * W + W / 2
 	x1 = W * U
 	y1 = H * U
 	PRESS = [Vector2i(0, 0), Vector2i(2, 1), Vector2i(4, 2), Vector2i(6, 3), Vector2i(7, 4)]
-	if huge: PRESS = [Vector2i(0, 0), Vector2i(3, 2), Vector2i(6, 4), Vector2i(9, 6), Vector2i(11, 7)]
+	if huge: PRESS = [Vector2i(0, 0), Vector2i(4, 2), Vector2i(8, 5), Vector2i(12, 7), Vector2i(15, 9)]
 	STARTS.clear()
 	for v: Vector2i in HUGE_STARTS if huge else LARGE_STARTS:
 		for q: Vector2i in mirrors(v): STARTS.append(q * U + Vector2i(U / 2, U / 2))
@@ -675,7 +679,7 @@ func _build_duel() -> void:
 
 ## Большое поле рисуется четвертью: # колонна, O котёл, s и S решётки двух половин, P тумба, ~ лёд, _ всегда пусто, . ящик, если выпадет.
 func _build_large() -> void:
-	var huge := W == 31
+	var huge := W == 39
 	var maps: Array = (HUGE_ARENAS if huge else LARGE_ARENAS)[int(rules.arena)]
 	map = int(rules.map) if int(rules.map) >= 0 else roll(maps.size())
 	var rows: Array = maps[map]
@@ -1067,6 +1071,9 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.tied = maxi(0, p.tied - 1)
 	p.dash_cd = maxi(0, p.dash_cd - 1)
 	p.recover = maxi(0, p.recover - 1)
+	if p.tired > 0:
+		p.tired -= 1
+		if p.tired == 0: events.append({"e": "rested", "p": p.id, "x": p.x, "y": p.y})
 	var own := cores[p.id]
 	var held: bool = inp[2] > 0
 	var loose: bool = p.down and not held
@@ -1132,6 +1139,7 @@ func _fighter(p: Player, inp: Array) -> void:
 	if p.recover > 0: pace = mini(pace, int(rules.recover_walk))
 	if p.grab > 0: pace = mini(pace, int(rules.guard_walk))
 	if p.open > 0: pace = mini(pace, int(rules.open_walk))
+	if p.tired > 0: pace = mini(pace, int(rules.tire_walk))
 	v = v * pace / 100
 	var ox := p.x
 	var oy := p.y
@@ -1741,8 +1749,10 @@ func _core(c: Core) -> void:
 				if p.keep <= 0: _throw(p, true)
 				return
 			var was := level(c.heat)
+			var was_heat := c.heat
 			if duel > 0 and pc and tick - duel < int(rules.last.get("truce", 0)): return      # передышка перед финалом: замах не копится
 			c.heat = mini(cap(), c.heat + int(rules.heat) * int(rules.heat_up[p.up[HEAT]]) * heat_rate() / 10000)
+			if p.tired > 0: c.heat = mini(c.heat, maxi(was_heat, int(rules.steps[1])))      # не отдышался: дальше сильного не идёт
 			if pc and level(c.heat) > was: events.append({"e": "ripe", "p": p.id, "x": p.x, "y": p.y, "power": level(c.heat)})
 			if level(c.heat) == 3:
 				c.over += 1
@@ -1873,7 +1883,8 @@ func _rest(c: Core, stuck := 0) -> void:
 	if not miss: return
 	own.tied = fine
 	own.whiffs += 1
-	events.append({"e": "whiff", "p": own.id, "x": c.x, "y": c.y})
+	if c.cast == 3 and int(rules.tire) > 0: own.tired = rules.tire
+	events.append({"e": "whiff", "p": own.id, "x": c.x, "y": c.y, "tired": own.tired > 0 and c.cast == 3})
 
 ## Взрыв перекованного ядра: круг виден в прицеле заранее, хозяина не ранит.
 func _burst(c: Core) -> void:
