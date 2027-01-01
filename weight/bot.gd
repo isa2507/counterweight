@@ -24,6 +24,7 @@ var jump := false             # нажал «К ядру»
 var greed := 1.0              # тянет к ящикам и усилениям
 var rush := 1.0               # тянет к врагу
 var gap := 0.0                # насколько дальше обычного держится, клеток
+var sly := 1.0                # как часто обманывает ложным замахом
 var load_ := [1.0, 1.0, 1.0]  # как часто выбирает силу 1, 2, 3
 var brave_ := 0.0             # прибавка к решимости отбирать
 var parry_ := 0.0             # и сбивать чужое ядро своим
@@ -92,6 +93,7 @@ func _init(id: int, s: int, k: float) -> void:
 	_mood()
 
 func _mood() -> void:
+	if pc: lie_at = rng.randi_range(18, 62)      # обманывает то сразу, то когда удар уже созрел
 	want = _strength([1.0 * load_[0], 1.7 * load_[1], (0.5 + 1.2 * skill) * load_[2] * (DEADLY if pc else 1.0)])
 	miss = int(rng.randfn(0.0, lerpf(200, 25, skill)))
 
@@ -231,6 +233,7 @@ func think(sim: Weight) -> Array:
 	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash, int(trick) * (2 if trick_lie else 1), trick_far]
 
 # ---------- щит: толчок и обман ----------
+var lie_at := 30
 var lie_till := 0             # показывает ложный замах
 var ram_way := -1             # откуда ждёт таран
 
@@ -259,8 +262,10 @@ func _shield_play(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.C
 	var q := sim.cores[foe.id]
 	if foe.core != foe.id or q.wound < react or p.wear > 1 or not sim.near(p, foe.x, foe.y, 42000): return 0
 	if absi(Weight.turn(Weight.angle(p.x - foe.x, p.y - foe.y) - foe.way())) > 170: return 0
-	if _once("w%d:%d" % [foe.id, sim.tick - q.wound], lerpf(0.32, 0.12, skill)):
-		if q.wound > react + 2: return 0                 # на один замах поднимает щит один раз
+	var ripe := q.wound - int(sim.rules.steps[1]) / int(sim.rules.heat)      # столько назад чужой замах созрел до сильного
+	var late := ripe >= react and ripe <= react + 2
+	if not late and q.wound > react + 2: return 0        # щит поднимает дважды: на самый замах и когда он созрел
+	if _once("w%d:%d:%d" % [foe.id, sim.tick - q.wound, int(late)], lerpf(0.34, 0.20, skill) if late else lerpf(0.56, 0.34, skill)):
 		guard_till = sim.tick + rng.randi_range(16, 44)
 		return 1
 	return 0
@@ -1062,8 +1067,9 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		else: steady = 0
 		if pc and p.tired > 40 and want == 3: want = 2      # не отдышался: смертельного сейчас не будет
 		if pc and foe != null and foe.pinned > 0: want = 1      # впечатан в стену: хватит лёгкого, и времени мало
+		if pc and p.core == me and foe != null and not _light_will_do(sim, foe) and (p.heated > 0 or _remaining(sim,_state(sim,foe),SGAP) > 20): want = 2      # открыт или замах разогнан: сильным, пока не закрылся
 		if p.armed > 0: want = 1                            # способность не требует замаха
-		if pc and p.core == me and p.armed == 0 and foe != null and not honest and int(sim.rules.bash[1]) > 0 and sim.cores[me].wound == 14 and foe.core < 0 and foe.bare == 0 and p.grab_cd == 0 and sim.near(p, foe.x, foe.y, 42000) and rng.randf() < 0.04 + 0.20 * skill:
+		if pc and p.core == me and p.armed == 0 and foe != null and not honest and int(sim.rules.bash[1]) > 0 and sim.cores[me].wound == lie_at and foe.core < 0 and foe.bare == 0 and p.grab_cd == 0 and sim.near(p, foe.x, foe.y, 42000) and rng.randf() < (0.04 + 0.20 * skill) * sly:
 			lie_till = sim.tick + 3
 		var lv := sim.level(sim.cores[p.core].heat)
 		var prize := foe != null and sim.players.any(func(q): return q.id != me and q.alive and _remaining(sim,_state(sim,q),STIED) > 8 and _remaining(sim,_state(sim,q),SSAFE) == 0 and absi(Weight.turn(Weight.angle(q.x - p.x, q.y - p.y) - aim)) < 160)
@@ -1156,6 +1162,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 				_start(p, q)
 				if pc: _desktop_plan(sim, p, q)
 				return
+	if pc and foe != null and skill >= 0.4 and (p.heated > 0 or _remaining(sim,_state(sim,foe),SGAP) > 20 and sim.near(p, foe.x, foe.y, 50000)): sleep = 0      # момент: не мешкать
 	if sleep > 0: return
 	if pc and foe != null and sim.PLAYERS == 8 and sim.duel == 0 and not sim.near(p, foe.x, foe.y, 32000):      # начало боя - сборы: издалека сам драку не начинает, но вблизи отвечает
 		if rng.randf() > 0.1 + _fury(sim):
@@ -1284,6 +1291,8 @@ func _desktop_plan(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		weights[1] *= 3.0
 		weights[2] *= 0.2 if enemy_hp == 2 else 2.0      # сквозь блок смертельный оставит одно деление, а от двух столько же оставит и сильный
 	want = maxi(1,_strength(weights))
+
+func _light_will_do(sim: Weight, q: Weight.Player) -> bool: return q.pinned > 0 or q.shield or q.hp == 1
 
 func _loose() -> void:
 	press = false
