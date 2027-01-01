@@ -461,19 +461,27 @@ func _lan_tick() -> bool:
 var lan_done := 0                     # последняя начатая дуэль этой встречи
 var lan_still := 0                    # тиков стоим без ходов друга
 
+var ahead: WeightAhead                # бой по сети: догадки и поправки
+
+func _lan_hand() -> Array: return bots[ME].think(sim) if opt.has("auto") else _human() if hud.active else [0, 0, 0, -1, 0, 0, 0, 0, 0]
+
 func _lan_step() -> bool:
-	if link.wants(): link.push(bots[ME].think(sim) if opt.has("auto") else _human() if hud.active else [0, 0, 0, -1, 0, 0, 0, 0, 0])
-	if not link.ready():
-		lan_still += 1
-		if lan_still > 20: hud.hint = "Друг поставил паузу" if link.their_halt else "Ждём друга: связь прерывается"
-		view.prev = view.cur
-		return false
-	if lan_still > 20: hud.hint = ""
-	lan_still = 0
-	var got := link.moves()
-	sim.step(got if ME == 0 else [got[1], got[0]])
-	link.mark(sim)
-	return true
+	if ahead == null or ahead.sim != sim:
+		ahead = WeightAhead.new(link, sim, ME)
+		view.slip = ahead.slip
+	var went := ahead.tick(_lan_hand)
+	Engine.time_scale = ahead.pace()
+	if went:
+		if lan_still > 20: hud.hint = ""
+		lan_still = 0
+		return true
+	lan_still += 1
+	if lan_still > 20: hud.hint = "Друг поставил паузу" if link.their_halt else "Ждём друга: связь прерывается"
+	view.prev = view.cur
+	return false
+
+## Бой кончился на самом деле, а не по догадке.
+func _done() -> bool: return sim.over and (mode != 4 or link == null or ahead == null or ahead.sure())
 
 func _new_duel() -> void:
 	duel_score = Vector2i.ZERO
@@ -546,6 +554,9 @@ func start(m: int, edge := false) -> void:
 		_new_duel()
 		return
 	mode = m
+	ahead = null
+	view.slip = []
+	Engine.time_scale = 1.0
 	ME = 1 if m == 4 and link != null and not link.host else 0
 	hud.me = ME
 	view.me = ME
@@ -887,7 +898,7 @@ func _physics_process(_dt: float) -> void:
 		after -= 1
 		if after == 0: _finish(sim.players[ME].place)
 		if sim == null: return
-	if sim.over:
+	if _done():
 		view.prev = view.cur
 		if sim.coast():                                # исход решён, но последний сбитый ещё летит
 			if recording != null: recording.coast()
@@ -912,7 +923,7 @@ func _physics_process(_dt: float) -> void:
 	_react()
 	_teach()
 	if mode == 3 and hud.menu.lab.god and sim.players[ME].safe == 1: sim.players[ME].hp = sim.rules.hp
-	if sim.over and after == 0 and not hud.menu.visible and practice == null: after = 70
+	if _done() and after == 0 and not hud.menu.visible and practice == null: after = 70
 
 ## Проба: площадку собирают заново, когда на ней больше нечего делать, а отработанный приём ведёт к выбору, что дальше.
 func _rehearse() -> bool:

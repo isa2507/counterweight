@@ -278,9 +278,15 @@ func _where() -> Array:
 	for c in sim.cores: a.append(Vector2(c.x, c.y) / Weight.U)
 	return a
 
+var slip := []                        # бой по сети: поправка догадки сглаживается, а не прыгает
+
 func sync() -> void:
 	prev = cur
 	cur = _where()
+	for i in slip.size():
+		if slip[i] == Vector2.ZERO: continue
+		cur[i] += slip[i]
+		slip[i] = slip[i] * 0.80 if slip[i].length() > 0.02 else Vector2.ZERO
 	for i in sim.PLAYERS:
 		var t: Array = trails[i]
 		t.push_front([cur[sim.PLAYERS + i], sim.cores[i].power if sim.cores[i].hits() else -1])

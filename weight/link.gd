@@ -1,12 +1,13 @@
 class_name WeightLink
 extends RefCounted
 ## Дуэль с другом по одной сети, без сервера. Ходят только нажатия: бой у обоих считается одинаково, след боя сверяется.
-## Ввод шага N нажат на LAG шагов раньше, за это время он доезжает до друга. Нумерация сквозная на все раунды.
+## Ввод шага N нажат на LAG шагов раньше. Не доехал вовремя - шаг играется наугад и потом поправляется, это weight/ahead.gd. Нумерация сквозная на все раунды.
 ## Пакетам из сети не верим: длина, номера и значения проверяются, объекты не разбираются.
 
 const PORT := 47635
-const LAG := 3                        # шагов между нажатием и ходом: 50 мс
+const LAG := 3                        # шагов между нажатием и ходом: 50 мс. С двумя поправок в сто раз больше
 const MANY := 40                      # столько неподтверждённых ходов в одном пакете
+const HEAD := 26                      # байт до ходов
 const WIRE := 6                       # байт на ход
 const MARK := 30                      # раз в столько шагов сверяется след
 const QUIET := 9000                   # мс тишины: связь потеряна
@@ -25,7 +26,10 @@ var playing := 0                      # какую дуэль играю я
 var halted := false                   # я на паузе
 var their_halt := false
 var version := 0
-var step := 0                         # сколько шагов уже сыграно
+var step := 0                         # сколько шагов уже сыграно, вместе с угаданными
+var keep := 0                         # ходы раньше этого шага больше не понадобятся
+var talk := 0                         # чьи ходы шлём: и после боя, пока друг не получил последние
+var early := 0.0                      # на сколько шагов я впереди друга, сглажено
 
 var _udp := PacketPeerUDP.new()
 var _to := ""
@@ -97,7 +101,7 @@ func poll() -> void:
 		if now - _heard > QUIET:
 			_fail("Связь с другом пропала")
 			return
-		if playing > 0: _say_moves()
+		if talk > 0 and (playing > 0 or not _out.is_empty()): _say_moves()
 	if now - _said < (120 if state == READY else 400): return
 	_said = now
 	if state == READY: _info()
@@ -163,7 +167,12 @@ func call_out(arena: int, map: int) -> void:
 ## Оба начинают с одинаковых пустых ходов: первые нажатия ещё в пути.
 func begin() -> void:
 	playing = bout
+	talk = bout
 	step = 0
+	keep = 0
+	early = 0.0
+	_lead = 0
+	_newest = -1
 	_out.clear()
 	_out_from = 0
 	_in.clear()
@@ -173,20 +182,31 @@ func begin() -> void:
 		_out.append(wire([0, 0, 0, -1, 0, 0, 0, 0, 0]))
 		_in[n] = _out[n]
 
-func end() -> void: playing = 0
+func end() -> void:
+	playing = 0
+	keep = step
 
 func wants() -> bool: return _out_from + _out.size() <= step + LAG
 
 func push(inp: Array) -> void: _out.append(wire(inp))
 
-func ready() -> bool: return step < _in_next and step < _out_from + _out.size()
+## До какого шага известны ходы обоих.
+func known() -> int: return mini(_in_next, _out_from + _out.size())
 
-## Ходы этого шага: [мой, друга]. Оба прошли через провод, чтобы у обеих сторон были одни и те же числа.
-func moves() -> Array:
-	var got := [unwire(_out[step - _out_from], 0), unwire(_in[step], 0)]
-	_in.erase(step)
-	step += 1
-	return got
+func my(n: int) -> Array: return unwire(_out[n - _out_from], 0)
+
+func their(n: int) -> Array: return unwire(_in[n], 0)
+
+## Что друг, скорее всего, делает сейчас: то же, что в последнем известном ходе, но без разовых нажатий.
+func guess() -> Array:
+	var h: Array = their(_in_next - 1) if _in.has(_in_next - 1) else [0, 0, 0, -1, 0, 0, 0, 0, 0]
+	for k in [4, 5, 6, 7]: h[k] = 0
+	if h[3] == Weight.CANCEL: h[3] = -1
+	return h
+
+func forget(before: int) -> void:
+	keep = before
+	for n: int in _in.keys(): if n < before - 1: _in.erase(n)
 
 static func wire(h: Array) -> PackedByteArray:
 	var b := PackedByteArray()
@@ -202,43 +222,56 @@ static func unwire(b: PackedByteArray, at: int) -> Array:
 	var f := b[at + 2]
 	return [clampi(b.decode_s8(at), -100, 100), clampi(b.decode_s8(at + 1), -100, 100), f & 1, clampi(b.decode_s16(at + 3), Weight.CANCEL, Weight.N - 1), mini(f >> 1 & 3, 2), f >> 3 & 1, f >> 4 & 1, f >> 5 & 1, b[at + 5]]
 
-# 0 метка, 1 номер дуэли, 2 сколько ходов, 4 первый номер, 8 до какого слышал друга, 12 шаг следа, 16 след, 20 ходы
+# 0 метка, 1 номер дуэли, 2 сколько ходов, 4 первый номер, 8 до какого слышал друга, 12 шаг следа, 16 след, 20 мой шаг, 24 на сколько я впереди, 26 ходы
 func _say_moves() -> void:
 	var n := mini(_out.size(), MANY)
 	var b := PackedByteArray()
-	b.resize(20)
+	b.resize(HEAD)
 	b[0] = 0xC7
-	b[1] = playing & 255
+	b[1] = talk & 255
 	b[2] = n
 	b.encode_u32(4, _out_from)
 	b.encode_u32(8, _in_next)
-	var last: int = _marks.keys().max() if not _marks.is_empty() else 0
+	var last := 0
+	for k: int in _marks: if k <= keep and k > last: last = k
 	b.encode_u32(12, last)
 	b.encode_u32(16, _marks.get(last, 0))
+	b.encode_u32(20, step)
+	b.encode_s16(24, clampi(_lead, -999, 999))
 	for k in n: b.append_array(_out[k])
 	_send(b)
 
+var _lead := 0                        # мой шаг минус шаг друга из последнего пакета, вместе с дорогой
+var _newest := -1                     # пакеты приходят не по порядку: старым в счёте времени не верим
+
 func _hear_moves(b: PackedByteArray) -> void:
-	if b.size() < 20 or b[2] > MANY or b.size() != 20 + b[2] * WIRE: return
+	if b.size() < HEAD or b[2] > MANY or b.size() != HEAD + b[2] * WIRE: return
 	_heard = Time.get_ticks_msec()
-	if playing == 0 or b[1] != playing & 255: return
+	if talk == 0 or b[1] != talk & 255: return
 	var first := b.decode_u32(4)
 	for k in b[2]:
 		var n := first + k
-		if n >= _in_next and n < step + 240: _in[n] = b.slice(20 + k * WIRE, 20 + (k + 1) * WIRE)
+		if n >= _in_next and n < step + 240: _in[n] = b.slice(HEAD + k * WIRE, HEAD + (k + 1) * WIRE)
 	while _in.has(_in_next): _in_next += 1
-	var known := mini(b.decode_u32(8), step)      # что друг получил и я уже сыграл, можно забыть
-	while _out_from < known and not _out.is_empty():
+	var got := mini(b.decode_u32(8), keep)      # что друг получил и мне уже не понадобится
+	while _out_from < got and not _out.is_empty():
 		_out.pop_front()
 		_out_from += 1
+	var there := b.decode_u32(20)
+	if there >= _newest and playing > 0:
+		_newest = there
+		_lead = step - there
+		# дорога в обе стороны одна, в разности она уходит, остаётся, кто на сколько впереди
+		early = lerpf(early, (_lead - b.decode_s16(24)) / 2.0, 0.08)
+	if playing == 0 and b[2] > 0 and _out.is_empty(): _say_moves()      # я уже доиграл, но пусть знает, что всё дошло
 	var at := b.decode_u32(12)
-	if at > 0 and _marks.has(at) and _marks[at] != b.decode_u32(16): _fail("Бои на двух компьютерах разошлись")
+	if at > 0 and at <= keep and _marks.has(at) and _marks[at] != b.decode_u32(16): _fail("Бои на двух компьютерах разошлись")
 
-## След боя после шага: у обеих сторон он обязан совпасть.
-func mark(s: Weight) -> void:
-	if step % MARK != 0: return
+## След боя после шага n: у обеих сторон он обязан совпасть. Угаданный шаг потом перепишется, друг видит только верные.
+func mark(s: Weight, n: int) -> void:
+	if n % MARK != 0: return
 	var m := 17
 	for p: Weight.Player in s.players: m = (m * 31 + p.x + p.y * 7 + p.hp * 13 + p.core) & 0xffffffff
 	for c: Weight.Core in s.cores: m = (m * 31 + c.x + c.y * 5 + c.state) & 0xffffffff
-	_marks[step] = m
-	_marks.erase(step - MARK * 8)
+	_marks[n] = m
+	_marks.erase(n - MARK * 8)
