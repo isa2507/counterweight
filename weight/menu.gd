@@ -18,7 +18,7 @@ const SPIN := 3.4                # столько бежит лотерея по
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
 static var BLACK := Assets.typeface("res://assets/weight/menu/SofiaBlack.ttf")       # вкладки и выбор
-const VERSION := "36"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "37"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["Обычные", "Сильные", "Чемпионские"]
 static var TOUR := ["По очереди"] + WeightLadder.ARENAS
 enum { ALL, DUEL, EDGE, FREE, DRILL }                # что выбрано на главном экране
