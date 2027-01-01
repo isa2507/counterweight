@@ -26,7 +26,7 @@ const MODES := ["Рейтинговый бой", "Дуэль", "Выбей с а
 const LESSONS := [["Основы", "drill"], ["Точный перехват", "precision_drill"], ["Бой у края", "drill_edge"]]
 const PLAN := [["Лёгкий удар", "Разбей ящики", "Сильный удар", "Смертельный удар", "К своему ядру", "Попади в соперника", "Блок", "Рывок", "Перехват"], ["Поймай чужое ядро"],
 	["Бросок", "Попадание", "Сильный удар", "Рывок", "Отбив", "Вернись из-за края", "Выбей с арены", "Перехват"]]      # чему учит каждый урок, как в main.gd
-const LEAVES := ["fight", "duel", "descent", "play_edge", "play_free", "play_lab", "drill", "precision_drill", "drill_edge"]      # с этих кнопок боец уезжает вниз, в бой
+const LEAVES := ["fight", "duel", "descent", "play_edge", "play_free", "play_lab", "drill", "first_drill", "precision_drill", "drill_edge"]      # с этих кнопок боец уезжает вниз, в бой
 
 var ladder: WeightLadder
 var hud: WeightHud
@@ -34,7 +34,7 @@ var page := WeightPoster.new()
 var replay_ready := false
 var match_stats: Dictionary = {} # точные числа из симуляции, без догадок
 # Старые ключи «вкл/выкл» читаются и дальше: сохранения прежних версий не ломаются.
-const OPTIONS := ["sfx_on","music_on","assist","calm","tips"]
+const OPTIONS := ["sfx_on","music_on","assist","calm","tips","panel"]
 const VOLUME_LEVELS := [25,50,75,100]
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
 const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","pick","power","master"]
@@ -43,6 +43,7 @@ var music_on := true
 var assist := true
 var calm := false
 var tips := true
+var panel := false                  # кнопки действий внизу экрана и после первых боёв
 var sfx_level := 100
 var music_level := 100
 var fps_limit := 120
@@ -434,6 +435,10 @@ func _tap(what: String) -> void:
 	if screen == "result" and mode == 1 and what in ["fight", "home"] and won.get("rank_to", 0) > won.get("rank_from", 0) and not won.get("shown", false):
 		_rise_open()                                 # ушёл раньше, чем дошла полоса: новую ступень всё равно показываем
 		return
+	if what in ["fight", "duel", "descent", "play_free", "play_edge"] and ladder.raw(): what = "first_drill"
+	elif what in ["fight", "duel"] and not ladder.ranked():
+		open("campaign")
+		return
 	if what in ["fight", "duel"] and ladder.owed():      # первый бой за очки: сначала лотерея
 		lot_then = what
 		lot_t = -1.0
@@ -542,6 +547,7 @@ func _tap(what: String) -> void:
 	elif what.begins_with("fullscreen_"): _set_pref("fullscreen", n == 1)
 	elif what.begins_with("calm_"): _set_pref("calm", n == 1)
 	elif what.begins_with("tips_"): _set_pref("tips", n == 1)
+	elif what.begins_with("panel_"): _set_pref("panel", n == 1)
 	elif what.begins_with("assist_"): _set_pref("assist", n == 1)
 	elif what == "keys_0": controls_pad = false
 	elif what == "keys_1": controls_pad = true
@@ -968,7 +974,9 @@ func _home() -> void:
 		EDGE, FREE, DRILL: _home_plain()
 	_sections()
 	_mode_line()
-	_buttons(["В БОЙ" if pick != DRILL else "НАЧАТЬ", _fight()])
+	if pick != DRILL and ladder.raw(): _buttons(["ПЕРВЫЙ УРОК", _fight()])
+	elif pick < 2 and not ladder.ranked(): _buttons(["В КАМПАНИЮ", _fight()])
+	else: _buttons(["В БОЙ" if pick != DRILL else "НАЧАТЬ", _fight()])
 
 ## Какой бой начнёт большая кнопка и где это сменить. Стоит на одном месте во всех режимах.
 func _mode_line() -> void:
@@ -997,7 +1005,8 @@ func _home_all() -> void:
 	var who := ladder.next.slice(0, 3) + [-1, -1, -1, -1]
 	var cast := WeightLadder.cast(ladder.hero, who)
 	_text(SOFIA, Vector2(X0, y + 26), "Арена «%s». Сегодня против тебя" % WeightLadder.ARENAS[ladder.arena], 23, ink, 1, X1 - X0)
-	if ladder.fights == 0 and not ladder.drill:       # новичку одна строка, дальше её нет
+	if not ladder.raw() and not ladder.ranked(): _text(SOFIA, Vector2(X1, y + 26), "Откроется после первого зала кампании", 20, ink, 2)
+	elif ladder.fights == 0 and not ladder.drill and not WeightView.PC:       # новичку одна строка, дальше её нет
 		var w := _wide(SOFIA, "Впервые здесь? Разминка", 20) + 24.0
 		_text(SOFIA, _frame_at(Rect2(X1 - w, y + 8, w, 36), "drill"), "Впервые здесь? Разминка", 20, ink, 0)
 	var cell := (X1 - X0) / 7.0
@@ -1112,13 +1121,13 @@ func _campaign() -> void:
 	page.wear = {"hero": Heroes.LADLE, "ball": Heroes.LADLE}
 	_sections("campaign")
 	_text(DELA, Vector2(X0, BAR + 46), "КОТЕЛЬНАЯ", 58, pal.big, 1, X1 - X0)
-	_text(SOFIA, Vector2(X0, BAR + 92), "Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL, 23, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, BAR + 92), ("" if ladder.ranked() else "Первый зал откроет бои за очки. ") + "Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL, 23, ink, 1, X1 - X0)
 	_rooms(BAR + 116.0, BY - 74.0, ladder.deep, -1)
 	_rule(BY - 64.0, 2.0)
 	var won := ladder.sunk > 0
 	_text(SOFIA, Vector2(X0, BY - 34), "Побед: %d. За каждую %s" % [ladder.sunk, WeightSkins.coins(WeightLadder.SUNK_NEXT)] if won else "За первую победу ядро «Ковш» и %s" % WeightSkins.coins(WeightLadder.SUNK_FIRST), 24, ink, 1, X1 - X0 - 90)
 	Heroes.shot(self, Heroes.LADLE, Vector2(X1 - 34, BY - 34), 29.0)
-	_buttons(["СПУСТИТЬСЯ", "descent"])
+	_buttons(["ПЕРВЫЙ УРОК" if ladder.raw() else "СПУСТИТЬСЯ", "descent"])
 
 func _rooms(y0: float, y1: float, passed: int, fell: int) -> void:
 	var h := (y1 - y0) / 4.0
@@ -1581,6 +1590,7 @@ func _settings() -> void:
 			_onoff(196, "Подсказки", "tips", "Напоминания о приёмах во время боя")
 			_onoff(286, "Спокойная картинка", "calm", "Меньше тряски и вспышек, афиша не шевелится")
 			if hud == null or not hud.desk or DisplayServer.is_touchscreen_available(): _onoff(376, "Помощь прицелу", "assist", "Только когда играешь пальцем")
+			else: _onoff(376, "Кнопки внизу", "panel", "Показывать всегда. Иначе они видны только первые три боя")
 		"controls": _controls()
 	var tabs := [["ЗВУК", "settings_tab_audio"], ["ЭКРАН", "settings_tab_display"], ["ИГРА", "settings_tab_play"], ["УПРАВЛЕНИЕ", "settings_tab_controls"]]
 	if not desktop: tabs.remove_at(1)

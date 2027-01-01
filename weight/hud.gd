@@ -95,6 +95,7 @@ var lesson_title := ""
 var lesson_detail := ""
 var lesson_progress := ""
 var easel: WeightDesk            # экран боя на компьютере; на телефоне его нет
+var keys := true                  # кнопки действий внизу
 var novice := false              # первые бои: над клавишами написано, что они делают
 
 func set_lesson(done:int,total:int,title:String,detail:String,progress:String="") -> void:

@@ -92,6 +92,7 @@ var coach := false               # разминка: кольцо сжимает
 var marks := []                  # ящики, которые пробьёт мой бросок
 var aim_hit := -1                # кого накрывает мой прицел прямо сейчас
 var clean := false
+var body := false                # кнопок внизу нет: рывок и способность видно у бойца
 var cast := [0, 1, 2, 3]         # кто из персонажей (Heroes.WHO) за кого вышел: на силу не влияет
 var balls := [0, 1, 2, 3]        # и чьё у него ядро
 var poses := []                  # поза бойца и сколько тиков в ней: [поза, тики, тиков с броска]
@@ -1547,6 +1548,33 @@ func _bars(l: Node2D) -> void:
 			else: l.draw_rect(r, Color("4a4143"))
 		_plates(l, p, at + Vector2(0, high + 0.075), wide)
 
+## Без кнопок внизу: под бойцом дуга рывка, пока он копится, слева от полоски здоровья способность и сколько раз осталось.
+func _belt(l: Node2D) -> void:
+	var p := sim.players[me]
+	if not body or not p.alive or p.fall > 0: return
+	l.draw_set_transform(Vector2.ZERO)
+	var at := pos(me)
+	if p.dash_cd > 0:
+		var got := clampf(1.0 - p.dash_cd / float(sim.rules.dash_cd), 0.0, 1.0)
+		arc(l, at, 1.13, PI * 0.25, PI * 0.75, Color(INK_, 0.8), 0.15, 16)
+		if got > 0.03: arc(l, at, 1.13, PI * 0.75 - PI * 0.5 * got, PI * 0.75, BONE, 0.07, 16)
+	if p.trick < 0: return
+	var c := at + Vector2(-0.98, -1.12)
+	if at.y - 1.23 < sim.y0 / float(Weight.U) - 1.3: c.y = at.y + 1.0
+	var mine := Trick.again(sim, p)
+	var can := Trick.can(sim, p) or not mine.is_empty() or p.armed > 0
+	disc(l, atlas, c, 0.29, INK_)
+	hoop(l, atlas, c, 0.27, BONE if can else Color(BONE, 0.3))
+	if p.uses > 0 and p.trick_cd > 0: arc(l, c, 0.27, -PI / 2, -PI / 2 + TAU * clampf(1.0 - p.trick_cd / float(sim.rules.trick_wait), 0.02, 1.0), BONE, 0.05, 20)
+	magic.icon(l, p.trick, c, 0.22, Color.WHITE if can else Color(0.42, 0.40, 0.44))
+	if not mine.is_empty():                          # лежит и ждёт второго F
+		hoop(l, atlas, c, 0.34 + 0.03 * pulse(12.0), Show.VOLT, true)
+	var most := int(sim.rules.trick_uses)
+	if most <= 5: for n in most:
+		var q := c + Vector2.from_angle(-PI * 0.75 + (n - (most - 1) / 2.0) * 0.55) * 0.38
+		disc(l, atlas, q, 0.075, INK_)
+		disc(l, atlas, q, 0.05, Show.VOLT if n < p.uses else Color("5a5256"))
+
 ## Насколько боец крупнее обычного на экране.
 func bulk(i: int) -> float: return 1.0 + sim.players[i].wide / 4000.0
 ## Кампания: в место вошёл новый враг.
@@ -2087,7 +2115,9 @@ func _paint_marks(l: Node2D) -> void:
 				l.draw_rect(Rect2(-0.415, -0.485, 0.235, 0.07), Color(m[1], 0.95))
 	marks.clear()
 	var p := sim.players[me]
-	if sim.rules.block and not clean: _bars(l)
+	if sim.rules.block and not clean:
+		_bars(l)
+		_belt(l)
 	if clean or not p.alive:
 		l.draw_set_transform(Vector2.ZERO)
 		return

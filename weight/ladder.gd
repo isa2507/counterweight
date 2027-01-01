@@ -116,6 +116,10 @@ func delve(rooms: int) -> Dictionary:
 	save()
 	return {"rooms": rooms, "won": won, "first": won and sunk == 1, "coins": got, "best": best}
 
+## Совсем новый человек на компьютере: сначала первый урок.
+func raw() -> bool: return WeightView.PC and not drill and fights == 0 and deep == 0 and not full and not all
+## Бои за очки открывает первый пройденный зал кампании. Кто уже играл за очки, ничего не теряет.
+func ranked() -> bool: return not WeightView.PC or deep > 0 or fights > 0 or full or all
 func has_hero(i: int) -> bool: return Heroes.price(i) == 0 or has_skin("hero", i)
 func has_ball(i: int) -> bool: return (sunk > 0 or full or all) if i == Heroes.LADLE else has_hero(i)      # ядро приходит вместе с персонажем
 func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkins.id("hero", i))

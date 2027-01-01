@@ -158,5 +158,5 @@ func _huge() -> void:
 				var free := 0
 				for d in Weight.DIRS: free += int(s.empty(p.x / Weight.U + d.x, p.y / Weight.U + d.y))
 				if s._blocked(p.x, p.y) or free < 3 or s.grates.has(s.cell(p.x, p.y)): bad_["места"].append([name_, p.id])
-			if s.forges.size() != 4 or s.forges.keys().any(func(i: int) -> bool: return s.cells[i] != Weight.FREE or s.grates.has(i)): bad_["плиты"].append([name_, s.forges])
+			if not s.forges.is_empty(): bad_["плиты"].append([name_, s.forges])
 	for what: String in bad_: ok("большое поле компьютера: %s в порядке" % what, bad_[what].is_empty(), bad_[what])

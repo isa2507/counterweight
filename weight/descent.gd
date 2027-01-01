@@ -12,14 +12,14 @@ const N := Weight.N
 const KIND := [
 	{"name": "Кочегар", "look": 9, "hp": 1, "wide": 0, "pace": 52, "near": 33000, "blows": [5, 4, 0], "cool": [80, 150], "guard": 0},
 	{"name": "Заслонка", "look": 10, "hp": 2, "wide": 300, "pace": 46, "near": 25000, "blows": [3, 2, 0], "cool": [110, 180], "guard": 92},
-	{"name": "Молотобоец", "look": 11, "hp": 3, "wide": 300, "pace": 42, "near": 28000, "blows": [0, 1, 4], "cool": [100, 160], "guard": 0},
-	{"name": "Литейщик", "look": 8, "hp": 16, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [75, 130], "guard": 70},
+	{"name": "Молотобоец", "look": 11, "hp": 2, "wide": 300, "pace": 42, "near": 28000, "blows": [0, 1, 4], "cool": [100, 160], "guard": 0},
+	{"name": "Литейщик", "look": 8, "hp": 12, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [90, 145], "guard": 70},
 ]
 ## foes - кто стоит сразу, late - кто выйдет следом, map - площадка арены.
 const ROOMS := [
 	{"name": "Угольный двор", "say": "Кочегары слабы, но их много. Не давай окружить", "map": 0, "foes": [STOKER, STOKER, STOKER], "late": [STOKER, STOKER]},
 	{"name": "Печные заслонки", "say": "Закрываются на каждый замах. Обмани: ЛКМ, потом ПКМ", "map": 1, "foes": [GATE, GATE], "late": [STOKER, GATE]},
-	{"name": "Кузнечный ряд", "say": "Молотобоец копит смертельный. Сбей лёгким или уйди рывком", "map": 2, "foes": [SMITH, STOKER, SMITH], "late": [GATE, STOKER]},
+	{"name": "Кузнечный ряд", "say": "Молотобоец копит смертельный. Сбей лёгким или уйди рывком", "map": 2, "foes": [SMITH, STOKER, SMITH], "late": [STOKER]},
 	{"name": "Литейщик", "say": "Броня держит всё. Бей, когда вокруг него жёлтые клинья", "map": 1, "foes": [FOUNDER], "late": []},
 ]
 const HEAL := 2                # столько делений возвращается перед следующим залом

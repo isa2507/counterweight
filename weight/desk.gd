@@ -84,7 +84,7 @@ func fell(by: int, who: int, how: String) -> void:
 func tick(dt: float) -> void:
 	var on := h.desk and h.pad.visible and h.sim != null and not h.clean
 	high.visible = on
-	low.visible = on and h.active and h.sim.players[0].alive and not h.menu.visible
+	low.visible = on and h.keys and h.active and h.sim.players[0].alive and not h.menu.visible
 	if on:
 		var s := h.pad.size
 		var wide := 480.0 if _two() else 262.0 if h.sim.PLAYERS > 4 else 200.0

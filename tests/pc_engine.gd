@@ -424,7 +424,7 @@ func guard() -> void:
 	go(s, int(s.rules.precision_ticks) + 1)
 	ok("и только потом опускается", p.grab == 0 and p.open == 0, [p.grab, p.open])
 	# сила удара и урон
-	for q: Array in [[1, 1], [2, 3], [3, 5]]:       # открытый: сильный на одно больнее, смертельный в полную силу, лёгкий как был
+	for q: Array in [[1, 1], [2, 3], [3, 4]]:       # открытый: сильный на одно больнее, смертельный в полную силу, лёгкий как был
 		s = make()
 		p = s.players[0]
 		p.gap = 60
@@ -490,14 +490,13 @@ func guard() -> void:
 ## Большое поле: одна горячая плита на всех и финал двоих.
 func big() -> void:
 	var s := Weight.new({"desktop": true, "big": 2, "items": false, "seed": 5})
-	var most := 0
-	var first := 0
-	while s.tick < 70 * 60:
-		s.step(range(8).map(func(_i: int) -> Array: return Weight.NONE))
-		var on: int = s.forges.keys().filter(func(i: int) -> bool: return s.can_mend(i)).size()
-		most = maxi(most, on)
-		if on > 0 and first == 0: first = s.tick
-	ok("ремонтная плита горит одна и не раньше 55-й секунды", most == 1 and first >= 55 * 60 and first < 58 * 60, [most, first])
+	ok("ремонтных плит на большом поле нет", s.forges.is_empty())
+	s.players[0].hp = 2
+	s._fell(s.players[7], 0)
+	ok("выбил врага - плюс одно деление", s.players[0].hp == 3 and s.events.any(func(e: Dictionary) -> bool: return e.e == "mended"), s.players[0].hp)
+	s.players[1].hp = 5
+	s._fell(s.players[6], 1)
+	ok("целому лишнего не даёт", s.players[1].hp == 5, s.players[1].hp)
 	for i in range(2, 8):
 		s.players[i].alive = false
 		s.players[i].place = 8 - i + 2
@@ -505,12 +504,8 @@ func big() -> void:
 	s.players[1].hp = 1
 	var ev := go(s, 1)
 	ok("остались двое: здоровье у каждого своё, у обоих передышка", s.duel > 0 and s.players[0].hp == 3 and s.players[1].hp == 1 and s.players[0].safe >= 230 and s.players[1].safe >= 230, [s.duel, s.players[0].hp, s.players[1].hp, s.players[0].safe])
-	ok("чужая горячая плита погасла", s.forges.keys().all(func(i: int) -> bool: return not s.can_mend(i)))
 	go(s, 200, Vector2i.ZERO, 1, 0)
 	ok("в передышку замах не копится", s.level(s.cores[0].heat) < 2, s.cores[0].heat)
-	s.cells[s.HUB] = Weight.FREE
-	ev = go(s, 200)
-	ok("через шесть секунд плита загорается в самом центре, одна", ev.any(func(e: Dictionary) -> bool: return e.e == "plate") and s.can_mend(s.HUB), s.plate)
 
 ## Ловушка ждёт шага, ремонтная плита чинит и остывает.
 func extras() -> void:

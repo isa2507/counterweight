@@ -89,6 +89,7 @@ const RULES := {
 	"safe_full": 140,          # и после сильного
 	"block": false,            # отбор держится: false - окно и расплата за промах, true - стойка, пока зажата кнопка
 	"mend": [90, 2, 2400],     # ремонтная плита: столько тиков стоять, столько делений вернёт, столько потом остывает
+	"reap": 0,                 # столько делений возвращает выбитый враг; тогда ремонтных плит и починки в сундуке нет
 	"plates": [],              # пусто - у каждой плиты свой срок; [первая, промежуток] - горячая всегда одна
 	"heal_loot": true,
 	"last": {},                # финал один на один на большом поле, см. HUGE
@@ -143,7 +144,7 @@ const DESKTOP := {
 	"walk": 325, "carry": 66, "carry_full": 46,        # копишь смертельный: ноги почти стоят
 	"spurt": 4, "brake": 3,    # за столько тиков разгоняется и встаёт
 	"heat": 50, "heat_up": [100, 112, 125, 140], "steps": [0, 2700, 7200], "wind": 7, "over": 80,      # 0,9 с - сильный, 2,4 с - смертельный
-	"fly": [580, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 5],
+	"fly": [580, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 4],
 	"lie": 14, "lie_full": 40, "drag": 700, "back": 950, "snap": 1200,
 	"dash_cd": 192, "safe": 60, "safe_full": 110,       # рывок раз в 3,2 с
 	"whiff": 90, "whiff_low": 48, "tied": 50,          # промах смертельным держит вдвое дольше, чем сильным
@@ -204,9 +205,9 @@ const HUGE := {
 	"giant": [120 * 60, 16, 5, 80 * 60],
 	"omens": [55 * 60, 185 * 60],
 	"press": [180, 215, 245, 270], "limit": 330,
-	"plates": [55 * 60, 50 * 60],      # горячая ремонтная плита на всю арену одна: первая и через столько после прошлой
+	"reap": 1,
 	"heal_loot": false,                # в ящиках починки нет, только в сундуке посередине
-	"last": {"truce": 240, "plate": 6, "gaps": [14, 14, 40, 36], "tail": 40},      # остались двое: передышка, одна плита в самом центре через столько секунд и свой ход обвалов; здоровье у каждого своё
+	"last": {"truce": 240, "plate": 0, "gaps": [14, 14, 40, 36], "tail": 40},      # остались двое: передышка, одна плита в самом центре через столько секунд и свой ход обвалов; здоровье у каждого своё
 }
 const HUGE_ARENAS: Array = preload("res://weight/fields.gd").HUGE
 const HUGE_STARTS: Array[Vector2i] = [Vector2i(13, 1), Vector2i(2, 5)]      # по борту между соседями всюду по 12 клеток
@@ -803,7 +804,7 @@ func _build_large() -> void:
 				cells[i] = kind
 				if sign_ == "s" or sign_ == "S": grates[i] = 0 if sign_ == "s" else 1
 				if sign_ == "~": ice[i] = true
-				if sign_ == "R": forges[i] = 0 if rules.plates.is_empty() else NEVER
+				if sign_ == "R" and int(rules.reap) == 0: forges[i] = 0 if rules.plates.is_empty() else NEVER
 	if not rules.plates.is_empty(): plate_at = rules.plates[0]
 	_shuffle(hard)
 	_shuffle(soft)
@@ -2506,6 +2507,9 @@ func _fell(p: Player, by: int) -> void:
 	p.place = 1 + players.filter(func(q): return q.alive).size()
 	if by >= 0 and by != p.id: players[by].kills += 1
 	events.append({"e": "out", "p": p.id, "by": by, "x": p.x, "y": p.y})
+	if by >= 0 and by != p.id and int(rules.reap) > 0 and players[by].alive and players[by].hp < rules.hp:      # награда за драку
+		players[by].hp = mini(rules.hp, players[by].hp + int(rules.reap))
+		events.append({"e": "mended", "p": by, "n": int(rules.reap), "x": players[by].x, "y": players[by].y})
 	for id: int in p.blame:
 		if id == by or tick - int(p.blame[id]) > HELP: continue
 		players[id].helps += 1
@@ -2775,7 +2779,7 @@ func _crack(power: int, by: int) -> void:
 	if chest_hp > 0: return
 	chest_hp = 0
 	_clear(HUB)
-	var kinds := [SPEED, HEAT, CHAIN, SHIELD, PLATE]
+	var kinds := [SPEED, HEAT, CHAIN, SHIELD] if int(rules.reap) > 0 else [SPEED, HEAT, CHAIN, SHIELD, PLATE]
 	_shuffle(kinds)
 	var spots := [HUB, HUB - 1, HUB + 1, HUB - W, HUB + W].filter(func(i): return cells[i] == FREE)
 	for i in mini(3, spots.size()):

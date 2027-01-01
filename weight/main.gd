@@ -20,6 +20,8 @@ var last_replay: WeightReplay
 var replay_viewer: WeightReplayViewer
 var wait := 0
 var after := 0
+var brief := false                # первый урок: только то, без чего в бою не понять ничего
+const BRIEF := [0, 2, 5, 6, 7]
 var sounds := {}
 var voices: Array[AudioStreamPlayer] = []
 var voice := 0
@@ -202,6 +204,11 @@ func _go(what: String) -> void:
 			practice = null
 			precision_drill = false
 			start(0)
+		"first_drill":
+			practice = null
+			precision_drill = false
+			start(0)
+			brief = true
 		"precision_drill":
 			practice = null
 			precision_drill = true
@@ -386,6 +393,7 @@ func _duel_over() -> void:
 
 func start(m: int, edge := false) -> void:
 	lied = -999
+	brief = false
 	recording = null
 	last_replay = null
 	hud.menu.replay_ready = false
@@ -492,6 +500,8 @@ func start(m: int, edge := false) -> void:
 	view.clean = hud.clean or m < 0
 	hud.sim = sim
 	hud.novice = m == 0 or hud.menu.tips and ladder.fights < 4
+	hud.keys = m == 0 or hud.menu.panel or ladder.fights < 3 or not sim.rules.block
+	view.body = not hud.keys and hud.desk and not hud.clean and m > 0
 	hud.duel_round = duel_round if m == 4 else 0
 	hud.duel_score = duel_score if m == 4 else Vector2i.ZERO
 	leap_hold = 0
@@ -705,6 +715,7 @@ func _physics_process(_dt: float) -> void:
 	if after > 0 and practice == null:
 		after -= 1
 		if after == 0: _finish(sim.players[ME].place)
+		if sim == null: return
 	if sim.over:
 		view.prev = view.cur
 		if sim.coast():                                # исход решён, но последний сбитый ещё летит
@@ -753,6 +764,11 @@ func _rehearse() -> bool:
 
 ## Итог показывается сразу, как выбыл: место уже известно, остальные доигрывают за экраном.
 func _finish(place: int) -> void:
+	if brief:                                          # первый урок кончился: сразу к первому залу
+		var learnt := ladder.drill
+		start(-1)
+		hud.menu.open("campaign" if learnt else "home")
+		return
 	if mode == 4 and not hud.clean:
 		_duel_end()
 		return
@@ -897,6 +913,11 @@ func _pc_lesson(p:Weight.Player,edge:bool=false) -> void:
 		var counts:=[p.throws,p.hits,int(strong),int(p.dash>0),p.rallies,p.saves,p.kills,p.perfects] if edge else [p.throws,p.crates,p.irons,int(p.top>=3),p.pulls,p.hits,p.guards,p.dodges,p.perfects]
 		var goals:=[1,1,1,1,1,1,1,1] if edge else [1,3,1,1,1,1,1,1,1]
 		progress="%d / %d"%[mini(int(counts[lesson]),int(goals[lesson])),int(goals[lesson])]
+	if brief and not edge:
+		var at := BRIEF.find(lesson)
+		if at < 0: hud.set_lesson(BRIEF.size(), BRIEF.size(), "Главное ты умеешь", "Дальше кампания: первый зал откроет бои за очки.")
+		else: hud.set_lesson(at, BRIEF.size(), row[0], row[1], progress)
+		return
 	hud.set_lesson(mini(lesson,total),total,row[0],row[1],progress)
 
 ## Разминка для «Выбей с арены»: сначала удар, потом защита, потом край.
@@ -1099,16 +1120,19 @@ func _teach_pc(p: Weight.Player) -> void:
 	var tough := lesson == PC_LAST and p.perfects == 0 and p.guards - kept >= 5      # поймать трудно: удержал щитом пять раз - разминка на этом не держит
 	var done: bool = [p.throws >= 1, p.crates >= 3, p.top >= 2 and p.irons >= 1, p.top >= 3, p.pulls >= 1, p.hits >= 1, p.guards >= 1, p.dodges >= 1 or seen >= 5, p.perfects >= 1 or tough, false][mini(lesson, PC_LAST + 1)]
 	if done:
+		var was := lesson
 		lesson += 1
+		while brief and lesson <= PC_LAST and not lesson in BRIEF: lesson += 1
 		seen = 0
 		kept = p.guards
+		if brief and lesson > PC_LAST: after = 110
 		if lesson > PC_LAST and not (ladder.drill and ladder.dash):
 			ladder.drill = true
 			ladder.dash = true
 			ladder.save()
 		_sound("perfect", -6)
-		hud.shout("Ловить трудно, это для мастеров. Блок держит и так" if tough else "Есть!", 2.0 if tough else 0.8)
-		if lesson == HUNT: sim.sweep()
+		hud.shout("Ловить трудно, это для мастеров. Блок держит и так" if tough else "Готово! Теперь кампания" if brief and lesson > PC_LAST else "Есть!", 2.0 if tough or brief and lesson > PC_LAST else 0.8)
+		if was < HUNT and lesson >= HUNT: sim.sweep()
 	view.coach = lesson == PC_LAST
 	var near := _near() if lesson >= 6 and lesson <= PC_LAST else -1
 	for i in range(1, 4):
@@ -1327,7 +1351,7 @@ func _react() -> void:
 				if e.power == 3 and e.p != ME:              # чужой смертельный замах слышно издалека
 					var near_ := sim.near(p, e.x, e.y, 90000)
 					_sound("white", -6 if near_ else -16, 0.86)
-					if near_: _nudge("fatal", "Зубчатое кольцо: этот удар убивает сразу. Попади первым, чтобы сбить замах, или уходи рывком")
+					if near_: _nudge("fatal", "Зубчатое кольцо: этот удар снимет до четырёх делений. Попади первым, чтобы сбить замах, или уходи рывком")
 			"plate":
 				_sound("perfect", -9, 0.7)
 				if hud.active and p.alive and p.hp < int(sim.rules.hp): _nudge("plate", "Загорелась ремонтная плита, одна на всю арену. Встань и постой: починит 2 деления")
@@ -1606,7 +1630,7 @@ func _react() -> void:
 			"mending": if e.p == ME: _sound("clank", -12, 1.5 + 0.1 * (p.mend / 30))
 			"mended":
 				_sound("perfect", v - 3, 0.85)
-				if e.p == ME: hud.pop("Починка: +%d" % int(sim.rules.mend[1]), WeightDesk.COLD)
+				if e.p == ME: hud.pop("Выбил: +%d" % int(e.n) if e.has("n") else "Починка: +%d" % int(sim.rules.mend[1]), WeightDesk.COLD)
 			"dash":
 				_sound("yank", v - 7, 1.35 if not e.ram else 0.9)
 				if e.p == ME: _buzz(10)

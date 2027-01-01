@@ -26,13 +26,13 @@ func rules_() -> void:
 	idle(s, 30)
 	var b := s.players[1]
 	var full := b.hp
-	ok(b.armor and b.full == full and full > 10, "у Литейщика броня и %d делений" % full)
+	ok(b.armor and b.full == full and full >= 10, "у Литейщика броня и %d делений" % full)
 	var got := strike(s, 1, 0, 3)
 	ok(b.hp == full and "clank" in got, "закрытого не берёт и смертельный")
 	idle(s, 30)
 	b.gap = 60
 	strike(s, 1, 0, 3)
-	ok(b.hp == full - 5, "открытому смертельный снимает пять")
+	ok(b.hp == full - 4, "открытому смертельный снимает четыре")
 	s = room(3)
 	idle(s, 30)
 	b = s.players[1]
@@ -50,11 +50,11 @@ func rules_() -> void:
 	ok("rise" in idle(s, 400), "на смену выходит следующий")
 	s = room(3)
 	idle(s, 10)
-	s.players[1].hp = 10
+	s.players[1].hp = 8
 	s.players[0].hp = 5
 	got = idle(s, 660)
 	ok("boss_phase" in got and "poured" in got and s.descent.phase == 2, "на двух третях здоровья льётся расплав")
-	s.players[1].hp = 5
+	s.players[1].hp = 4
 	s.players[1].alive = true
 	s.players[0].safe = 9999
 	got = idle(s, 1000)
@@ -81,6 +81,7 @@ func way() -> void:
 	root.add_child(g)
 	for i in 3: await process_frame
 	g.ladder = l
+	l.drill = true
 	g.hud.menu.ladder = l
 	g.hud.menu.open("campaign")
 	g.hud.menu._tap("descent")
