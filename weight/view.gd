@@ -10,6 +10,8 @@ const EMBER := Color("ff7a45")
 enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRACKS, RIM, GLOW, SPARK, RING, SMOKE, SHARD, SCAR, SPEED, HEAT, PLATE, SOCKET, WALL, FLAME, CHEVRON, SOLID, UNDER, PILLAR, CRATE_A, CRATE_B, IRON, BOILER, BOILING, LINKS, SHIELD, GRATE, CHIP, JET, DOME, PUMP, SLOTS, VALVE, SPIKE, GEAR, ANVIL, ANCHOR, RIBS, THORN, STONE, FACET, LOCKED, CHEST, MOOR, WATER,
 	BODY_2, BODY_1, SHOULDER, CRATER, ICE, SNOW, CRYSTAL, BURST, DISC, HOOP, BAND, GAUGE, DIAL, SPLAT, SPLAT_2,
 	TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE, SPLASH, GHOST, RIFT, ARROW }
+const INK_ := Color("161415")
+const GAPE := Color("ffe14a")      # открыт: этим цветом в бою больше ничего не рисуется
 const ICON := [SPEED, HEAT, LINKS, SHIELD, PLATE, TOOL_RAM, TOOL_BLAST, TOOL_BOUNCE]
 const TINT: Array[Color] = [Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a"), Color("cfd8ff"), Color("efe6d8"), Color("8fe0d0"), Color("ff9a4d"), Color("e8c27a")]
 const MAN := 0.93                # бойцу нужно место между ящиками
@@ -1431,13 +1433,18 @@ func _paint_signs(l: Node2D) -> void:
 	for p in sim.players:
 		if not p.alive: continue
 		if p.forge >= 0: put(l, DIAL, pos(p.id), clock * 0.7, 1.02, Color(TINT[p.forge], 0.55))      # перекован: разорванное кольцо цвета приёма
-		if p.tied > 0 or p.gap > 0:                    # открыт: промахнулся или поверил обману, сейчас по нему бьют больнее
-			var k: float = maxf(p.tied / float(sim.rules.whiff), p.gap / maxf(1.0, float(sim.rules.gap)))
+		if sim.exposed(p) and p.safe == 0:
+			l.draw_set_transform(Vector2.ZERO)         # открыт: промахнулся, поверил обману, потерял щит или застрял - сейчас по нему бьют больнее
+			var k: float = clampf(maxf(maxf(p.tied / float(sim.rules.whiff), p.gap / maxf(1.0, float(sim.rules.gap))), maxi(p.open, p.snared) / 60.0), 0.05, 1.0)
 			for n in 4:
 				var a := n * PI / 2 + PI / 4
-				put(l, CHEVRON, pos(p.id) + Vector2.from_angle(a) * (0.80 + 0.10 * pulse(16.0)), a + PI, 0.42, Color(BONE, 0.95))
-			l.draw_set_transform(Vector2.ZERO)
-			arc(l, pos(p.id), 0.70, -PI / 2, -PI / 2 + TAU * k, BONE, 0.07, 20)
+				var d := Vector2.from_angle(a)
+				var at := pos(p.id) + d * (0.86 + 0.12 * pulse(16.0))
+				var e := d.orthogonal()
+				l.draw_primitive(PackedVector2Array([at - d * 0.13, at + d * 0.45 + e * 0.30, at + d * 0.45 - e * 0.30]), PackedColorArray([INK_]), PackedVector2Array())
+				l.draw_primitive(PackedVector2Array([at, at + d * 0.38 + e * 0.19, at + d * 0.38 - e * 0.19]), PackedColorArray([GAPE]), PackedVector2Array())
+			arc(l, pos(p.id), 0.74, 0, TAU, INK_, 0.15, 28)
+			arc(l, pos(p.id), 0.74, -PI / 2, -PI / 2 + TAU * k, GAPE, 0.08, 28)
 	for p in sim.players:                            # на цепи ядро великана: светлая дуга тает двадцать секунд
 		if not p.alive or p.titan <= 0: continue
 		l.draw_set_transform(Vector2.ZERO)
