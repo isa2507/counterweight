@@ -67,7 +67,7 @@ func common() -> void:
 	ev = run(s, 60, {0: press()})
 	ok("у кого нет, тот не может", has(ev, "trick") == 0)
 	s = Weight.new({"desktop": true, "duel_mode": true, "tricks": [Trick.WALL, Trick.BANK]})
-	ok("в дуэли по разу за раунд", s.players[0].uses == 1 and s.players[1].uses == 1)
+	ok("в дуэли по два заряда на раунд", s.players[0].uses == 2 and s.players[1].uses == 2)
 	s = Weight.new({"big": 1, "tricks": [1, 2, 3]})
 	ok("на телефоне способностей нет", s.players[0].trick < 0)
 

@@ -287,7 +287,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		layout("shop")
 		if has("buy"): await tap("buy")
 		elif has("put_on"): await tap("put_on")
-		check(game.ladder.has_trick(i) == (had_ or i % 3 > 0) and (not game.ladder.has_trick(i) or game.ladder.trick == i), "способность купилась не так: %d" % i)
+		check(game.ladder.has_trick(i) == (had_ or i % 3 > 0) and (not game.ladder.has_trick(i) or i in [game.ladder.trick, game.ladder.second()]), "способность купилась не так: %d" % i)
 	await tap("play")
 	game.ladder.coins = purse
 	game.ladder.skins = own_
@@ -344,10 +344,10 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await redraw()
 		layout("chest")
 		await reach()
-		if art and game.ladder.trick != WeightSkins.number(what):
+		if art and not WeightSkins.number(what) in [game.ladder.trick, game.ladder.second()]:
 			await tap("chest_wear")
 			layout("chest")
-			check(game.ladder.trick == WeightSkins.number(what), "из сундука не взялась: " + what)
+			check(WeightSkins.number(what) in [game.ladder.trick, game.ladder.second()], "из сундука не взялась: " + what)
 		if n == 0: await tap("back")                 # копить можно: вышли и вернулись
 		layout("shop" if n == 0 else "chest")
 	check(not has("chest"), "сундуков нет, а кнопка есть")

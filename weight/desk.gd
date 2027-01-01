@@ -390,11 +390,6 @@ func _feat(at: Vector2, p: Weight.Player, n: int, on: bool) -> void:      # on -
 		WeightView.arc(on_, at, R + 6.0, 0.0, TAU, INK, 7.0, 30)
 		WeightView.arc(on_, at, R + 6.0, -PI / 2, -PI / 2 + TAU * clampf(1.0 - int(mine.t) / float(whole), 0.0, 1.0), Show.VOLT, 5.0, 30)
 		_text(h.bold, at + Vector2(0, -R - 25), key + {Trick.MARK: ": ВЕРНУТЬСЯ", Trick.CHARGE: ": ХЛОПОК", Trick.HATCH: ": ВТОРОЙ"}[p.trick], 14, BONE, 0, 6)
-	var most := int(sim.rules.trick_uses)
-	if most <= 5: for k in most:
-		var q := at + Vector2.from_angle(-PI / 2 + (k - (most - 1) / 2.0) * 0.40) * (R + 11.0)
-		_disc(q, 5.5, INK)
-		_disc(q, 3.8, Show.VOLT if k < p.uses else Color(DIM, 0.45))
 	if mine.is_empty() and (sim.tick < 600 or h.novice): _text(h.bold, at + Vector2(0, -R - 25), Trick.NAMES[p.trick].get_slice(" ", 0) if p.spare >= 0 else Trick.NAMES[p.trick], 13, BONE, 0, 6)
 
 func _shy(n: int) -> float: return sin(deny[n] * 22.0) * 6.0 * deny[n]
@@ -469,6 +464,14 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	_socket(at, 3, can, 1.0 - p.pull_cd / float(sim.rules.pull_cd), falling and can, Weight.CHAIN, p)
 	_spr(WeightView.LINKS, at, 46, 0.0, Color.WHITE if can else dim)
 	for n in 2: if Trick.kind(p, n) >= 0: Trick.peek(p, n, _feat.bind(Vector2(x + step * (4 + n) + _shy(4 + n), y), p, n, p.slot == n))
+	var most := int(sim.rules.trick_uses)
+	if p.trick >= 0 and most <= 5:                   # заряды общие: одна группа, при двух способностях ровно между ними
+		var mid := Vector2(x + step * (4.5 if p.spare >= 0 else 4.0), y)
+		if p.spare >= 0: on_.draw_rect(Rect2(mid.x - 12.0, y - 2.5, 24, 5), INK)
+		for k in most:
+			var q := mid + (Vector2(0, (k - (most - 1) / 2.0) * 14.0) if p.spare >= 0 else Vector2.from_angle(-PI / 2 + (k - (most - 1) / 2.0) * 0.40) * (R + 11.0))
+			_disc(q, 6.5, INK)
+			_disc(q, 4.6, Show.VOLT if k < p.uses else Color(DIM, 0.45))
 	if h.novice: for n in 4: _text(h.bold, Vector2(x + n * step, y - R - 21), (SAYS if sim.rules.block else SAYS_RING)[n], 13, BONE, 0, 6)
 
 ## Прочность щита под гнездом: три пластины. Сбитая пустеет и наливается, пока возвращается.

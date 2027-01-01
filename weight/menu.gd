@@ -18,7 +18,7 @@ const SPIN := 3.4                # столько бежит лотерея по
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
 static var BLACK := Assets.typeface("res://assets/weight/menu/SofiaBlack.ttf")       # вкладки и выбор
-const VERSION := "37"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "38"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["Обычные", "Сильные", "Чемпионские"]
 static var TOUR := ["По очереди"] + WeightLadder.ARENAS
 enum { ALL, DUEL, EDGE, FREE, DRILL }                # что выбрано на главном экране
@@ -827,7 +827,7 @@ func _button(r: Rect2, it: Array, fill: Color) -> void:
 func _stepper(y: float, label: String, value: String, key: String, h := 62.0, z := 26) -> void:
 	var from := X0 + (X1 - X0) * 0.34
 	_text(SOFIA, Vector2(X0, y + h / 2.0 + 1), label, 25, ink, 1, from - X0 - 10)
-	var box := Rect2(from, y + 3, X1 - from, h - 7)
+	var box := Rect2(from, y + 2, X1 - from, h - 5)
 	var back := Rect2(box.position, Vector2(54, box.size.y))
 	var fore := Rect2(from + 54, box.position.y, box.size.x - 54, box.size.y)
 	_frame(back, key + "_2")
@@ -1392,7 +1392,7 @@ func _feats(action: String, worn: int, seen: int, y0: float, y1: float) -> void:
 			draw_circle(Vector2(X1 - 50, HEAD + 62), 48, INK, true, -1.0, true)
 			_mark(seen, Vector2(X1 - 50, HEAD + 62), 46, Color.WHITE)
 	else:
-		_text(DELA, Vector2(X0, HEAD + 34), "ПОКА БЕЗ СПОСОБНОСТИ", 38, pal.big, 1, wide)
+		_text(DELA, Vector2(X0, HEAD + 34), "ПОКА ПУСТО", 38, pal.big, 1, wide)
 		draw_multiline_string(SOFIA, Vector2(X0, HEAD + 74), "Две на бой, F и Q, три заряда на обе. Зажал: видно, куда попадёт, отпустил: сработала", HORIZONTAL_ALIGNMENT_LEFT, wide, 21, 2, ink)
 	var many := Trick.NAMES.size()
 	var cols := 6
@@ -1970,8 +1970,8 @@ func _lab() -> void:
 	_text(SOFIA, Vector2(X0, 138), "Здесь открыто всё. Первая строка открывает всех бойцов и способности и в обычной игре", 22, ink, 1, X1 - X0)
 	var rows := [["Лига", WeightLadder.LEAGUES[lab.league], "league"], ["Арена", WeightLadder.ARENAS[lab.arena], "arena"], ["Боец на старте", BUILD[lab.forge], "forge"],
 		["Бой", ["8 бойцов", "Выбей с арены", "4 бойца и стены"][lab.ring], "ring"], ["Бессмертие", "Включено" if lab.god else "Выключено", "god"], ["Счётчик кадров", "Включён" if lab.meter else "Выключен", "meter"]]
-	if WeightView.PC: rows.append_array([["Способность на F", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Способность на Q", "Нет" if lab.spare == 0 else Trick.NAMES[lab.spare - 1], "spare"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
+	if WeightView.PC: rows.append_array([["Способность на F", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Способность на Q", "Нет" if lab.spare == 0 else Trick.NAMES[lab.spare - 1], "spare"], ["Перерыв у них", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
 	rows.push_front(["Обычный профиль", "Всё открыто" if lab.full else "Что заработано", "full"])
-	var h := minf((BY - 164.0) / rows.size(), 76.0)
-	for i in rows.size(): _stepper(160.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
+	var h := minf((BY - 152.0) / rows.size(), 76.0)
+	for i in rows.size(): _stepper(150.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
 	_buttons(["В БОЙ", "play_lab"])

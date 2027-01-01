@@ -79,8 +79,8 @@ func pair(v := 36) -> Array:
 	var b := Leaky.new()
 	a.version = 36
 	b.version = v
-	a.mine = {"hero": 2, "ball": 1, "trick": 3}
-	b.mine = {"hero": 4, "ball": 0, "trick": -1}
+	a.mine = {"hero": 2, "ball": 1, "trick": 3, "spare": 11}
+	b.mine = {"hero": 4, "ball": 0, "trick": -1, "spare": -1}
 	ok("порт открылся", a.open(true) and b.open(false), a.why + b.why)
 	return [a, b]
 
