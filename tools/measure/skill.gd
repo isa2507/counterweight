@@ -1,20 +1,21 @@
 extends SceneTree
-## skill от до [hi=0.9 lo=0.35] [правило=число ...] : четверо сильных против четверых слабых на большом поле: места, кто кого и чем, кого добили третьим
+## skill от до [hi=0.9 lo=0.35] [правило=число ...] : сильные (n=4, сколько их) против слабых на большом поле: места, кто кого и чем, кого добили третьим
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
-	var hi := 0.9; var lo := 0.35
+	var hi := 0.9; var lo := 0.35; var n := 4
 	for x in a.slice(2):
 		if x.begins_with("hi="): hi = float(x.trim_prefix("hi="))
 		if x.begins_with("lo="): lo = float(x.trim_prefix("lo="))
+		if x.begins_with("n="): n = int(x.trim_prefix("n="))
 	for m in range(int(a[0]), int(a[1])):
 		seed(m)
 		var r := {"desktop": true, "big": 2, "seed": 9000 + m, "arena": m % 5, "map": m / 5 % 3, "spawn_shift": Weight.spawn_shift(9000 + m)}
-		for x in a.slice(2): if "=" in x and not x.left(3) in ["hi=", "lo="]: r[x.get_slice("=", 0)] = str_to_var(x.get_slice("=", 1))
+		for x in a.slice(2): if "=" in x and not x.left(3) in ["hi=", "lo="] and not x.begins_with("n="): r[x.get_slice("=", 0)] = str_to_var(x.get_slice("=", 1))
 		var s := Weight.new(r)
 		var kit := range(22); kit.shuffle()
 		var who := [0, 1, 2, 3, 4, 5, 6, 7]; who.shuffle()
 		var good := {}
-		for i: int in who.slice(0, 4): good[i] = true
+		for i: int in who.slice(0, n): good[i] = true
 		var b: Array[WeightBot] = []
 		for p in s.players:
 			p.trick = kit[p.id]; p.uses = 3
