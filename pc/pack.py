@@ -1,6 +1,6 @@
-# pack.py архив.zip : перепаковать плотнее без потерь (libdeflate, 12). GitHub не берёт файлы от 100 МБ, а сборка Mac у этой границы.
+# pack.py архив.zip : перепаковать плотнее без потерь (libdeflate, 12). Mac-сборка больше 100 МБ и едет на GitHub двумя кусками.
 import os, sys, struct, zipfile, zlib
-LIMIT = 100 * 1024 * 1024
+LIMIT = 158 * 1024 * 1024      # выкладывается двумя кусками по 80 МБ (pc/release.sh)
 path = sys.argv[1]; tmp = path + '.new'
 try: import deflate
 except ImportError: sys.exit('нужен пакет: python3 -m pip install deflate')
@@ -19,4 +19,4 @@ for a, b in zip(old.infolist(), new.infolist(), strict=True):
     assert (a.filename, a.external_attr) == (b.filename, b.external_attr) and old.read(a) == new.read(b), a.filename
 was, now = os.path.getsize(path), os.path.getsize(tmp)
 os.replace(tmp, path); print('архив %s: было %d, стало %d' % (os.path.basename(path), was, now))
-if now >= LIMIT: sys.exit('больше 100 МБ: GitHub не примет')
+if now >= LIMIT: sys.exit('больше 158 МБ: два куска не влезут в GitHub')

@@ -4,6 +4,7 @@
 
 - `make/model.py кто выход повороты` - персонаж или ядро. Поворот в долях 1/24 круга: 0 вправо, 6 вниз. Поза в `POSE`: `stoit beg1 beg2 derzhit mah udar blok`. Имена: `ringer diver clock saw convict porc jester buoy`, ядра `b_bell b_mine b_clock b_saw b_convict b_porc b_jester b_buoy`.
   Костюм у каждого свой: плечи в `ell_`, рукава и руки в `sleeve`, накидки `cap2`, `pelerine`, `petals`, `lifebuoy`. Новый персонаж: своя функция с головой, свои ветки в этих четырёх местах, строка в `Heroes.WHO`.
+- `make/dances.sh` - танцы: `dance.py` ставит ту же модель на скелет (таз, корпус, голова, руки, стопы), движения в `moves.py`, печать `danceink.py`, листы `dancepack.py ИГРА`. Нужен `pip install bpy`.
 - `make/chest.py` - сундук закрытый и открытый, гиря.
 - `make/cos.sh` - быстрый взгляд на костюмы, 40 секунд на всех.
 - `make/queue.sh` - вся съёмка: 7 поз по 24 стороны на персонажа, ядра, портреты для меню. Около часа на четырёх ядрах, готовое пропускает.
