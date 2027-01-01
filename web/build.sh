@@ -30,6 +30,7 @@ for asset in assets/Rubik.ttf assets/sfx/*.wav $PICS; do
     mkdir -p "$OUT/${asset%/*}"
     cp "$asset" "$OUT/$asset"
 done
+[ "$1" = weight ] && rm -f $OUT/assets/weight/music_* $OUT/assets/weight/cover.webp
 python3 - <<'P'
 import base64, glob, json, os, re, struct
 out = os.environ['OUT']
@@ -39,6 +40,23 @@ texts['project.godot'] = re.sub(r'run/main_scene=".*"', f'run/main_scene="{os.en
 if out.endswith('weight'):
     texts['project.godot'] = re.sub(r'config/icon=.*\n', '', texts['project.godot'])      # значок нужен только программам
     texts['project.godot'] = re.sub(r'boot_splash/bg_color=.*', 'boot_splash/bg_color=Color(0.055, 0.047, 0.043, 1)', texts['project.godot'])
+def bare(t):      # в браузере код виден всем: пояснения и черновики наружу не отдаём
+    o, i, n = [], 0, len(t)
+    while i < n:
+        c = t[i]
+        if c in '"\'':
+            q = t[i:i + 3] if t[i:i + 3] in ('"""', "\'\'\'") else c
+            k = i + len(q)
+            while t[k:k + len(q)] != q: k += 2 if t[k] == '\\' else 1
+            o.append(t[i:k + len(q)]); i = k + len(q)
+        elif c == '#':
+            while i < n and t[i] != '\n': i += 1
+        else: o.append(c); i += 1
+    return re.sub(r'\n\s*\n+', '\n', re.sub(r'[ \t]+\n', '\n', ''.join(o)))
+if out.endswith('weight'):
+    texts = {f: bare(t) if f.endswith('.gd') else t for f, t in texts.items() if f == 'game/assets.gd' or not f.startswith(('demo/', 'fight/', 'game/'))}
+    cache = '.godot/global_script_class_cache.cfg'
+    texts[cache] = re.sub(r'\{[^{}]*"path": "res://(?:demo|fight|game)/(?!assets\.gd)[^{}]*\}(?:, )?', '', texts[cache])
 json.dump(texts, open(f'{out}/game.json', 'w'), ensure_ascii=False, indent=0)
 # модели: .glb хостинг не отдаёт, поэтому тот же glTF пишем текстом с вложенным буфером
 fight = out.endswith('fight')
@@ -64,6 +82,9 @@ if weight:
     open('index.js', 'w').write(j)
 h = open('index.html').read()
 bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(f for f in glob.glob('assets/weight/**', recursive=True) if os.path.isfile(f))]
+if weight:
+    who = re.findall(r'"file": "(\w+)"', (open('../../weight/heroes.gd', encoding='utf-8').read()))
+    h = h.replace('/*HEROES*/[]/**/', json.dumps(who))
 h = h.replace('/*WASM*/0/**/', str(os.path.getsize('index.wasm'))).replace('/*FILES*/[]/**/', json.dumps(bins)).replace('/*TITLE*/', os.environ['TITLE']).replace('/*ABOUT*/', os.environ['ABOUT'])
 # Веб-заставка COUNTERWEIGHT
 if weight:

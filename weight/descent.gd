@@ -13,7 +13,7 @@ const KIND := [
 	{"name": "Кочегар", "look": 9, "hp": 1, "wide": 0, "pace": 52, "near": 33000, "blows": [5, 4, 0], "cool": [80, 150], "guard": 0},
 	{"name": "Заслонка", "look": 10, "hp": 2, "wide": 300, "pace": 46, "near": 25000, "blows": [3, 2, 0], "cool": [110, 180], "guard": 92},
 	{"name": "Молотобоец", "look": 11, "hp": 2, "wide": 300, "pace": 42, "near": 28000, "blows": [0, 1, 4], "cool": [100, 160], "guard": 0},
-	{"name": "Литейщик", "look": 8, "hp": 12, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [90, 145], "guard": 70},
+	{"name": "Литейщик", "look": 8, "hp": 10, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [90, 145], "guard": 70},
 ]
 ## foes - кто стоит сразу, late - кто выйдет следом, map - площадка арены.
 const ROOMS := [
@@ -23,6 +23,7 @@ const ROOMS := [
 	{"name": "Литейщик", "say": "Броня держит всё. Бей, когда вокруг него жёлтые клинья", "map": 1, "foes": [FOUNDER], "late": []},
 ]
 const PLANT := [[0, 9, 0], [1, 8, 11]]      # печь у верхнего борта, паровая машина у нижнего; то же в art/weight/look/bake.py (CAMP)
+const SHARE := 1               # и столько отдаёт Литейщик на каждом переломе
 const HEAL := 2                # столько делений возвращается перед следующим залом
 const POOL_R := 11500          # лужа расплава
 const POOL_WARN := 90          # сколько видно, куда выльется
@@ -35,6 +36,7 @@ var wait := 0                  # до выхода следующего
 var done := false
 var boss := -1                 # место босса, -1 - в зале его нет
 var phase := 1
+var rang := -99                # когда броня в последний раз звякнула от пара
 var calm := 0                  # смена фазы: столько тиков он неуязвим и не бьёт
 var pools := []                # расплав: {x, y, t}, t меньше нуля - ещё только метится
 var pour := 420
@@ -154,6 +156,9 @@ func _founder(s: Weight) -> void:
 			q.kx = dx * Weight.per(1500) / d
 			q.ky = dy * Weight.per(1500) / d
 		s.events.append({"e": "boss_phase", "n": phase, "x": p.x, "y": p.y})
+		if q.alive and q.hp < s.rules.hp:                   # треснула броня - часть его веса твоя, как за выбитого
+			q.hp = mini(s.rules.hp, q.hp + SHARE)
+			s.events.append({"e": "mended", "p": 0, "n": SHARE, "x": q.x, "y": q.y})
 		if phase == 3:
 			late = [STOKER, STOKER]
 			wait = 120
@@ -184,6 +189,10 @@ func soak(s: Weight, p: Weight.Player, by: int, how: String) -> bool:
 	var c := s.cores[p.id]
 	var winding := p.core == p.id and c.state == Weight.HOLD and c.wound >= 8 and how in ["fly", "back"]
 	if p.id == boss and calm > 0 or p.armor and not s.exposed(p):
+		if how in ["steam", "burn"]:                    # пар бьёт каждый тик: звякнет раз и не закроет его от твоего ядра
+			if s.tick - rang > 40: s.events.append({"e": "clank", "p": p.id, "by": by, "how": how, "x": p.x, "y": p.y})
+			rang = s.tick
+			return true
 		p.safe = 14
 		if winding and calm == 0:
 			p.core = -1
@@ -193,7 +202,7 @@ func soak(s: Weight, p: Weight.Player, by: int, how: String) -> bool:
 			p.gap = 80
 			minds[p.id].act = ""
 			s.events.append({"e": "broke", "p": p.id, "x": p.x, "y": p.y})
-		else: s.events.append({"e": "clank", "p": p.id, "by": by, "x": p.x, "y": p.y})
+		else: s.events.append({"e": "clank", "p": p.id, "by": by, "how": how, "x": p.x, "y": p.y})
 		return true
 	return false
 

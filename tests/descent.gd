@@ -50,11 +50,20 @@ func rules_() -> void:
 	ok("rise" in idle(s, 400), "на смену выходит следующий")
 	s = room(3)
 	idle(s, 10)
-	s.players[1].hp = 8
+	s.players[1].hp = 6
 	s.players[0].hp = 5
 	got = idle(s, 660)
+	var hot := Weight.new(Descent.rules(3, 5))
+	hot.players[1].safe = 0
+	var rings := 0
+	for n in 60:
+		hot.tick += 1
+		hot.events.clear()
+		hot._hit(hot.players[1], 0, 1, "steam", 0, 0, 0, 0)
+		rings += hot.events.size()
+	ok(rings == 1 and hot.players[1].safe == 0, "броня в пару звякает один раз и не делает хозяина неуязвимым")
 	ok("boss_phase" in got and "poured" in got and s.descent.phase == 2, "на двух третях здоровья льётся расплав")
-	s.players[1].hp = 4
+	s.players[1].hp = 3
 	s.players[1].alive = true
 	s.players[0].safe = 9999
 	got = idle(s, 1000)

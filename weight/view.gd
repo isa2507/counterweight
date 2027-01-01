@@ -122,8 +122,14 @@ static var brew := {}                  # большие листы, которы
 
 ## Рисунок из общей кладовой: читается один раз.
 static func sheet(name: String) -> Texture2D:
-	if not art.has(name): art[name] = picture(name)
+	if art.has(name): return art[name]
+	if late(name): return BLANK                     # не запоминаем: приедет - возьмём настоящий
+	art[name] = picture(name)
 	return art[name]
+static var BLANK := ImageTexture.create_from_image(Image.create_empty(4, 4, false, Image.FORMAT_RGBA8))
+## В браузере листы бойцов докачиваются, пока открыто меню: до боя их ждёт main._late.
+static func late(name: String) -> bool:
+	return OS.has_feature("web") and (name.begins_with("rich/hero_") or name.begins_with("rich/tint_")) and not FileAccess.file_exists("res://assets/weight/%s.webp" % name)
 
 ## Остальные рисунки читаются, пока открыто меню: ни вкладка, ни другая арена, ни бойцы не ждут диска.
 ## Разбирают их фоновые потоки, по четыре сразу; меню за один вызов забирает один готовый и не замирает.
@@ -137,6 +143,9 @@ static func spare() -> bool:
 	var took := false
 	for name in names:
 		if art.has(name): continue
+		if late(name):
+			busy += 1
+			continue
 		if brew.has(name):
 			if not took and WorkerThreadPool.is_task_completed(brew[name][0]):
 				sheet(name)

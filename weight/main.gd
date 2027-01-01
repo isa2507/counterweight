@@ -238,7 +238,20 @@ func _layout() -> void:
 	hud.side = (s.x - view.box.size.y * 15.6 / 9.6) / 2
 	hud.nook = 30.0 if opt.has("notch") or OS.has_feature("mobile") and not OS.has_feature("web") and DisplayServer.get_display_safe_area().position.x > 0 else 0.0
 
+const FIGHTS := ["fight", "play_free", "play_edge", "duel", "descent", "drill", "first_drill", "precision_drill", "drill_edge", "play_lab"]
+var held := false                     # бой ждёт, пока браузер докачает бойцов
+func _late(what: String) -> void:
+	if held: return
+	held = true
+	JavaScriptBridge.eval("window.cwWait && window.cwWait()", true)
+	while int(JavaScriptBridge.eval("window.cwLeft|0", true)) > 0: await get_tree().create_timer(0.2).timeout
+	held = false
+	_go(what)
+
 func _go(what: String) -> void:
+	if OS.has_feature("web") and (what in FIGHTS or what.begins_with("try_")) and int(JavaScriptBridge.eval("window.cwLeft|0", true)) > 0:
+		_late(what)
+		return
 	if what.begins_with("try_"):
 		for l: Dictionary in WeightLessons.all():
 			if l.id == what.trim_prefix("try_"): practice = WeightPractice.new(l, ladder.arena)

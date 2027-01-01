@@ -1101,6 +1101,11 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			if skill >= 0.65 and permitted and (signature or finisher) and to >= 0 and steady >= 2 and sim.cores[p.core].wound >= sim.rules.wind and enemy_safe < 4 and (enemy_open > 5 or gape > 10 and lv >= 2 or enemy_tied > 8 or enemy_recover > 12 or (enemy_hold and sim.near(p, foe.x, foe.y, 21000))):
 				_loose()
 				return
+		if sim.descent != null and foe != null and foe.armor and p.core == me and p.armed == 0 and not sim.exposed(foe):      # закрытую броню не бьёт: пугает замахом, сбрасывает и ждёт жёлтых клиньев
+			if foe.grab > 0 and sim.cores[me].wound > 16 and _once("arm%d" % (sim.tick / 20), 0.15 + 0.6 * skill) or sim.cores[me].over > 40:
+				_loose()
+				aim = Weight.CANCEL
+			return
 		var patience := 54 if float(load_[2]) >= 3.0 else 30
 		if pc and to < 0 and job < 0 and lost_target >= patience and sim.cores[p.core].wound > 60 and lv >= 2 and skill >= 0.62 and p.core == me:
 			# Линия закрылась — отмена, смена угла. Это видимый уход от обязательства, без выстрела в стену.

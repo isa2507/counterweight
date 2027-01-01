@@ -61,7 +61,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && win
 const conf = $GODOT_CONFIG;
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), msg = document.getElementById('msg');
 // Страница грузит обычные файлы: движок .wasm, тексты игры из game.json, звуки и шрифт.
-const WASM = /*WASM*/0/**/, FILES = /*FILES*/[]/**/;
+const HEROES = /*HEROES*/[]/**/, WASM = /*WASM*/0/**/, FILES = /*FILES*/[]/**/;
 const pct = document.getElementById('pct');
 const progress = n => {
   bar.style.width = n + '%';
@@ -113,15 +113,29 @@ const cloud = (async () => {
 })().catch(() => { });
 async function boot() {
   const eng = new Engine({ ...conf, args: [] });
-  const [texts, ...bins] = await Promise.all([get('game.json').then(r => r.json()), ...FILES.map(f => get(f).then(r => r.arrayBuffer())), eng.init('index')]);
+  // Листы бойцов тяжёлые: выбранный боец сразу, остальные докачиваются под меню. Игра спрашивает cwLeft перед боем.
+  let hero = 'ringer'; try { hero = HEROES[JSON.parse(window.ladder).hero] || hero } catch { }
+  const isLate = f => /rich\/(hero|tint)_/.test(f) && !f.endsWith('_' + hero + '.webp');
+  const late = FILES.filter(isLate), now = FILES.filter(f => !isLate(f));
+  window.cwLeft = late.length;
+  const [texts, ...bins] = await Promise.all([get('game.json').then(r => r.json()), ...now.map(f => get(f).then(r => r.arrayBuffer())), eng.init('index')]);
   const enc = new TextEncoder();
   for (const [f, t] of Object.entries(texts)) eng.copyToFS('/' + f, enc.encode(t).buffer);
-  FILES.forEach((f, i) => eng.copyToFS('/' + f, bins[i]));
+  now.forEach((f, i) => eng.copyToFS('/' + f, bins[i]));
   await Promise.race([cloud, new Promise(r => setTimeout(r, 1500))]);
   await eng.start({});
+  let note = null;
+  const say = t => { if (note) note.textContent = t };
+  window.cwWait = () => { if (note || !window.cwLeft) return; note = document.createElement('div'); note.style.cssText = 'position:fixed;left:50%;bottom:6%;transform:translateX(-50%);padding:12px 22px;background:#161415;color:#efe4cb;font:600 20px sans-serif;z-index:9'; document.body.append(note); tell() };
+  const tell = () => say('Бойцы выходят: ' + Math.round(100 * (1 - window.cwLeft / late.length)) + '%');
+  const one = async f => { for (;;) try { eng.copyToFS('/' + f, await get(f).then(r => r.arrayBuffer())); break } catch (e) { say('Связь пропала, пробуем ещё'); await new Promise(r => setTimeout(r, 2500)) } window.cwLeft--; tell(); if (!window.cwLeft && note) note.remove() };
+  const line = late.slice(); const next = async () => { while (line.length) await one(line.shift()) };
+  next(); next();
 }
 const fail = e => { if (pct) load.classList.add('failed'); msg.textContent = 'Не удалось запустить игру: ' + (e && e.message || e); };
-if (typeof Engine === 'undefined') {
+if (pct && !matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  load.classList.add('failed'); msg.textContent = 'Игра для компьютера: нужны мышь и клавиатура. Открой эту ссылку с компьютера.';
+} else if (typeof Engine === 'undefined') {
   fail('не загрузился движок. Проверьте подключение и обновите страницу.');
 } else {
   const miss = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
