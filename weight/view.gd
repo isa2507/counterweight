@@ -1431,8 +1431,8 @@ func _paint_signs(l: Node2D) -> void:
 	for p in sim.players:
 		if not p.alive: continue
 		if p.forge >= 0: put(l, DIAL, pos(p.id), clock * 0.7, 1.02, Color(TINT[p.forge], 0.55))      # перекован: разорванное кольцо цвета приёма
-		if p.tied > 0:                                 # промахнулся: цепь держит, сейчас по нему бьют больнее
-			var k: float = p.tied / float(sim.rules.whiff)
+		if p.tied > 0 or p.gap > 0:                    # открыт: промахнулся или поверил обману, сейчас по нему бьют больнее
+			var k: float = maxf(p.tied / float(sim.rules.whiff), p.gap / maxf(1.0, float(sim.rules.gap)))
 			for n in 4:
 				var a := n * PI / 2 + PI / 4
 				put(l, CHEVRON, pos(p.id) + Vector2.from_angle(a) * (0.80 + 0.10 * pulse(16.0)), a + PI, 0.42, Color(BONE, 0.95))

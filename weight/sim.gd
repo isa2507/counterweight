@@ -67,6 +67,9 @@ const RULES := {
 	"ram_held": 0,             # поднятый щит останавливает таран и платит столькими пластинами; 0 - таран проходит сквозь щит
 	"ram_open": 0,             # таранщик, упёршийся в щит, открыт столько тиков
 	"ram_spare": false,        # последнее деление таран не снимает, только сносит с места
+	"gap": 0,                  # поднял щит зря - открыт столько тиков: бьют больнее
+	"finish": 0,               # смертельный по готовому врагу снимает столько, полный - только по открытому. 0 - полный всегда
+	"heated": [0, 100],         # попал лёгким или обманул: столько тиков следующий замах копится во столько процентов
 	"feint_cost": 0,           # после ложного замаха рука занята столько тиков
 	"charge": 3,               # на сколько применений хватает перековки
 	"duel_step": 12,           # в дуэли до следующего сужения не дольше 12 с. 0 — штатное расписание
@@ -139,7 +142,7 @@ const DESKTOP := {
 	"walk": 325, "carry": 66, "carry_full": 46,        # копишь смертельный: ноги почти стоят
 	"spurt": 4, "brake": 3,    # за столько тиков разгоняется и встаёт
 	"heat": 50, "heat_up": [100, 112, 125, 140], "steps": [0, 2700, 7200], "wind": 7, "over": 80,      # 0,9 с - сильный, 2,4 с - смертельный
-	"fly": [470, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 5],
+	"fly": [580, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 5],
 	"lie": 14, "lie_full": 40, "drag": 700, "back": 950, "snap": 1200,
 	"dash_cd": 192, "safe": 60, "safe_full": 110,       # рывок раз в 3,2 с
 	"whiff": 90, "whiff_low": 48, "tied": 50,          # промах смертельным держит вдвое дольше, чем сильным
@@ -153,6 +156,7 @@ const DESKTOP := {
 	"rim": 240, "rim_soft": true,      # пластина на заряженном ядре сбивает слабое и ослабляет равное на ступень; сработала - четыре секунды её нет
 	"guard_idle": 60,          # поднял щит зря, никто не ударил: секунду без блока. На этом держится ложный замах
 	"fake": 14,                # сбросил свой замах правой кнопкой и сразу отпустил её: это обман, щит за него не расплачивается
+	"gap": 60, "finish": 3, "heated": [120, 160],       # открыт: поверил финту, потерял щит, промахнулся или его шатает
 	"feint_cost": 14,          # но следующий замах начнётся чуть позже: 0,23 с
 	"bash": [4, 15500, 2300, 18, 30],                  # толчок щитом: замах, достаёт (от середины до середины), скорость, сколько шатает врага, сколько открыт сам, если мимо
 	"pin": [24, 54],           # сильный удар впечатал в стену: шатает столько, а один лёгкий удар проходит столько
@@ -391,6 +395,8 @@ class Player:
 	var wear_t := 0           # до возвращения одного
 	var bare := 0             # щит выбит: столько ещё без блока
 	var grab_all := 1         # из скольких тиков эта пауза блока: для дуги на кнопке
+	var gap := 0              # открыт: столько ещё его бьют больнее
+	var heated := 0           # столько ещё следующий замах копится быстрее
 	var fake := -99           # когда сбросил замах правой кнопкой
 	var punch := 0            # толчок щитом: столько до удара
 	var open := 0
@@ -1192,6 +1198,8 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.bare = maxi(0, p.bare - 1)
 	p.hurled = maxi(0, p.hurled - 1)
 	p.pinned = maxi(0, p.pinned - 1)
+	p.gap = maxi(0, p.gap - 1)
+	if p.core != p.id: p.heated = maxi(0, p.heated - 1)      # замах начат вовремя - останется быстрым до броска
 	if p.wear > 0 and p.grab == 0:
 		p.wear_t -= 1
 		if p.wear_t <= 0:
@@ -1467,6 +1475,13 @@ func _pin(p: Player) -> void:
 	events.append({"e": "pin", "p": p.id, "by": p.shover, "x": p.x, "y": p.y})
 
 ## Можно ли сейчас ранить: передышка кончилась или впечатан.
+## Открыт: поверил финту, потерял щит, промахнулся, или его шатает. Сильный по нему бьёт на одно больше, смертельный - в полную силу.
+func exposed(p: Player) -> bool: return p.gap > 0 or p.tied > 0 or p.open > 0
+## Сколько снимет бросок такой силы.
+func bite(power: int, open_: bool) -> int:
+	var n: int = rules.hurt[power - 1]
+	if power == 3: return n if open_ or int(rules.finish) == 0 else int(rules.finish)
+	return n + int(rules.pay) if power == 2 and open_ else n
 func bare(p: Player) -> bool: return p.safe == 0 or p.pinned > 0
 
 ## Подножка: рывок через чужую цепь, которая уже лежит натянутой. Свежий след летящего ядра не считается, иначе уйти рывком от броска было бы нельзя.
@@ -1801,6 +1816,7 @@ func _cancel(p: Player, reason := "feint") -> void:
 func _throw(p: Player, slip: bool) -> void:
 	var c := cores[p.core]
 	c.power = level(c.heat)
+	p.heated = 0
 	c.ang = p.way()
 	c.x = p.x
 	c.y = p.y
@@ -1856,6 +1872,10 @@ func _idle(p: Player) -> void:
 	_lower(p)
 	var lie := tick - p.fake <= int(rules.fake)
 	p.grab_cd = 8 if lie else int(rules.guard_idle)
+	if not lie and int(rules.gap) > 0:
+		p.gap = int(rules.gap)
+		for q in players:                              # кто обманул, тому и быстрый замах
+			if q.id != p.id and q.alive and tick - q.fake < 110 and near(q, p.x, p.y, 60000): q.heated = int(rules.heated[0])
 	p.grab_all = p.grab_cd
 	events.append({"e": "feint" if lie else "idle", "p": p.id, "x": p.x, "y": p.y})
 
@@ -1898,7 +1918,7 @@ func _guard(p: Player, c: Core) -> void:
 	var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
 	if c.weight() > 1:
 		var spare := p.shield
-		_hit(p, c.by, 1 if c.weight() == 2 else 2 if c.power == 2 else maxi(1, p.hp - 1), "guard", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, 0, 0, c.power)
+		_hit(p, c.by, 1 if c.weight() == 2 else 2 if c.power == 2 or int(rules.finish) > 0 else maxi(1, p.hp - 1), "guard", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, 0, 0, c.power)
 		if p.alive and not spare: p.open = rules.open
 	else:
 		p.guards += 1
@@ -1921,6 +1941,7 @@ func _strain(p: Player, n: int, by: int) -> void:
 	p.wear = 0
 	p.grab = 0
 	p.open = maxi(p.open, int(rules.crack))
+	p.gap = maxi(p.gap, int(rules.gap))
 	p.grab_cd = int(rules.crack_cd)
 	p.bare = p.grab_cd
 	p.grab_all = p.grab_cd
@@ -2059,7 +2080,7 @@ func _core(c: Core) -> void:
 			var was := level(c.heat)
 			var was_heat := c.heat
 			if duel > 0 and pc and tick - duel < int(rules.last.get("truce", 0)): return      # передышка перед финалом: замах не копится
-			c.heat = mini(cap(), c.heat + int(rules.heat) * int(rules.heat_up[p.up[HEAT]]) * heat_rate() / 10000)
+			c.heat = mini(cap(), c.heat + int(rules.heat) * int(rules.heat_up[p.up[HEAT]]) * heat_rate() / 10000 * (int(rules.heated[1]) if p.heated > 0 else 100) / 100)
 			if p.tired > 0: c.heat = mini(c.heat, maxi(was_heat, int(rules.steps[1])))      # не отдышался: дальше сильного не идёт
 			if pc and level(c.heat) > was: events.append({"e": "ripe", "p": p.id, "x": p.x, "y": p.y, "power": level(c.heat)})
 			if level(c.heat) == 3:
@@ -2411,7 +2432,9 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	p.load_ = -1
 	p.borne = 0
 	p.recover = 0
-	var pay: bool = p.tied > 0 and how in ["fly", "back", "burst", "ram"]
+	var pay: bool = (p.tied > 0 or power >= 2 and exposed(p)) and how in ["fly", "back", "burst", "ram"]
+	if power == 3 and dmg > int(rules.finish) and how in ["fly", "back"] and not exposed(p): dmg = bite(3, false)
+	p.gap = 0
 	p.tied = 0
 	if how in ["fly", "back", "burst", "ram", "guard"]:
 		p.shover = by
@@ -2427,6 +2450,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	dmg = mini(dmg, p.hp - int(p.id == rules.god))
 	p.hp -= dmg
 	if by >= 0 and by != p.id and dmg > 0: p.blame[by] = tick
+	if by >= 0 and by != p.id and power == 1 and how in ["fly", "back"]: players[by].heated = int(rules.heated[0])
 	if p.hp <= 0: force = 2
 	var k: int = rules.knock[force] * 14 / 100          # с торможением 0,86 за тик пролетит ровно столько
 	p.kx = dx * k / 1000

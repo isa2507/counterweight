@@ -67,7 +67,7 @@ var lost_target := 0
 var _target_id := -1
 # ПК: направление/уязвимость соперника наблюдаем с задержкой реакции.
 # Снимок каждые 3 тика, а не чтение только что нажатыx чужих кнопок.
-enum { SX, SY, SVX, SVY, SHP, SSAFE, SHOLD, SHOME, SOPEN, STIED, SRECOVER, SDASH_CD, SSHIELD, SKNOCK, SDASH, SGUARD }
+enum { SX, SY, SVX, SVY, SHP, SSAFE, SHOLD, SHOME, SOPEN, STIED, SRECOVER, SDASH_CD, SSHIELD, SKNOCK, SDASH, SGUARD, SGAP }
 var _frames: Array = []
 var _observed: Array = []
 var _observed_at := -99
@@ -599,7 +599,7 @@ func _look(sim: Weight, p: Weight.Player, foe: Weight.Player, go: Vector2) -> in
 ## Кадры наблюдения для PC. Движение цели оценивается по старой видимой скорости, не по её следующему вводу.
 func _sample(sim: Weight, q: Weight.Player) -> Array:
 	var o := {} if sim.tricks.is_empty() else _fooled(sim, q)      # поверил двойнику: следит за ним
-	return [int(o.x) if o else q.x, int(o.y) if o else q.y, int(o.vx) if o else q.vx, int(o.vy) if o else q.vy, q.hp, q.safe if q.pinned == 0 else 0, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash, int(q.grab > 0)]
+	return [int(o.x) if o else q.x, int(o.y) if o else q.y, int(o.vx) if o else q.vx, int(o.vy) if o else q.vy, q.hp, q.safe if q.pinned == 0 else 0, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash, int(q.grab > 0), q.gap]
 
 func _observe(sim: Weight) -> void:
 	if _frames.is_empty() or sim.tick - int(_frames.back()[0]) >= 3:
@@ -1084,13 +1084,14 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		# Чужое пойманное ядро остаётся исключением: от него надо избавиться.
 		var permitted := not pc or p.core != me or float(load_[lv - 1]) > 0.0 or p.armed > 0
 		sure = sure or p.armed > 0 and (p.trick != Trick.SWAP or p.armed < Trick.ARMED - 45)      # рокировку придержит на миг до верного броска, но не стоит с ней
-		var bite: int = sim.rules.hurt[lv - 1]
+		var gape := maxi(maxi(enemy_open, enemy_tied), _remaining(sim,knowledge,SGAP)) if foe != null else 0      # открыт ещё столько
+		var bite: int = sim.bite(lv, gape > 10) if pc else int(sim.rules.hurt[lv - 1])
 		var signature := not pc or float(load_[2]) < 3.0 or lv >= 3 or p.armed > 0
 		if pc and foe != null:
 			sure = sure or enemy_recover > 4 or enemy_dash_cd > 15 or (_seeks_exchange(sim) and to>=0)
 			# Наказываем видимую уязвимость, но не стираем характер соперника.
 			var finisher := bite >= enemy_hp and not enemy_shield
-			if skill >= 0.65 and permitted and (signature or finisher) and to >= 0 and steady >= 2 and sim.cores[p.core].wound >= sim.rules.wind and enemy_safe < 4 and (enemy_open > 5 or enemy_tied > 8 or enemy_recover > 12 or (enemy_hold and sim.near(p, foe.x, foe.y, 21000))):
+			if skill >= 0.65 and permitted and (signature or finisher) and to >= 0 and steady >= 2 and sim.cores[p.core].wound >= sim.rules.wind and enemy_safe < 4 and (enemy_open > 5 or gape > 10 and lv >= 2 or enemy_tied > 8 or enemy_recover > 12 or (enemy_hold and sim.near(p, foe.x, foe.y, 21000))):
 				_loose()
 				return
 		var patience := 54 if float(load_[2]) >= 3.0 else 30
@@ -1269,6 +1270,8 @@ func _desktop_plan(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 	var weights := PackedFloat32Array([float(load_[0]), 1.7 * float(load_[1]), (0.5 + 1.2 * skill) * float(load_[2]) * DEADLY])
 	var factors := Vector3(1.0, 1.0, 1.0)
 	if enemy_shield or enemy_hp == 1: factors = Vector3(4.0, 1.1, 0.32)
+	elif p.heated > 20: factors = Vector3(0.25, 3.0, 1.2)      # попал лёгким: следующий замах быстрый, пора сильным
+	elif _remaining(sim,state,SGAP) > 24: factors = Vector3(0.5, 3.0, 0.9)      # поверил обману: быстрый сильный успеет
 	elif _remaining(sim,state,SOPEN) > 0 or _remaining(sim,state,STIED) > 8 or _remaining(sim,state,SRECOVER) > 12: factors = Vector3(2.6, 2.0, 0.75)
 	elif bool(state[SHOLD]) and close: factors = Vector3(2.2, 1.3, 0.62)
 	elif _remaining(sim,state,SDASH_CD) <= 4: factors = Vector3(1.9, 1.35, 0.72)
