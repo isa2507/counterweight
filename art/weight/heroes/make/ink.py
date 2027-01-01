@@ -4,7 +4,7 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter as G, distance_transform_edt as E
 K=np.array((22,17,17.)); IV=np.array((236,226,203.))
 BN=(232,222,196); DK=(76,65,59); RU=(176,108,74)
-C=dict(copper=(152,88,60),brass=BN,iron=(160,149,130),mask=BN,steel=BN,lead=DK,canvas=(150,136,116),rubber=DK,glass=(24,18,18),bronze=(108,124,98),cloth=DK,boot=DK,skin=(156,115,88),dark=(20,15,15),eye=(240,226,184),trouser=DK,vest=(150,106,64),shirt=(206,194,168),glove=DK,dial=BN,wood=RU,stripe=BN,leather=(158,96,62),hood=DK,gaunt=BN,plate=BN,coat=(70,58,53),porc=(236,233,224),gold=(192,148,72),plum=(112,62,98),teal=(62,118,120),eye_=(246,238,200))
+C=dict(copper=(152,88,60),brass=BN,iron=(160,149,130),mask=BN,steel=BN,lead=DK,canvas=(150,136,116),rubber=DK,glass=(24,18,18),bronze=(108,124,98),cloth=DK,boot=DK,skin=(156,115,88),dark=(20,15,15),eye=(240,226,184),trouser=DK,vest=(150,106,64),shirt=(206,194,168),glove=DK,dial=BN,wood=RU,stripe=BN,leather=(158,96,62),hood=DK,gaunt=BN,plate=BN,coat=(70,58,53),porc=(236,233,224),gold=(192,148,72),plum=(112,62,98),teal=(62,118,120),eye_=(246,238,200),glow=(250,126,38))
 def ink(path,team,unit,heat=(20,15,15),mask=0):
     k=unit/545; line=12.6*k; ring=8*k
     c,d,i=[np.asarray(Image.open(path+k).convert('RGBA')).astype(np.float32) for k in('_c.png','_d.png','_i.png')]; N=json.load(open(path+'.json')); a=c[...,3]/255; body=(a>.5)&(i[...,3]>127)
@@ -14,9 +14,9 @@ def ink(path,team,unit,heat=(20,15,15),mask=0):
     pal=np.array([team if n=='team' else heat if n=='heat' else C[n] for n in N],np.float32); rgb=pal[mi]; nm=np.array(N)[mi]
     st=nm=='stripe'; rgb=np.where((st&(((yy+xx*.12+w*3)%62)<27))[...,None],np.array((70,64,72.)),rgb)
     metal=np.isin(nm,['copper','brass','iron','steel','bronze','lead'])
-    team_=nm=='team'; rgb=np.where(team_[...,None],rgb*.90,rgb); live=np.isin(nm,['eye','heat','dark']); shine=np.isin(nm,['gold','teal','copper','bronze','iron','lead'])&(s>.93)&~cast; rgb=np.where((cast&~live)[...,None],rgb*np.array((.60,.55,.56)),rgb); rgb=np.where(shine[...,None],np.minimum(255,rgb*1.20+10),rgb); out=rgb.copy(); soft=np.isin(nm,['cloth','boot','trouser','hood','lead','rubber','coat','glove'])
+    team_=nm=='team'; rgb=np.where(team_[...,None],rgb*.90,rgb); live=np.isin(nm,['eye','heat','dark','glow']); shine=np.isin(nm,['gold','teal','copper','bronze','iron','lead'])&(s>.93)&~cast; rgb=np.where((cast&~live)[...,None],rgb*np.array((.60,.55,.56)),rgb); rgb=np.where(shine[...,None],np.minimum(255,rgb*1.20+10),rgb); out=rgb.copy(); soft=np.isin(nm,['cloth','boot','trouser','hood','lead','rubber','coat','glove'])
     ph=((xx*.42+yy*.91)+dep*520*k+w*2.0*k)/(30*k); tri=np.abs(ph%1-.5)*2; easy=np.isin(nm,['porc','eye_','team','steel','mask','dial']); lo=np.where(easy,.20,np.where(soft,.36,.36)); hi=np.where(easy,.56,np.where(soft,.84,.80)); dk=np.clip((hi-s)/(hi-lo),0,1)**.85
-    keep=(nm=='eye')|(nm=='eye_')|(nm=='heat')|(nm=='dial')&(s>.35); out[(tri<dk*1.03-.02)&~keep]=K
+    keep=(nm=='eye')|(nm=='eye_')|(nm=='heat')|(nm=='glow')|(nm=='dial')&(s>.35); out[(tri<dk*1.03-.02)&~keep]=K
     e=np.zeros((H,W),bool); st2=np.zeros((H,W),bool)
     for ax in(0,1): e|=key!=np.roll(key,1,ax); st2|=np.abs(dep-np.roll(dep,1,ax))>.035
     q=E(~(e&~st2)); out[q<line*.36+w*.5*k]=K; q=E(~st2); out[q<line*.50+w*.6*k]=K; out[(nm=='eye')&(q>5*k)]=np.array(C['eye'])

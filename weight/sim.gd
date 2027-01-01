@@ -126,6 +126,7 @@ const RULES := {
 	"press": [100, 120, 140, 160],  # секунды, когда рушатся крайние плиты
 	"fall": 26,                # провалился вместе с плитой: столько тиков цепь тащит на целый пол
 	"limit": 220,
+	"descent": 0,              # зал кампании, считая с первого; 0 - обычный бой
 	"giant": [],               # железный великан: [когда выходит, здоровье, ещё столько за каждого живого, сколько простоит]
 	"omens": [],               # событие арены: [первое, второе], см. Happening
 	"titan": [20 * 60, 64, 72, [2, 3, 5], 5200],      # его ядро у того, кто добил: тиков, % скорости полёта, % шага, сколько снимает по силе, радиус
@@ -395,6 +396,10 @@ class Player:
 	var wear_t := 0           # до возвращения одного
 	var bare := 0             # щит выбит: столько ещё без блока
 	var grab_all := 1         # из скольких тиков эта пауза блока: для дуги на кнопке
+	var mob := -1             # кто это в кампании (Descent.KIND); -1 - обычный боец
+	var full := 0             # сколько было здоровья; 0 - как у всех
+	var wide := 0             # насколько крупнее обычного
+	var armor := false        # пробивается, только пока открыт
 	var gap := 0              # открыт: столько ещё его бьют больнее
 	var heated := 0           # столько ещё следующий замах копится быстрее
 	var fake := -99           # когда сбросил замах правой кнопкой
@@ -555,6 +560,7 @@ var omen: Happening = null    # событие арены, пока оно ид�
 var omens := 0                # сколько уже было
 var boxes: Array = []         # контейнеры крана: Rect2i в клетках, под ними колонны
 const GIANT := 1 << 30        # его бит в Core.watched
+var descent: Descent = null  # зал кампании: кто в нём и что делает
 var giant: Giant = null       # железный великан, пока он на поле
 var tricks: Array = []        # способности на поле, см. Trick
 const BANKER := 9             # черта ядра: рикошет, отскакивает от всего
@@ -626,6 +632,7 @@ func _init(change := {}) -> void:
 		c.y = p.y
 		cores.append(c)
 	_build()
+	if int(rules.descent) > 0: descent = Descent.new(self)
 
 static func spawn_shift(seed_:int) -> int:
 	var slot := posmod(seed_,8)
@@ -1023,6 +1030,7 @@ func step(inp: Array) -> void:
 	_colossus()
 	_omen()
 	_duel()
+	if descent != null: descent.step(self)
 	_end()
 
 ## Крайние плиты краснеют за три секунды и падают разом. Ядра дальше отскакивают от кромки целого пола.
@@ -1628,12 +1636,12 @@ func _apart() -> void:
 		for j in range(i + 1, PLAYERS):
 			var a := players[i]
 			var b := players[j]
-			if not a.alive or not b.alive or a.dash > 0 or b.dash > 0 or a.fall > 0 or b.fall > 0 or not near(a, b.x, b.y, 2 * PR):
+			if not a.alive or not b.alive or a.dash > 0 or b.dash > 0 or a.fall > 0 or b.fall > 0 or not near(a, b.x, b.y, 2 * PR + a.wide + b.wide):
 				continue
 			var dx := b.x - a.x
 			var dy := b.y - a.y
 			var d := maxi(1, root(dx * dx + dy * dy))
-			var k := (2 * PR - d) / 2 + 1
+			var k := (2 * PR + a.wide + b.wide - d) / 2 + 1
 			_walk(a, -dx * k / d, -dy * k / d)
 			_walk(b, dx * k / d, dy * k / d)
 
@@ -1668,8 +1676,8 @@ func yank_targets(c: Core) -> Array[int]:
 		y += dy * v / d
 		for q in players:
 			if q.id == c.id or not q.alive or q.id in targets: continue
-			if q.grab >= step_idx and near(q, x, y, CR + PR + int(rules.grab_reach)) and absi(turn((angle(x - q.x, y - q.y) if pc else angle(-dx, -dy)) - q.face)) <= rules.grab_cone: return targets
-			if q.safe <= step_idx and near(q, x, y, CR + PR): targets.append(q.id)
+			if q.grab >= step_idx and near(q, x, y, CR + PR + q.wide + int(rules.grab_reach)) and absi(turn((angle(x - q.x, y - q.y) if pc else angle(-dx, -dy)) - q.face)) <= rules.grab_cone: return targets
+			if q.safe <= step_idx and near(q, x, y, CR + PR + q.wide): targets.append(q.id)
 	return targets
 
 func _yank(p: Player, c: Core) -> void:
@@ -2382,13 +2390,13 @@ func _touch(c: Core) -> void:
 		if p.mirror > 0 and near(p, c.x, c.y, girth(c) + PR + 2500):
 			Trick.reflect(self, p, c)
 			return
-		if p.grab > 0 and near(p, c.x, c.y, girth(c) + PR + int(rules.grab_reach)):
+		if p.grab > 0 and near(p, c.x, c.y, girth(c) + PR + p.wide + int(rules.grab_reach)):
 			if absi(turn(guard_angle(p, c) - p.face)) <= rules.grab_cone:
 				if rules.block and not precise_catch(p, c): _guard(p, c)
 				else: _catch(p, c)
 				return
 			p.side = true
-		if not bare(p) or not near(p, c.x, c.y, girth(c) + PR):
+		if not bare(p) or not near(p, c.x, c.y, girth(c) + PR + p.wide):
 			continue
 		if c.state == BACK:
 			if c.hurt.has(p.id): continue
@@ -2414,6 +2422,8 @@ func _touch(c: Core) -> void:
 	_rest(c)
 
 func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0, power := 0) -> void:
+	if descent != null and descent.soak(self, p, by, how): return
+	var winding := p.core == p.id and cores[p.core].wound >= 8
 	if power == 0: power = clampi(dmg, 1, 3)
 	var again := p.pinned > 0                      # второй удар связки «об стену»: какой бы ни был, снимает одно
 	if again:
@@ -2469,6 +2479,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 		else: _land(c)
 	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": power, "how": how, "x": x, "y": y, "dx": dx, "dy": dy, "bank": bank, "broke": broke, "pay": pay, "again": again, "kill": p.hp <= 0})
 	if p.hp <= 0: _fell(p, by)
+	elif descent != null: descent.struck(p, winding)
 
 ## Огонь догорел: минус один. Ни замаха, ни щита не сбивает и передышки не даёт.
 func _sear(p: Player, by: int) -> void:
@@ -2854,6 +2865,12 @@ func _end() -> void:
 		if not p.alive and c.by == p.id and c.state != LIE and not c.hits():
 			c.state = LIE
 			c.heat = 0
+	if descent != null:
+		if players[0].alive and not descent.done: return
+		over = true
+		winner = 0 if players[0].alive else -1
+		players[0].place = 1 if players[0].alive else 2
+		return
 	var left := players.filter(func(p): return p.alive)
 	if left.size() > 1 and tick < rules.limit * TPS:
 		return

@@ -14,7 +14,14 @@ const WHO := [
 	{"name": "Фарфор", "file": "porc", "ball": "Белый колокол", "price": 400, "of": 0, "say": "Колокол разбился, его склеили золотом"},
 	{"name": "Шут", "file": "jester", "ball": "Бубенец", "price": 400, "of": 0, "say": "Колпак с бубенцами, самый большой на цепи"},
 	{"name": "Буй", "file": "buoy", "ball": "Поплавок", "price": 400, "of": 0, "say": "Полосатый буй с фонарём, видно издалека"},
+	# дальше не продаются: хозяин Котельной и его подручные, выходят в кампании. Ядро хозяина - награда за победу над ним
+	{"name": "Литейщик", "file": "founder", "ball": "Ковш", "price": 0, "of": -1, "say": "Ковш расплава вместо головы"},
+	{"name": "Кочегар", "file": "stoker", "ball": "Уголь", "price": 0, "of": -1, "say": "Угольное ведро на голове"},
+	{"name": "Заслонка", "file": "gate", "ball": "Дверца", "price": 0, "of": -1, "say": "Печная дверца вместо лица"},
+	{"name": "Молотобоец", "file": "smith", "ball": "Боёк", "price": 0, "of": -1, "say": "Наковальня на плечах"},
 ]
+const SOLD := 8                       # столько персонажей у игрока, остальные строки - враги
+const LADLE := 8                      # ядро Литейщика: единственное, которое не купить
 enum { STAND, RUN_A, RUN_B, HOLD, THROW, STRIKE, GUARD, BALL }
 const SIDES := 24
 const TURN := TAU / SIDES
@@ -79,7 +86,7 @@ static func shot(l: CanvasItem, i: int, at: Vector2, r: float, tint := Color.WHI
 static func cast(mine: int, who: Array) -> Array:
 	var out: Array = [mine]
 	for i: int in who: out.append(i if i >= 0 and not out.has(i) else -1)
-	var spare := range(WHO.size()).filter(func(i: int) -> bool: return not out.has(i))
+	var spare := range(SOLD).filter(func(i: int) -> bool: return not out.has(i))
 	for n in out.size():
-		if out[n] < 0: out[n] = spare.pop_front() if not spare.is_empty() else n % WHO.size()
+		if out[n] < 0: out[n] = spare.pop_front() if not spare.is_empty() else n % SOLD
 	return out

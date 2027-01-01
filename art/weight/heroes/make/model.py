@@ -55,7 +55,7 @@ POSE=dict(                                          # локоть и кулак
     derzhit=(((-.96,-.32,1.08),(-.36,-1.06,1.12)),((.96,-.38,1.12),(.30,-1.20,1.18))),
     udar=(((-1.04,.16,1.05),(-1.12,-.44,1.00)),((.84,-.72,1.15),(.38,-1.46,1.15))),
     blok=(((-1.00,-.34,1.08),(-.46,-1.04,1.12)),((1.00,-.34,1.08),(.46,-1.04,1.12))))
-FISTS=dict(ringer=('gaunt',)*2,diver=('copper',)*2,clock=('gaunt',)*2,saw=('leather',)*2,convict=('skin',)*2,porc=('porc',)*2,jester=('teal','plum'),buoy=('canvas',)*2)
+FISTS=dict(ringer=('gaunt',)*2,diver=('copper',)*2,clock=('gaunt',)*2,saw=('leather',)*2,convict=('skin',)*2,porc=('porc',)*2,jester=('teal','plum'),buoy=('canvas',)*2,stoker=('skin',)*2,gate=('iron',)*2,smith=('leather',)*2,founder=('gaunt',)*2)
 def arms(m,glove,left=None,right=None,r=.17,g=.25):
     TORSO[0]=True; M2=m if isinstance(m,tuple) else (m,m); G2=glove if isinstance(glove,tuple) else (glove,glove)
     r,g=.17,.25; left,right=POSE[os.environ.get('POSE','stoit')]
@@ -79,6 +79,13 @@ def ell_(s,q):                                      # плечи у каждог
         a,b_=('plum','teal') if q<0 else('teal','plum'); ball(c+V((q*.10,-.02,-.05)),.36,a,(1.05,1.1,.80))
         tor(c+V((q*.22,-.02,-.12)),.30,.05,'gold',(0,q*.9,0))
     if WHO=='buoy': ball(c,.32,'teal',(1.05,1.1,.70),(0,q*.5,0)); tor(c+V((q*.07,0,-.05)),.31,.055,'steel',(0,q*.8,0))
+    if WHO=='stoker': ball(c,.27,'dark',(1.05,1.1,.60),(0,q*.55,0))                                         # кочегар: тряпка на плече
+    if WHO=='gate':                                  # заслонка: чугунная плита на каждом плече
+        box(c+V((q*.14,-.02,.06)),(.52,.66,.14),'iron',(0,q*.45,0),.04)
+        for y in(-.24,.22): ball(c+V((q*.20,y,.14)),.06,'brass')
+    if WHO=='smith' and q>0: ball(c,.36,'plate',(1.1,1.15,.65),(0,q*.5,0)); tor(c+V((q*.06,0,-.06)),.36,.05,'dark',(0,q*.6,0))      # молотобоец: железо на одном плече
+    if WHO=='founder':                               # литейщик: труба с жаром на каждом плече
+        cyl(c+V((q*.10,.10,-.10)),c+V((q*.20,.16,.46)),.31,'iron',.25); tor(c+V((q*.20,.16,.46)),.25,.06,'copper'); cyl(c+V((q*.20,.16,.42)),c+V((q*.20,.16,.47)),.21,'glow',.21)
 def sleeve(s,e,h,q,r):                              # что надето на руку поверх рукава
     d=(h-e).normalized(); u=(e-s).normalized(); rot=lambda n:V((0,0,1)).rotation_difference(n).to_euler()
     if WHO=='ringer': cyl(e-d*.04,e.lerp(h,.62),r*1.05,'cloth',r*1.75)                                     # широкий рясный рукав
@@ -97,6 +104,12 @@ def sleeve(s,e,h,q,r):                              # что надето на �
     if WHO=='buoy':
         for k in(.25,.62): cyl(s.lerp(e,k),s.lerp(e,k+.20),r+.045,'steel',r+.04)
         for k in(.08,.40): cyl(e.lerp(h,k),e.lerp(h,k+.17),r+.03,'steel',r+.03)
+    if WHO=='stoker':
+        for k in(.55,.75): tor(e.lerp(h,k),r+.02,.05,'canvas',rot(d))
+    if WHO=='gate': cyl(e.lerp(h,.10),e.lerp(h,.74),r*1.35,'iron',r*1.55); cyl(s.lerp(e,.35),s.lerp(e,.80),r+.05,'dark',r+.05)
+    if WHO=='smith': cyl(e.lerp(h,.20),e.lerp(h,.72),r*1.30,'leather',r*1.45); tor(e.lerp(h,.72),r*1.45,.04,'brass',rot(d))
+    if WHO=='founder':
+        cyl(e.lerp(h,.06),e.lerp(h,.80),r*1.35,'copper',r*1.85); tor(e.lerp(h,.80),r*1.85,.05,'iron',rot(d)); cyl(s.lerp(e,.45),s.lerp(e,.85),r+.06,'iron',r+.06)
 def rags(m='coat',z=1.40,l=1.05,w=.70,a0=-1.75,a1=1.75):   # рваный плащ вокруг спины и боков
     def f(u,v):
         a=lerp(a0,a1,u)+math.pi; R=lerp(.50,w*1.18,v**.8)+.05*math.sin(u*31)*v; tear=(.20*abs(math.sin(u*19+1))+.13*abs(math.sin(u*47)))*(max(0,v-.78)/.22)
@@ -239,9 +252,57 @@ def saw():
     sheet(eye,'dark',24,4,.04)
     for q in(-1,1): ball((q*.25,-.855,2.12),.06,'eye')
     blade((0,.10,2.46),(1,0,0),.62,11,'copper',1.30,.24)
-# ---- ядра
-TILT=float(os.environ.get('TILT','58'))              # наклон колокола: в бою 58, на портрете висит почти прямо
 C0=V((0,0,.85))
+# ---- подручные котельной и первый босс
+def stoker():                                       # Кочегар: угольное ведро на голове, прорезь, дужка
+    legs('trouser','boot'); trunk('canvas',.58,.46); arms('skin','skin'); scarf('dark'); box((0,-.48,.92),(.60,.08,.70),'leather',bev=.05)
+    lathe([(.0,2.78),(.50,2.78),(.54,2.72),(.74,1.70),(.79,1.64)],'iron'); tor((0,0,1.66),.78,.06,'iron'); tor((0,0,2.74),.52,.05,'iron')
+    def slit(u,v): a=lerp(-.62,.62,u); R=.71; return (math.sin(a)*R,-math.cos(a)*R-.02,lerp(2.22,2.02,v))
+    sheet(slit,'dark',20,4,.05)
+    for q in(-1,1): ball((q*.22,-.74,2.12),.06,'eye')
+    tube([(-.78,.02,1.90),(-.86,.34,2.30),(-.44,.62,2.86),(.0,.70,3.00),(.44,.62,2.86),(.86,.34,2.30),(.78,.02,1.90)],.045,'dark')
+def gate():                                         # Заслонка: печная дверца вместо лица и две на плечах
+    legs('trouser','boot'); trunk('iron',.68,.52); arms('cloth','cloth'); cap2('team',.1,.9,.80,0,None,1.0)
+    c=V((0,-.02,2.14)); box(c,(1.34,.96,1.10),'iron',bev=.10); box(c+V((0,-.50,.0)),(1.10,.10,.86),'plate',bev=.06)
+    for k in(-1,0,1): box(c+V((0,-.57,k*.24)),(.78,.05,.11),'dark',bev=.02)
+    for q in(-1,1): ball(c+V((q*.20,-.60,.0)),.055,'eye'); cyl(c+V((q*.60,-.50,-.34)),c+V((q*.60,-.50,.34)),.09,'copper'); ball(c+V((q*.52,.30,.55)),.08,'brass'); ball(c+V((q*.52,-.30,.55)),.08,'brass')
+    cyl(c+V((-.44,0,.58)),c+V((.44,0,.58)),.07,'copper')
+def smith():                                        # Молотобоец: наковальня на плечах, рог вперёд
+    legs('trouser','boot'); trunk('skin',.68,.52); arms('skin','skin'); box((0,-.50,.94),(.74,.08,.80),'leather',bev=.05); tube([(-.62,-.05,1.36),(-.10,-.46,1.32),(.40,-.42,.90)],.09,'dark'); cap2('team',.0,.55,.95,0,None,1.1)
+    c=V((0,.0,2.16)); box(c+V((0,.06,-.30)),(.62,.66,.44),'plate',bev=.08); box(c+V((0,.14,.16)),(1.02,1.10,.42),'plate',bev=.07)
+    horn([(0,-.36,2.32),(0,-.70,2.34),(0,-1.02,2.42),(0,-1.16,2.50)],[.30,.24,.13,.03],'plate'); box(c+V((.26,.46,.385)),(.18,.18,.04),'dark',bev=.01); box(c+V((-.24,.50,.385)),(.12,.12,.04),'dark',bev=.01)
+    for q in(-1,1): ball((q*.20,-.36,1.92),.06,'eye'); tor((q*.56,.16,2.0),.13,.045,'iron',(0,math.pi/2,0))
+def founder():                                      # Литейщик: ковш с расплавом вместо головы, видно сверху
+    legs('coat','boot'); trunk('leather',.74,.58); arms('coat','coat'); rags('coat',l=1.25,w=.84); cap2('team',0,.44,1.0,3,None,1.25); cap2('team',.56,1,1.0,3,None,1.25)
+    box((0,-.56,.96),(.70,.10,.80),'iron',bev=.06)
+    for k in range(4): box((0,-.63,.70+k*.17),(.48,.04,.07),'glow',bev=.01)
+    lathe([(.0,1.52),(.50,1.54),(.66,1.72),(.78,2.20),(.86,2.60)],'iron'); tor((0,0,2.60),.87,.10,'copper'); tor((0,0,2.14),.79,.05,'copper'); cyl((0,0,2.46),(0,0,2.50),.80,'glow',.80,48)
+    for i in range(7): t=i*math.tau/7+.45; d=V((math.sin(t),-math.cos(t),0)); cyl(d*.88+V((0,0,2.60)),d*.98+V((0,0,2.98)),.13,'iron',.03,12)
+    horn([(0,-.80,2.56),(0,-1.02,2.58),(0,-1.20,2.50)],[.26,.20,.13],'iron')
+    def slit(u,v): a=lerp(-.70,.70,u); R=.80; return (math.sin(a)*R,-math.cos(a)*R-.03,lerp(2.18,1.98,v)+.07*abs(a))
+    sheet(slit,'dark',20,4,.05)
+    for q in(-1,1): ball((q*.27,-.84,2.09),.07,'eye')
+# ---- ядра
+def b_coal():                                       # комок угля: гранёный, в трещинах жар
+    random.seed(4); ball(C0,.60,'heat')
+    for i in range(17):
+        z=1-2*(i+.5)/17; a=i*2.4; d=V((math.cos(a)*math.sqrt(1-z*z),math.sin(a)*math.sqrt(1-z*z),z)); box(C0+d*.47,(.42,.40,.36),'iron' if i%3 else 'lead',(random.random()*3,random.random()*3,random.random()*3),.07)
+    eyelet(.66); tie(V(C0)+V((0,.56,.06)),.24,(math.radians(80),0,0))
+def b_gate():                                       # чугунная гиря-дверца: плита с решёткой, за ней жар
+    box(C0,(1.06,1.00,.62),'iron',bev=.10); box(C0+V((0,0,.32)),(.78,.70,.06),'heat',bev=.02)
+    for k in(-1,0,1): box(C0+V((k*.24,0,.37)),(.10,.78,.08),'dark',bev=.02)
+    for x in(-1,1):
+        for y in(-1,1): ball(C0+V((x*.43,y*.40,.32)),.07,'brass')
+    eyelet(.60); tie(V(C0)+V((0,.58,.06)),.24,(math.radians(80),0,0))
+def b_anvil():                                      # боёк кувалды
+    box(C0,(1.36,.66,.66),'plate',bev=.12); box(C0,(.50,.74,.74),'copper',bev=.05)
+    for q in(-1,1): cyl(C0+V((q*.66,0,0)),C0+V((q*.72,0,0)),.27,'heat',.27); tor(C0+V((q*.62,0,0)),.33,.06,'dark',(0,math.pi/2,0))
+    eyelet(.50); tie(V(C0)+V((0,.46,.06)),.24,(math.radians(80),0,0))
+def b_ladle():                                      # ковш с расплавом
+    lathe([(.0,.30),(.42,.32),(.56,.50),(.68,1.10),(.72,1.20)],'iron'); tor((0,0,1.20),.72,.085,'copper'); tor((0,0,.72),.62,.05,'copper'); cyl((0,0,1.08),(0,0,1.12),.66,'glow',.66,48); cyl((0,0,1.10),(0,0,1.13),.50,'heat',.50,48)
+    for q in(-1,1): cyl((q*.66,0,.95),(q*.90,0,.95),.10,'copper')
+    horn([(0,-.66,1.16),(0,-.86,1.18),(0,-.98,1.12)],[.20,.15,.10],'iron'); eyelet(.72); tie(V(C0)+V((0,.64,.06)),.25,(math.radians(80),0,0))
+TILT=float(os.environ.get('TILT','58'))              # наклон колокола: в бою 58, на портрете висит почти прямо
 def eyelet(y,z=.85): box((0,y-.05,z),(.34,.20,.26),'iron',bev=.05); tor((0,y+.13,z),.15,.06,'iron')
 def port(p,n,R,rim='brass'):
     n=V(n).normalized(); p=V(p); cyl(p-n*.06,p+n*.06,R+.09,rim,R+.06); cyl(p,p+n*.075,R,'heat',R)
@@ -300,7 +361,7 @@ def flap(l=.62,w=.19):
     def f(u,v): x=(u-.5)*2*lerp(w,w*1.25,v); return (x,-.50-.10*v+.03*math.sin(u*9),.98-l*v+(.06*abs(math.sin(u*9)) if v>.94 else 0))
     sheet(f,'team')
 globals()[WHO if WHO.startswith('b_') else FAM]()
-if FAM!='ringer' and not WHO.startswith('b_'): flap()
+if FAM not in('ringer','founder') and not WHO.startswith('b_'): flap()
 if WHO in('ringer','porc'):
     def f(u,v): return ((u-.5)*lerp(.40,.52,v),-(lerp(.56,.70,v)+.02*math.sin(u*9)),1.02-.80*v)
     sheet(f,'team')

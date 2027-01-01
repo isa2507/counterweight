@@ -66,6 +66,8 @@ var taken := [0, 0, 0, 0, 0, 0, 0, 0] # сколько раз ты выбил к
 var lost := [0, 0, 0, 0, 0, 0, 0, 0]  # сколько раз каждый выбил тебя
 var hero := 0                         # каким персонажем выходишь: Heroes.WHO
 var ball := 0                         # и чьё ядро на цепи
+var deep := 0                         # кампания: сколько залов Котельной пройдено за один спуск
+var sunk := 0                         # и сколько раз побеждён Литейщик
 var coins := 0                        # гири
 var drill := false                    # разминку прошёл
 var dash := false                     # знает про рывок и новый отбив: прошёл разминку 11-й версии или видел подсказки
@@ -99,8 +101,23 @@ func floor_() -> int: return RANKS[rank][0]
 
 func top() -> int: return RANKS[rank + 1][0] if rank + 1 < RANKS.size() else -1
 
+## Спуск окончен: rooms - сколько залов пройдено. Возвращает, что за это дали.
+const SUNK_FIRST := 150
+const SUNK_NEXT := 20
+func delve(rooms: int) -> Dictionary:
+	var best := rooms > deep
+	deep = maxi(deep, rooms)
+	var won := rooms == Descent.ROOMS.size()
+	var got := 0
+	if won:
+		got = SUNK_FIRST if sunk == 0 else SUNK_NEXT
+		sunk += 1
+		coins += got
+	save()
+	return {"rooms": rooms, "won": won, "first": won and sunk == 1, "coins": got, "best": best}
+
 func has_hero(i: int) -> bool: return Heroes.price(i) == 0 or has_skin("hero", i)
-func has_ball(i: int) -> bool: return has_hero(i)      # ядро приходит вместе с персонажем
+func has_ball(i: int) -> bool: return (sunk > 0 or full or all) if i == Heroes.LADLE else has_hero(i)      # ядро приходит вместе с персонажем
 func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkins.id("hero", i))
 func has_trick(i: int) -> bool: return i >= 0 and has_skin("trick", i)
 func has_skin(kind: String, i: int) -> bool: return all or full or skins.has(WeightSkins.id(kind, i))
@@ -257,7 +274,7 @@ func buy_trick(i: int) -> bool:
 
 ## Купить персонажа или скин. Скин надевается и без самого персонажа: он сам по себе целый облик.
 func buy(i: int) -> bool:
-	if i < 0 or i >= Heroes.WHO.size() or bought(i) or coins < Heroes.price(i): return false
+	if i < 0 or i >= Heroes.SOLD or bought(i) or coins < Heroes.price(i): return false
 	coins -= Heroes.price(i)
 	skins.append(WeightSkins.id("hero", i))
 	hero = i
@@ -293,7 +310,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught"]
+const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught", "deep", "sunk"]
 
 func pack() -> String:
 	var d := {}
@@ -350,8 +367,10 @@ func unpack(t: String) -> bool:
 	if not d.has("shop"): shop = old_rank >= 3           # запись версии 5
 	if not d.has("hearth"): hearth = true            # запись до версии 20
 	foe = clampi(foe, -1, RIVALS.size() - 1)
-	hero = clampi(hero, 0, Heroes.WHO.size() - 1)
-	ball = clampi(ball, 0, Heroes.WHO.size() - 1)
+	hero = clampi(hero, 0, Heroes.SOLD - 1)
+	deep = clampi(deep, 0, Descent.ROOMS.size())
+	sunk = maxi(0, sunk)
+	ball = clampi(ball, 0, Heroes.LADLE)
 	coins = clampi(coins, 0, 9999999)
 	arena = HOME[league(rank)]
 	for i in taken.size(): taken[i] = maxi(0, taken[i])

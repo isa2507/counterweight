@@ -163,6 +163,9 @@ func _disc(at: Vector2, r: float, col: Color) -> void: WeightView.disc(on_, h.at
 func _clock(at: Vector2, sec: int) -> void: _text(h.bold, at, "%d:%02d" % [sec / 60, sec % 60], 26, BONE, 0, 8)
 
 func _strip(s: Vector2) -> void:
+	if h.sim.descent != null:
+		_delve(s)
+		return
 	var n := h.sim.PLAYERS
 	var r := 19.0 if n > 4 else 25.0
 	var each := r * 2.0 + 11.0
@@ -176,6 +179,41 @@ func _strip(s: Vector2) -> void:
 	_boss(s)
 	_alarm(s)
 	for i in n: face(i, Vector2(x + 96.0 + each * (i + 0.5), 14.0 + r), r, not h.sim.rules.block)      # здоровье у каждого над головой, здесь только кто жив
+
+## Кампания: часы и цепь залов, у последнего под ними здоровье хозяина с засечками, где он меняется.
+var master_ := 1.0
+func _delve(s: Vector2) -> void:
+	var d := h.sim.descent
+	var mid := s.x / 2
+	high.draw_rect(Rect2(mid - 148, 14, 84, 34), INK)
+	_clock(Vector2(mid - 106, 31), h.sim.tick / Weight.TPS)
+	on_.draw_line(Vector2(mid - 34, 31), Vector2(mid + 130, 31), INK, 9.0)
+	on_.draw_line(Vector2(mid - 34, 31), Vector2(mid + 130, 31), Color("8d8479"), 4.0)
+	for n in Descent.ROOMS.size():
+		var at := Vector2(mid - 34 + n * 54.0, 31)
+		var r := 21.0 if n == 3 else 16.0
+		_disc(at, r + 3.0, INK)
+		Heroes.face(on_, [9, 10, 11, 8][n], at, r, Color.WHITE if n == d.room else Color(0.42, 0.40, 0.42))
+		if n == d.room: WeightView.hoop(on_, h.atlas, at, r + 2.0, BONE, true)
+		if n < d.room:
+			for w: Array in [[7.0, INK], [3.5, Color("e2502c")]]:
+				on_.draw_line(at - Vector2(10, 10), at + Vector2(10, 10), w[1], w[0], true)
+				on_.draw_line(at + Vector2(10, -10), at + Vector2(-10, 10), w[1], w[0], true)
+	if d.boss < 0 or not h.sim.players[d.boss].alive:
+		if h.tip != "": _text(h.bold, Vector2(mid, 70), h.tip, 18, BONE, 0, 8)
+		return
+	var p := h.sim.players[d.boss]
+	var part := p.hp / float(p.full)
+	master_ = 1.0 if h.sim.tick < 5 else maxf(part, master_ - 0.006)
+	var w := minf(560.0, s.x * 0.46)
+	var bar := Rect2(mid - w / 2, 66, w, 18)
+	on_.draw_rect(bar.grow(5.0), INK)
+	on_.draw_rect(bar, Color("4a4043"))
+	on_.draw_rect(Rect2(bar.position, Vector2(w * master_, 18)), Color("fff6e6"))
+	on_.draw_rect(Rect2(bar.position, Vector2(w * part, 18)), WeightView.GAPE if h.sim.exposed(p) else Color("c2453c"))
+	for k in range(1, p.full): on_.draw_rect(Rect2(bar.position + Vector2(w * k / p.full - 1.0, 0), Vector2(2, 18)), Color(INK, 0.45))
+	for k in [1, 2]: on_.draw_rect(Rect2(bar.position + Vector2(w * k / 3.0 - 2.5, -4), Vector2(5, 26)), INK)
+	_text(h.bold, Vector2(mid, 100), "Литейщик открыт" if h.sim.exposed(p) else "Литейщик в броне", 17, WeightView.GAPE if h.sim.exposed(p) else BONE, 0, 8)
 
 ## Голова великана с листа его частей.
 func _iron(at: Vector2, r: float, a := 1.0) -> void:

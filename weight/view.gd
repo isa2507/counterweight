@@ -4,7 +4,9 @@ extends Node2D
 ## Все спрайты в одном атласе (art/weight/bake.js), размеры в клетках поля.
 
 ## Жаркие цвета отданы удару, поэтому бойцы холодные: синий (ты), зелёный, лимонный, лиловый.
-const TEAM: Array[Color] = [Color("4aa3ff"), Color("55c48c"), Color("d6d257"), Color("b487f2"), Color("e4e0d8"), Color("e986c4"), Color("35c6cc"), Color("a98f6e")]
+const CREW: Array[Color] = [Color("4aa3ff"), Color("55c48c"), Color("d6d257"), Color("b487f2"), Color("e4e0d8"), Color("e986c4"), Color("35c6cc"), Color("a98f6e")]
+const FOE := Color("a33a3e")          # в кампании все враги одного цвета
+static var TEAM: Array[Color] = CREW.duplicate()
 const BONE := Color("efe6d8")
 const EMBER := Color("ff7a45")
 enum { SHADOW, BODY, FIST, HORN, GRILL, BELL, WEDGE, SLIT, ARMOR, GAP, CORE, CRACKS, RIM, GLOW, SPARK, RING, SMOKE, SHARD, SCAR, SPEED, HEAT, PLATE, SOCKET, WALL, FLAME, CHEVRON, SOLID, UNDER, PILLAR, CRATE_A, CRATE_B, IRON, BOILER, BOILING, LINKS, SHIELD, GRATE, CHIP, JET, DOME, PUMP, SLOTS, VALVE, SPIKE, GEAR, ANVIL, ANCHOR, RIBS, THORN, STONE, FACET, LOCKED, CHEST, MOOR, WATER,
@@ -126,7 +128,7 @@ static func sheet(name: String) -> Texture2D:
 ## Разбирают их фоновые потоки, по четыре сразу; меню за один вызов забирает один готовый и не замирает.
 static func spare() -> bool:
 	var names: Array[String] = []
-	for i in Heroes.WHO.size(): names.append_array(Heroes.sheets(i))
+	for i in Heroes.SOLD: names.append_array(Heroes.sheets(i))
 	for w: Dictionary in Heroes.WHO: names.append("poster/hero_" + w.file)
 	for n in 5 if PC else 0: names.append_array(["rich/pol_%d" % n, "rich/ab_%d" % n, "rich/kit_%d" % n])
 	var threads := OS.has_feature("threads")
@@ -195,8 +197,10 @@ func end_match() -> void:
 
 func start(s: Weight) -> void:
 	sim = s
+	for i in TEAM.size(): TEAM[i] = FOE if s.descent != null and i > 0 else CREW[i]
+	if s.descent != null: for i in range(1, s.PLAYERS): _dress(i)
 	for l in layers.values(): l.paint_enabled = true
-	while cast.size() < s.PLAYERS: cast.append(cast.size() % Heroes.WHO.size())
+	while cast.size() < s.PLAYERS: cast.append(cast.size() % Heroes.SOLD)
 	while balls.size() < s.PLAYERS: balls.append(cast[balls.size()])
 	poses.clear()
 	for i in s.PLAYERS: poses.append([Heroes.STAND, 99, 99])
@@ -462,6 +466,10 @@ func _react() -> void:                           # громко звучит т�
 					punch_at = at
 				if e.left == 0: dim = maxf(dim, 1.0 if mine else 0.4)
 			"spent": _shards(at if at != Vector2.ZERO else cur[e.p], 5, TINT[Ring.TOOL + e.kind], Vector2.from_angle(randf() * TAU))
+			"rise" when sim.descent != null and e.p != me: _dress(e.p)
+			"clank", "broke":
+				_spray(Vector2(e.x, e.y) / Weight.U, 9 if e.e == "clank" else 24, 7.0, BONE)
+				if e.e == "broke": _ring(Vector2(e.x, e.y) / Weight.U, 2.6, GAPE, 0.4)
 			"rise":                                    # выбитый вернулся
 				prev[e.p] = cur[e.p]
 				prev[sim.PLAYERS + e.p] = cur[sim.PLAYERS + e.p]
@@ -1074,6 +1082,7 @@ func _paint_ground(l: Node2D) -> void:
 
 ## Всё, что предупреждает: свет от ядер эти цвета не меняет.
 func _paint_signals(l: Node2D) -> void:
+	if sim.descent != null: _melt(l)
 	for i: int in sim.grates:                        # решётка: краснеет от щелей к краям, за миг до пара горит целиком
 		if sim.cells[i] != Weight.FREE: continue
 		var v := sim.vent(i)
@@ -1439,12 +1448,12 @@ func _paint_signs(l: Node2D) -> void:
 			for n in 4:
 				var a := n * PI / 2 + PI / 4
 				var d := Vector2.from_angle(a)
-				var at := pos(p.id) + d * (0.86 + 0.12 * pulse(16.0))
+				var at := pos(p.id) + d * (0.86 * bulk(p.id) + 0.12 * pulse(16.0))
 				var e := d.orthogonal()
 				l.draw_primitive(PackedVector2Array([at - d * 0.13, at + d * 0.45 + e * 0.30, at + d * 0.45 - e * 0.30]), PackedColorArray([INK_]), PackedVector2Array())
 				l.draw_primitive(PackedVector2Array([at, at + d * 0.38 + e * 0.19, at + d * 0.38 - e * 0.19]), PackedColorArray([GAPE]), PackedVector2Array())
-			arc(l, pos(p.id), 0.74, 0, TAU, INK_, 0.15, 28)
-			arc(l, pos(p.id), 0.74, -PI / 2, -PI / 2 + TAU * k, GAPE, 0.08, 28)
+			arc(l, pos(p.id), 0.74 * bulk(p.id), 0, TAU, INK_, 0.15, 28)
+			arc(l, pos(p.id), 0.74 * bulk(p.id), -PI / 2, -PI / 2 + TAU * k, GAPE, 0.08, 28)
 	for p in sim.players:                            # на цепи ядро великана: светлая дуга тает двадцать секунд
 		if not p.alive or p.titan <= 0: continue
 		l.draw_set_transform(Vector2.ZERO)
@@ -1499,7 +1508,7 @@ func _aegis(l: Node2D, p: Weight.Player) -> void:
 	var a := (gaze.angle() if p.id == me and gaze.is_finite() else turned[p.id]) as float
 	var half := float(sim.rules.grab_cone) * TAU / Weight.N
 	var now := p.grab > int(sim.rules.grab) - int(sim.rules.catch_ticks[0])
-	var r: float = 0.74 + 0.05 * parry[p.id] - (0.14 if p.punch > 0 else 0.0)      # перед толчком щит отводят назад
+	var r: float = 0.74 * bulk(p.id) + 0.05 * parry[p.id] - (0.14 if p.punch > 0 else 0.0)      # перед толчком щит отводят назад
 	var most: int = maxi(1, sim.rules.guard_max)
 	var left := most - p.wear
 	l.draw_set_transform(Vector2.ZERO)
@@ -1515,12 +1524,13 @@ func _aegis(l: Node2D, p: Weight.Player) -> void:
 
 ## Полоска здоровья над бойцом: по делению на удар, цвет бойца.
 func _bars(l: Node2D) -> void:
-	var n := int(sim.rules.hp)
 	l.draw_set_transform(Vector2.ZERO)
 	var who := []
 	for p in sim.players: if p.alive and p.fall == 0: who.append([p.id, pos(p.id)])
 	for q: Array in who + magic.doubles():            # у двойника полоска как у хозяина
 		var p := sim.players[q[0]]
+		if p.id > 0 and sim.descent != null and p.id == sim.descent.boss: continue      # у босса полоса под часами
+		var n: int = p.full if p.full > 0 else int(sim.rules.hp)
 		var wide := 1.24 if p.id == me else 1.06
 		var high := 0.15 if p.id == me else 0.13
 		var at: Vector2 = q[1] + Vector2(-wide / 2, -1.08 - high)
@@ -1531,10 +1541,44 @@ func _bars(l: Node2D) -> void:
 		var w := wide / n
 		for k in n:
 			var r := Rect2(at + Vector2(k * w + 0.012, 0), Vector2(w - 0.024, high))
+			if n < 5: r.size.x = minf(r.size.x, 0.36)      # у слабого врага делений мало, но они не длиннее обычных
 			if k < p.hp: l.draw_rect(r, col.lerp(Color.WHITE, flash[p.id]))
 			elif k < ebb[p.id]: l.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(ebb[p.id] - k, 0, 1), high)), Color("fff6e6"))
 			else: l.draw_rect(r, Color("4a4143"))
 		_plates(l, p, at + Vector2(0, high + 0.075), wide)
+
+## Насколько боец крупнее обычного на экране.
+func bulk(i: int) -> float: return 1.0 + sim.players[i].wide / 4000.0
+## Кампания: в место вошёл новый враг.
+func _dress(i: int) -> void:
+	var p := sim.players[i]
+	if p.mob < 0: return
+	while cast.size() <= i: cast.append(0)
+	while balls.size() <= i: balls.append(0)
+	cast[i] = Descent.KIND[p.mob].look
+	balls[i] = cast[i]
+	if i < ebb.size(): ebb[i] = float(p.hp)
+
+## Расплав: сначала видно, куда выльется, потом лужа остывает от края.
+func _melt(l: Node2D) -> void:
+	for q: Dictionary in sim.descent.pools:
+		var at := Vector2(q.x, q.y) / Weight.U
+		var r: float = Descent.POOL_R / float(Weight.U)
+		l.draw_set_transform(Vector2.ZERO)
+		if q.t < 0:
+			var k: float = 1.0 + q.t / float(Descent.POOL_WARN)
+			disc(l, atlas, at, r, Color(0.95, 0.24, 0.08, 0.16 + 0.14 * k))
+			disc(l, atlas, at, r * k, Color(1.0, 0.42, 0.10, 0.34))
+			hoop(l, atlas, at, r, Color("ff5a2c"), true)
+			continue
+		var left: float = clampf((Descent.POOL_LIFE - q.t) / 60.0, 0.0, 1.0)
+		var on: float = minf(1.0, q.t / 7.0)
+		disc(l, atlas, at, r * on, Color(0.08, 0.05, 0.05, 0.92 * left))
+		disc(l, atlas, at, r * 0.90 * on, Color(Color("e8561c"), left))
+		for n in 5:
+			var a: float = n * TAU / 5 + q.x * 0.001 + clock * 0.25
+			disc(l, atlas, at + Vector2.from_angle(a) * r * 0.46 * on, r * (0.30 + 0.05 * sin(clock * 3.0 + n * 1.9)) * on, Color(Color("ffb23e"), left))
+		disc(l, atlas, at, r * 0.34 * on, Color(Color("ffe08a"), left))
 
 ## Под здоровьем: три пластины щита и круглая пластина ядра. У себя видны всегда, у других - когда что-то сбито: целое кадр не занимает.
 func _plates(l: Node2D, p: Weight.Player, at: Vector2, wide: float) -> void:
@@ -1568,7 +1612,7 @@ func _box(l: Node2D, at: Vector2, rot: float, z: float, col := Color.WHITE) -> v
 ## Правый кулак бойца на экране: отсюда тянется цепь.
 func fist(i: int) -> Vector2:
 	var pose: int = poses[i][0]
-	return stood(i) + (Heroes.FIST[pose] as Vector2).rotated(facing(i) + twist(i)) * MAN_NOW
+	return stood(i) + (Heroes.FIST[pose] as Vector2).rotated(facing(i) + twist(i)) * MAN_NOW * bulk(i)
 
 ## Цепь: звенья через одно цвета хозяина. Натянутая прямая, свободная провисает волной. Усиленная толще.
 func _rope(l: Node2D, a: Vector2, b: Vector2, col: Color, state: int, up := 0) -> void:
@@ -1641,7 +1685,7 @@ func _dial(l: Node2D, c: Weight.Core, mid_: Vector2) -> void:
 		l.draw_set_transform(pos(p.id), 0)
 		var got: float = c.heat
 		if sim.rules.block:                            # первый круг замкнулся - удар сильный, второй, зубчатый, - смертельный; потом тает, пока держишь
-			l.draw_set_transform(mid_, 0)
+			l.draw_set_transform(mid_, 0, Vector2.ONE * bulk(c.by))
 			mid_ = Vector2.ZERO
 			var first: float = sim.rules.steps[1]
 			var part := clampf(got / first, 0, 1)
@@ -1785,7 +1829,7 @@ func _paint_cracks(l: Node2D) -> void:
 
 func _man(l: Node2D, p: Weight.Player) -> void:
 	var at := stood(p.id)
-	var man := MAN_NOW
+	var man := MAN_NOW * bulk(p.id)
 	var sunk := 0.0                                  # насколько ушёл вниз. На рухнувшей плите цепь тут же вытягивает обратно
 	if p.fall > 0:
 		var k := p.fall / float(sim.rules.fall)

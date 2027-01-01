@@ -817,6 +817,7 @@ func _danger(sim: Weight) -> void:
 		elif int(q.k) == Trick.FLAME and int(q.by) != me and _once(_name(sim, q), 0.45 + 0.5 * skill): _spread(sim, Vector2(q.x, q.y), float(q.get("r", 6500)) + 4500.0)
 		elif int(q.k) in [Trick.TAR, Trick.CHARGE, Trick.MAGNET] and int(q.by) != me and _once(_name(sim, q), 0.20 + 0.6 * skill): _spread(sim, Vector2(q.x, q.y), {Trick.TAR: 15000.0, Trick.CHARGE: 22000.0, Trick.MAGNET: 12000.0}[int(q.k)])
 	if sim.omen != null: _beware(sim)
+	if sim.descent != null: for q: Dictionary in sim.descent.pools: _spread(sim, Vector2(q.x, q.y), Descent.POOL_R + 2000.0)
 	if sim.giant != null: _shun(sim)
 	elif sim.coming() >= 0 and sim.coming() < 200: _spread(sim, Vector2(sim.mid(sim.HUB)), 34000)
 	for i: int in sim.grates:                      # пар: слабый замечает позже

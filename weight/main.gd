@@ -197,6 +197,7 @@ func _go(what: String) -> void:
 		"play_free": start(2)
 		"play_edge": start(2, true)
 		"duel": _new_duel()
+		"descent": _descend()
 		"drill":
 			practice = null
 			precision_drill = false
@@ -257,6 +258,7 @@ func _go(what: String) -> void:
 				duel_score.y = 2
 				_duel_over()
 				duel_round = 0
+			elif mode == 5: _room_end(false)
 			else: start(-1)
 
 ## Приложение на телефоне: звонок, шторка или другой экран - бой ждёт на паузе. В браузере то же делает страница.
@@ -293,6 +295,41 @@ func _resume() -> void:
 	wait = 20
 
 ## Дуэль: чистый бой без улучшений до двух побед. Кто, где и насколько силён, решает лига дуэлей.
+## Кампания: спуск начинается с первого зала, здоровье несёшь с собой, погиб - сначала.
+var delve_room := 0
+var delve_hp := 5
+var delve_sum := {}
+func _descend() -> void:
+	delve_room = clampi(int(opt.get("room", "1")) - 1, 0, Descent.ROOMS.size() - 1)
+	delve_hp = 5
+	delve_sum = {"throws": 0, "hits": 0, "kills": 0, "dodges": 0, "time": 0}
+	start(5)
+
+func _room_end(passed: bool) -> void:
+	var p := sim.players[ME]
+	delve_sum.throws += p.throws
+	delve_sum.hits += p.hits
+	delve_sum.kills += p.kills
+	delve_sum.dodges += p.dodges
+	delve_sum.time += sim.tick / Weight.TPS
+	if passed and delve_room + 1 < Descent.ROOMS.size():
+		delve_room += 1
+		delve_hp = mini(5, p.hp + Descent.HEAL)
+		start(5)
+		return
+	var menu := hud.menu
+	hud.active = false
+	hud.tip = ""
+	hud.hint = ""
+	_watch(0)
+	menu.mode = 5
+	menu.match_stats = delve_sum.duplicate()
+	menu.delve = ladder.delve(delve_room + int(passed))
+	menu.head = "Победа!" if passed else Descent.ROOMS[delve_room].name
+	_sound("win" if passed else "lose", -8, 1.0, true)
+	menu.open("result")
+	if opt.has("once"): _quit_cleanly()
+
 func _new_duel() -> void:
 	duel_score = Vector2i.ZERO
 	duel_round = 1
@@ -415,6 +452,7 @@ func start(m: int, edge := false) -> void:
 		rules["desktop"] = true
 		if m == 0: rules["god"] = ME # nonlethal practice: mistakes can be retried.
 		elif eight and m in [1,2]: rules["spawn_shift"] = Weight.spawn_shift(int(rules.seed))
+	if m == 5: rules = Descent.rules(delve_room, int(rules.seed)).merged({"carry": delve_hp})
 	sim = practice.field() if practice != null else Ring.new(rules) if knock else Weight.new(rules)
 	if m == 3: _outfit(sim.players[ME], menu.lab.forge)
 	if m > 0 and int(rules.arena) == 4: frozen += 1
@@ -424,6 +462,7 @@ func start(m: int, edge := false) -> void:
 		rivals = range(WeightLadder.RIVALS.size())
 		rivals.shuffle()
 	if m == 4: rivals = [duel_rival]
+	if m == 5: rivals = []
 	bots.clear()
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
 	rivals = rivals.slice(0, sim.PLAYERS - 1)
@@ -431,8 +470,9 @@ func start(m: int, edge := false) -> void:
 	view.balls = [ladder.ball] + view.cast.slice(1)
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
+	if m == 5: for i in range(1, sim.PLAYERS): if sim.players[i].mob >= 0: hud.names[i] = Descent.KIND[sim.players[i].mob].name
 	for i in sim.PLAYERS:
-		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 3 + 1][1], 4: ladder.duels.skill()}[m]
+		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 3 + 1][1], 4: ladder.duels.skill(), 5: 0.9}[m]
 		if i > 0 and rivals[i - 1] < 0: level *= 0.7      # подмастерье слабее, правила те же
 		var b: WeightBot = RingBot.new(i, randi(), float(opt.get("skill", level))) if knock else WeightBot.new(i, randi(), float(opt.get("skill", level)))
 		if i > 0 and rivals[i - 1] >= 0:
@@ -500,6 +540,10 @@ func start(m: int, edge := false) -> void:
 			wait = 100
 			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else ("БОЙ ЗА %s · ДО ДВУХ ПОБЕД" % WeightDuels.FOR[ladder.duels.shield()].to_upper() if ladder.duels.keeper() else "ПРОТИВ ТЕБЯ %s · ДО ДВУХ ПОБЕД" % WeightLadder.RIVALS[duel_rival].name.to_upper())
 			hud.shout("РАУНД %d" % duel_round, 1.65)
+		elif wait and m == 5:
+			wait = 70
+			hud.shout(Descent.ROOMS[delve_room].name, 2.4, Descent.ROOMS[delve_room].say)
+			_sound("round", -9, 1.0 if delve_room < 3 else 0.7, true)
 		elif wait and m == 1 and sim.pc and (DisplayServer.get_name() != "headless" or opt.has("intro")):
 			var poster := WeightIntro.new()
 			poster.game = self
@@ -525,7 +569,7 @@ func _arm(m: int) -> void:
 	got.resize(sim.PLAYERS)
 	got.fill(-1)
 	got[ME] = lab.trick - 1 if m == 3 else ladder.trick if ladder.has_trick(ladder.trick) else -1
-	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(got[ME] >= 0)}[m]      # дуэль честная: способность либо у обоих, либо ни у кого
+	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(got[ME] >= 0), 5: 0}[m]      # дуэль честная: способность либо у обоих, либо ни у кого
 	var who := range(1, sim.PLAYERS).filter(func(i: int) -> bool: return rivals[i - 1] >= 0 or m == 3 and lab.foes == 2)
 	who.shuffle()
 	for i: int in who.slice(0, many): got[i] = WeightLadder.RIVALS[rivals[i - 1]].feats.pick_random() if rivals[i - 1] >= 0 else randi() % Trick.NAMES.size()
@@ -670,7 +714,7 @@ func _physics_process(_dt: float) -> void:
 		return
 	var inp := []
 	for i in sim.PLAYERS:
-		inp.append(_human() if i == ME and hud.active else practice.foe(sim) if practice != null else bots[i].think(sim))
+		inp.append(_human() if i == ME and hud.active else sim.descent.foe(sim, i) if sim.descent != null and i != ME else practice.foe(sim) if practice != null else bots[i].think(sim))
 	sim.step(inp)
 	if recording != null: recording.capture(inp,sim.events,sim)
 	if mode == 0 and sim is Ring:                      # в разминке жизни не кончаются
@@ -711,6 +755,9 @@ func _rehearse() -> bool:
 func _finish(place: int) -> void:
 	if mode == 4 and not hud.clean:
 		_duel_end()
+		return
+	if mode == 5 and not hud.clean:
+		_room_end(sim.over and sim.winner == ME)
 		return
 	if mode < 0 or hud.clean:
 		start(mode, knock)
@@ -960,11 +1007,16 @@ func _teach() -> void:
 	if mode == 3 and sim.pc and sim.tick == 40:        # мастерская: всё пробуется в одном бою
 		nudge = "Клавиша F: способность. Tab: следующая, Shift+Tab: предыдущая" if not hud.gamepad_mode else "X: способность. Крестовина вправо и влево: другая"
 		nudge_t = 420
-	elif p.trick >= 0 and sim.tick == 130 and mode in [1, 2, 4]:      # своя способность: раз-другой напомнить, что она делает
+	elif p.trick >= 0 and sim.tick == 130 and mode in [1, 2, 4, 5]:      # своя способность: раз-другой напомнить, что она делает
 		_nudge("mine%d" % p.trick, "Клавиша F: %s. %s" % [Trick.NAMES[p.trick].to_lower(), Trick.SAY[p.trick]])
 	if mode == 4 and nudge_t > 0:                      # в дуэли подсказка нужна только про способности
 		nudge_t -= 1
 		hud.hint = nudge
+		return
+	if mode == 5:
+		hud.tip = "Зал %d из %d. %s" % [delve_room + 1, Descent.ROOMS.size(), "Бей открытого" if sim.descent.final_() else "Врагов: %d" % sim.descent.left(sim)]
+		nudge_t = maxi(0, nudge_t - 1)
+		if nudge_t > 0: hud.hint = nudge
 		return
 	if mode == 4:
 		# Не закрываем сцену подсказками во время поединка.
@@ -1592,6 +1644,23 @@ func _react() -> void:
 					streak_t = 60 * 12
 					hud.shout(["Выбил!", "Двойной!", "Тройной!"][mini(streak, 3) - 1], 1.1)
 					_buzz(60)
+			"clank":                                   # броня выдержала
+				_sound("clank", _far(e, -3), 0.8)
+				if e.by == ME and hud.active:
+					hud.pop("Броня")
+					_nudge("armor", "Пока он закрыт, броня держит всё. Обмани замахом, сбей его удар или дай промахнуться")
+			"broke":
+				_sound("smash", _far(e, 0), 0.9)
+				if hud.active: hud.pop("Сбил замах! Бей")
+			"boss_phase":
+				_sound("quake", -1, 0.8)
+				_buzz(60)
+				if hud.active: hud.shout(["", "", "Расплав!", "Котельная рушится!"][e.n], 2.0, ["", "", "Красный круг на полу: сейчас туда выльется", "Копит смертельный. Сбей лёгким или уйди рывком"][e.n])
+			"pour": _sound("creak", _far(e, -3), 1.2)
+			"poured": _sound("hiss", _far(e, -4), 0.8)
+			"rise" when mode == 5 and e.p != ME:
+				_sound("slam", _far(e, -6), 1.2)
+				hud.names[e.p] = Descent.KIND[sim.players[e.p].mob].name
 			"rise": if e.p == ME: _sound("hook", -5, 1.2)
 			"spent":
 				if e.p == ME:
@@ -1674,7 +1743,7 @@ func _react() -> void:
 					killer = rivals[e.by - 1] if e.by > 0 else -1
 					hud.shout("Ты выбит", 1.4)
 					after = 80
-				elif mode > 0 and hud.active and e.by != ME: hud.pop("%s выбит" % hud.names[e.p])
+				elif mode > 0 and mode != 5 and hud.active and e.by != ME: hud.pop("%s выбит" % hud.names[e.p])
 			"out":
 				if e.by == ME and e.p != ME:
 					streak = streak + 1 if streak_t > 0 else 1
