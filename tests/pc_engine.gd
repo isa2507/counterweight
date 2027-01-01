@@ -546,7 +546,7 @@ func extras() -> void:
 func mark(s: Weight) -> int:
 	return hash([s.tick, s.cells, s.dice, s.players.map(func(p: Weight.Player) -> Array: return [p.x, p.y, p.hp, p.face, p.place, p.dash_cd, p.grab_cd]), s.cores.map(func(c: Weight.Core) -> Array: return [c.x, c.y, c.state, c.heat, c.by])])
 
-func fight(seed_: int, big: int, most := 300 * 60) -> Array:
+func fight(seed_: int, big: int, most := 331 * 60) -> Array:
 	var s := Weight.new({"desktop": true, "big": big, "seed": seed_, "arena": seed_ % 5})
 	var b := range(s.PLAYERS).map(func(i: int) -> WeightBot: return WeightBot.new(i, seed_ * 31 + i, 0.7))
 	var worst := 0

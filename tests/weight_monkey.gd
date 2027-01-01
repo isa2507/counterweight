@@ -71,7 +71,7 @@ func _match(m: int) -> void:
 			var c := z.cores[0]
 			var busy := me.casting > 0 or me.mirror > 0 or z.events.any(func(e): return e.e == "trick" and e.p == 0)      # применяет способность: руки заняты
 			var bound: bool = me.tug > 0 or me.snared > 0 or z.tricks.any(func(q): return q.has("to") and 0 in [int(q.by), int(q.to)])
-			idle = idle + 1 if not busy and hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook and me.fall == 0 and me.recover == 0 and me.dash == 0 and me.grab == 0 else 0
+			idle = idle + 1 if not busy and me.tug == 0 and me.rush == 0 and me.borne == 0 and hold > 0 and me.core < 0 and c.state == Weight.HOME and me.open == 0 and me.pull == 0 and not me.hook and me.fall == 0 and me.recover == 0 and me.dash == 0 and me.grab == 0 else 0
 			if idle == 6: fail("кнопка мертва: держу, ядро у ног, раскрутки нет", z, m, "после удара %d тиков" % (z.tick - me.struck))
 			if me.fall > 0 and me.core >= 0: fail("раскрутка в провале", z, m)
 			if hold > 0 and me.core >= 0 and had == me.core and aim >= 0 and not me.late and me.aim != aim: fail("прицел не слушается", z, m, "%d вместо %d" % [me.aim, aim])

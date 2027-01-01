@@ -58,7 +58,7 @@ func exact(arena: int, more := {}) -> void:
 func packed() -> void:
 	var s := Weight.new({"desktop": true, "duel_mode": true})
 	var tape := WeightReplay.new(s)
-	var inp := [[-100, 100, 1, 4095, 1, 1, 1, 1], [100, -100, 0, -2, 0, 0, 1, 0]]
+	var inp := [[-100, 100, 1, 4095, 1, 1, 1, 1, 7], [100, -100, 0, -2, 0, 0, 1, 2, 0]]
 	s.step(inp)
 	tape.capture(inp, s.events)
 	tape.finish(1)
