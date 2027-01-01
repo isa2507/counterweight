@@ -45,11 +45,11 @@ static func _put(l: CanvasItem, tex: Texture2D, map: PackedInt32Array, n: int, c
 	if map[n + 2] > 0: l.draw_texture_rect_region(tex, Rect2(map[n + 4], map[n + 5], map[n + 2], map[n + 3]), Rect2(map[n], map[n + 1], map[n + 2], map[n + 3]), col)
 
 ## Боец: rot - куда смотрит. Снят через каждые 15 градусов, остаток доворачивается.
-static func man(l: CanvasItem, i: int, pose: int, at: Vector2, rot: float, size: float, tint: Color, team: Color) -> void:
+static func man(l: CanvasItem, i: int, pose: int, at: Vector2, rot: float, size: float, tint: Color, team: Color, bend := Transform2D.IDENTITY) -> void:
 	var k := roundi(rot / TURN)
 	var map := _map(i)
 	var n := pose * SIDES + posmod(k, SIDES)
-	l.draw_set_transform(at, rot - k * TURN, Vector2.ONE * size * UNIT)
+	l.draw_set_transform_matrix(Transform2D(0.0, at) * bend * Transform2D(rot - k * TURN, Vector2.ONE * size * UNIT, 0.0, Vector2.ZERO))
 	_put(l, WeightView.sheet("rich/hero_" + WHO[i].file), map, n, tint)
 	_put(l, WeightView.sheet("rich/tint_" + WHO[i].file), map, TINTS + n, tint * team)
 

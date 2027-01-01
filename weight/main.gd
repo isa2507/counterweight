@@ -71,7 +71,7 @@ func _ready() -> void:
 	add_child(view)
 	add_child(hud)
 	var art_ms := Time.get_ticks_msec()
-	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm", "flame", "arc"]:
+	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm", "flame", "arc", "blow2", "blow3"]:
 		sounds[n] = _wav(n)
 	for n in ["win", "lose"]:
 		sounds[n] = Assets.sound(n)
@@ -1643,6 +1643,9 @@ func _react() -> void:
 				if e.p == ME: hud.pop("Щит спас")
 			"hit":
 				_sound("ruin" if e.kill else ("smash" if e.dmg >= 2 else "hit"), v, randf_range(0.94, 1.05))
+				if sim.pc and not e.how in ["burn", "steam", "zap"]:      # под ударом низ: у сильного короткий, у смертельного долгий. У лёгкого его нет
+					if e.kill or int(e.get("power", 1)) >= 3: _sound("blow3", v + 1.0, randf_range(0.95, 1.03))
+					elif int(e.get("power", 1)) == 2 or e.dmg >= 2: _sound("blow2", v, randf_range(0.95, 1.05))
 				if sim is Ring:
 					_hit_ring(e)
 					continue

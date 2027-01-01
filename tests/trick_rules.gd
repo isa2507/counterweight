@@ -145,15 +145,16 @@ func swap() -> void:
 	ok("рокировка мимо: открыт", has(ev, "trick_miss") == 1 and has(ev, "swap") == 0, ev.size())
 
 func mirror() -> void:
-	for power in [1, 3]:
+	for how: Array in [[1, 18000, 4], [3, 18500, 4], [3, 14500, 3]]:      # смертельное: рано нажал - вернётся лёгким, в последний миг - сильным
+		var power: int = how[0]
 		var s := field(Trick.MIRROR)
 		put(s, 1, 3.4 if power == 1 else 5, 0)
 		var c := s.cores[1]
 		c.state = Weight.HOLD; s.players[1].core = 1; c.heat = s.rules.steps[power - 1]; c.wound = 30
 		s.players[1].aim = 2048
 		s.players[1].down = true
-		var ev := run(s, 200, {0: func(_t: int) -> Array: return [0, 0, 0, 0, 0, 0, 0, int(c.state == Weight.FLY and c.x - s.players[0].x < 18000)], 1: func(t: int) -> Array: return [0, 0, 0, 2048, 0, 0, 0, 0]})
-		ok("зеркало вернуло силу %d хозяину" % power, has(ev, "mirror") == 1 and s.players[0].hp == 5 and (s.players[1].hp == 4 if power == 1 else not s.players[1].alive), [has(ev, "mirror"), s.players[0].hp, s.players[1].hp])
+		var ev := run(s, 200, {0: func(_t: int) -> Array: return [0, 0, 0, 0, 0, 0, 0, int(c.state == Weight.FLY and c.x - s.players[0].x < how[1])], 1: func(t: int) -> Array: return [0, 0, 0, 2048, 0, 0, 0, 0]})
+		ok("зеркало вернуло силу %d хозяину с %d" % [power, how[1]], has(ev, "mirror") == 1 and s.players[0].hp == 5 and s.players[1].hp == how[2], [has(ev, "mirror"), s.players[0].hp, s.players[1].hp])
 	var s := field(Trick.MIRROR)
 	var ev := run(s, 40, {0: press()})
 	ok("зеркало впустую: открыт", has(ev, "trick_miss") == 1 and s.players[0].open > 0)

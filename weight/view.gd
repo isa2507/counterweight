@@ -42,6 +42,7 @@ var prev := []                   # положения на прошлом тик
 var cur := []
 var trails := []
 var bits := []                   # летящие частицы
+var cracks := []                 # трещины в полу от сильных ударов
 var scars := []                  # следы на полу
 var litter := []                 # щепки от разбитых ящиков: лежат до конца боя
 var spills := []                 # брызги после тяжёлых ударов, почти чёрные
@@ -54,7 +55,7 @@ var burnt := []                  # пластина ядра только что
 var ebb := []                    # здоровье на полоске: сорванное деление белеет и тает
 var parry := []                  # щит только что принял удар: вздрагивает
 var jabs := {}                   # толчок щитом: сколько его ещё видно
-var jolt := [{}, {}, {}, {}]     # удар: сбитый на миг вязнет в точке удара, кадр при этом идёт
+var jolt := [{}, {}, {}, {}]     # удар: сбитого сминает и рвёт с места, кадр при этом идёт
 var tumble := [0.0, 0.0, 0.0, 0.0]   # кувырок сбитого
 var tumble_way := [1.0, 1.0, 1.0, 1.0]
 var bursts := []                 # вспышки в точке удара
@@ -185,7 +186,7 @@ func end_match() -> void:
 	sim=null
 	ring=null
 	prev.clear();cur.clear();trails.clear();bits.clear();rings.clear();jets.clear()
-	ghosts.clear();slabs.clear();lost.clear();scuffs.clear();junk.clear();scars.clear();spills.clear()
+	ghosts.clear();slabs.clear();lost.clear();scuffs.clear();junk.clear();scars.clear();cracks.clear();spills.clear()
 	stamps.clear();bursts.clear();cuts.clear();quakes.clear();gone.clear();boing.clear();litter.clear()
 	floor_.visible=false
 	abyss.visible=false
@@ -210,7 +211,7 @@ func start(s: Weight) -> void:
 	epic.start()
 	magic.start()
 	litter.clear(); layers.litter.queue_redraw()
-	bits.clear(); scars.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
+	bits.clear(); scars.clear(); cracks.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	ebb.clear(); parry.clear(); burnt.clear()
 	flash.clear(); shine_.clear(); jolt.clear(); tumble.clear(); tumble_way.clear(); whirl.clear(); step_.clear(); turned.clear(); leg.clear()
 	gaze = Vector2.INF
@@ -313,11 +314,11 @@ func trace(power: int) -> Color: return FATAL if power == 3 and sim.rules.block 
 ## Удар чувствует вся картинка: рывок по ходу удара, наезд, волна по ящикам. Чужие удары втрое тише.
 func _impact(at: Vector2, d: Vector2, force: int, mine: bool) -> void:
 	var k := 0.76 if mine else 0.22
-	kick_v += d * [2.4, 5.0, 8.5][force] * k
-	if [0.014, 0.040, 0.085][force] * k > punch:
-		punch = [0.014, 0.040, 0.085][force] * k
+	kick_v += d * [2.0, 7.5, 15.0][force] * k              # камеру толкает туда, куда бьют: лёгкий едва, смертельный заметно
+	if [0.010, 0.040, 0.085][force] * k > punch:
+		punch = [0.010, 0.040, 0.085][force] * k
 		punch_at = at
-	shake = maxf(shake, [0.035, 0.09, 0.16][force] * (1.0 if mine else 0.35))
+	shake = maxf(shake, [0.015, 0.07, 0.15][force] * (1.0 if mine else 0.35))
 	bursts.append({"p": at, "a": d.angle(), "s": [1.0, 1.7, 2.7][force], "t": 0.0, "life": [0.10, 0.14, 0.20][force], "c": hot(force + 1)})
 	if force > 0: quakes.append({"p": at, "t": 0.0, "k": [0.0, 0.6, 1.0][force] * (1.0 if mine else 0.7)})
 
@@ -599,8 +600,9 @@ func _react() -> void:                           # громко звучит т�
 				_shards(cur[e.p], 4 + 3 * force, TEAM[e.p].lerp(Color.WHITE, 0.15), d)
 				_ring(at, 1.0 + 0.7 * force, BONE, 0.26 + 0.06 * force)
 				flash[e.p] = 1.0
-				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": d, "k": float(force + 1), "hold": [0.06, 0.09, 0.12][force]}
+				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": d, "k": [0.30, 1.0, 1.55][force]}
 				tumble_way[e.p] = 1.0 if randf() < 0.5 else -1.0
+				if force > 0 and e.how != "steam": _crack(cur[e.p] + d * 0.25, d.angle(), [0.0, 1.0, 1.75][force], [0, 4, 8][force])
 				if e.how != "steam":
 					_impact(at, d, force, e.p == me or e.by == me)
 					if force > 0 or (sim.players[e.p].hp * 3 <= int(sim.rules.hp) if ring == null else e.shattered): _tear(e.p, d, 2 if force == 2 else 1)
@@ -623,7 +625,7 @@ func _react() -> void:                           # громко звучит т�
 				_spray(on + way * 0.72, 22, 10.0, BONE, way)
 				_shards(on + way * 0.72, 5, STEEL, way)
 				_ring(on + way * 0.72, 1.5, STEEL, 0.26)
-				jolt[e.q] = {"at": prev[e.q], "t": 0.0, "d": way, "k": 1.4, "hold": 0.05}
+				jolt[e.q] = {"at": prev[e.q], "t": 0.0, "d": way, "k": 0.6}
 				if e.p == me or e.q == me: shake = maxf(shake, 0.14)
 			"ram_soft":
 				_smoke(at, 4, 0.9)
@@ -643,7 +645,7 @@ func _react() -> void:                           # громко звучит т�
 				_shards(on, 7 if e.broke else 4, STEEL, way)
 				cuts.append({"p": on - way * 0.45, "a": way.angle() + PI / 2, "s": 1.7, "w": 0.28, "t": 0.0, "life": 0.17, "c": BONE})
 				flash[e.p] = 0.7
-				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": way, "k": 1.4, "hold": 0.05}
+				jolt[e.p] = {"at": prev[e.p], "t": 0.0, "d": way, "k": 0.6}
 				shake = maxf(shake, 0.13 if e.p == me or e.by == me else 0.0)
 			"feint":                                   # обман: ядро гаснет облачком, замаха не было
 				_smoke(on_side(e.p), 2, 0.5)
@@ -754,7 +756,7 @@ func _process(dt: float) -> void:
 		ebb[i] = move_toward(ebb[i], sim.players[i].hp, dt * (3.2 if flash[i] <= 0.0 else 0.0)) if ebb[i] > sim.players[i].hp else float(sim.players[i].hp)
 		if not jolt[i].is_empty():
 			jolt[i].t += dt
-			if jolt[i].t > jolt[i].hold + 0.12: jolt[i] = {}
+			if jolt[i].t > 0.45: jolt[i] = {}
 		var p := sim.players[i]
 		var fast := sqrt(p.kx * p.kx + p.ky * p.ky)
 		if (p.alive or p.wreck > 0) and fast > 700: tumble[i] += dt * tumble_way[i] * minf(22.0, fast / 110.0)
@@ -815,6 +817,8 @@ func _process(dt: float) -> void:
 	for j: Dictionary in jets: j.t += dt
 	jets = jets.filter(func(j): return j.t < 0.5)
 	for s: Dictionary in scars: s.t += dt
+	for q: Dictionary in cracks: q.t += dt
+	if not cracks.is_empty() and cracks[0].t > 7.0: cracks.pop_front()
 	for s: Dictionary in spills: s.t += dt
 	for i: int in boing.keys():
 		boing[i] -= dt * 3.2
@@ -1051,6 +1055,7 @@ func _paint_ground(l: Node2D) -> void:
 		if not _dry(s.p) or not _dry(s.p + Vector2.from_angle(s.a) * 0.42 * s.s): continue
 		var k: float = minf(1.0, 0.45 + s.t / 0.10)
 		put(l, s.k, s.p, s.a, s.s * k, Color(SPILL, 0.88), Vector2(1, s.f))
+	_paint_cracks(l)
 	for s: Dictionary in scars:
 		if _dry(s.p): put(l, s.k, s.p, s.r, s.s, Color(1, 1, 1, clampf(12.0 - s.t, 0, 0.9)))
 	for q: Dictionary in junk:                      # сорванная броня лежит на полу
@@ -1701,6 +1706,7 @@ func facing(i: int) -> float:
 	if sim.pc: rot = gaze.angle() if i == me and gaze.is_finite() and p.dash == 0 else turned[i]      # свой смотрит на курсор без задержки
 	elif p.core >= 0 and p.aim >= 0: rot = p.aim * TAU / Weight.N       # тело смотрит туда, куда целится
 	rot += tumble[i]
+	if not jolt[i].is_empty(): rot += tumble_way[i] * 0.55 * jolt[i].k * sin(PI * minf(1.0, jolt[i].t / 0.22)) * exp(-jolt[i].t * 4.0)      # разворачивает ударом
 	if sim.rules.block and p.alive and p.open > 0:    # удар прошёл через щит: шатает, к концу успокаивается
 		rot += sin(clock * 21.0 + i) * 0.30 * minf(1.0, p.open / 24.0)
 	return rot
@@ -1720,10 +1726,9 @@ func twist(i: int) -> float:
 func stood(i: int) -> Vector2:
 	var p := sim.players[i]
 	var at := pos(i)
-	if not jolt[i].is_empty():                        # 0,06-0,12 с дрожит на месте удара, потом его срывает
+	if not jolt[i].is_empty():                        # рисунок срывается с места сразу и на миг обгоняет тело. Ни кадра не ждёт
 		var j: Dictionary = jolt[i]
-		var stay: Vector2 = j.at + j.d * 0.05 * j.k * sin(j.t * 110.0)
-		at = stay if j.t < j.hold else stay.lerp(at, minf(1.0, (j.t - j.hold) / 0.10))
+		at += j.d * 0.24 * j.k * minf(1.0, j.t / 0.03) * exp(-j.t * 11.0)
 	if sim.rules.block and p.alive and p.open > 0: at += Vector2(sin(clock * 47.0), cos(clock * 39.0)) * 0.045 * minf(1.0, p.open / 24.0)
 	var q: Array = poses[i]
 	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
@@ -1734,6 +1739,42 @@ func stood(i: int) -> Vector2:
 		Heroes.STRIKE: lean = 0.14 * exp(-t * 9.0)
 		Heroes.GUARD: lean = 0.05 * minf(1.0, t / 0.08) + (0.20 * sin(PI * clampf(1.0 - jabs[i], 0.0, 1.0)) if jabs.get(i, 0.0) > 0.0 else 0.0)
 	return at + Vector2.from_angle(facing(i)) * lean
+
+## Удар сминает тело по своему ходу, дальше оно пружинит: сплющило, вытянуло, встало.
+func _bend(i: int) -> Transform2D:
+	if jolt[i].is_empty(): return Transform2D.IDENTITY
+	var j: Dictionary = jolt[i]
+	var s: float = 0.25 * j.k * exp(-j.t * 10.0) * cos(j.t * 30.0)
+	var a: float = (j.d as Vector2).angle()
+	return Transform2D(a, Vector2.ZERO) * Transform2D(0.0, Vector2(1.0 - s, 1.0 + 0.6 * s), 0.0, Vector2.ZERO) * Transform2D(-a, Vector2.ZERO)
+
+## Трещины в полу веером по ходу удара. Точки считаем один раз, дальше только рисуем.
+func _crack(at: Vector2, a: float, s: float, n: int) -> void:
+	var rays := []
+	for k in n:
+		var w := a + (k - (n - 1) / 2.0) * (2.2 if n < 6 else 4.6) / n + randf_range(-0.16, 0.16)
+		var far := s * randf_range(0.65, 1.1) * (1.0 - 0.35 * absf(k - (n - 1) / 2.0) / n)
+		var pts := PackedVector2Array([Vector2.ZERO])
+		for m in 4: pts.append(pts[m] + Vector2.from_angle(w + randf_range(-0.55, 0.55)) * far * 0.25)
+		rays.append(pts)
+	cracks.append({"p": at, "rays": rays, "s": s, "t": 0.0})
+	if cracks.size() > 7: cracks.pop_front()
+
+func _paint_cracks(l: Node2D) -> void:
+	l.draw_set_transform(Vector2.ZERO)
+	for q: Dictionary in cracks:
+		if not _dry(q.p): continue
+		var a := clampf((7.0 - q.t) / 2.5, 0.0, 1.0)
+		var run := clampf(q.t / 0.07, 0.0, 1.0) * 4.0                # разбегаются за четыре кадра
+		for pts: PackedVector2Array in q.rays:
+			for m in 4:
+				var part := clampf(run - m, 0.0, 1.0)
+				if part <= 0.0: break
+				var u: Vector2 = q.p + pts[m]
+				var v: Vector2 = q.p + pts[m].lerp(pts[m + 1], part)
+				var w: float = 0.075 * sqrt(q.s) * (1.0 - m * 0.22)
+				l.draw_line(u + Vector2(0.025, 0.035), v + Vector2(0.025, 0.035), Color(1.0, 0.94, 0.86, 0.20 * a), w)
+				l.draw_line(u, v, Color(0.05, 0.035, 0.04, 0.88 * a), w)
 
 func _man(l: Node2D, p: Weight.Player) -> void:
 	var at := stood(p.id)
@@ -1760,7 +1801,7 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	man *= 1.0 + 0.055 * exp(-t * 16.0) * float(q[0] in [Heroes.HOLD, Heroes.STRIKE, Heroes.GUARD])      # смена позы: короткий толчок размера вместо рывка
 	if q[0] <= Heroes.RUN_B: rot += sin(step_[p.id] * 5.5) * 0.05
 	if q[0] == Heroes.STAND: man *= 1.0 + 0.008 * sin(clock * 2.6 + p.id * 1.7)      # дышит
-	Heroes.man(l, cast[p.id], q[0], at, rot, man, tint, TEAM[p.id])
+	Heroes.man(l, cast[p.id], q[0], at, rot, man, tint, TEAM[p.id], _bend(p.id))
 	if p.shield:
 		put(l, DOME, at, clock * 0.9, 1.12 + 0.03 * sin(clock * 4.0), Color(0.78, 0.84, 1.0, 0.85))
 
