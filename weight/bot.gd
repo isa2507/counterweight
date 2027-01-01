@@ -144,6 +144,9 @@ func _think(sim: Weight) -> Array:
 		return [int(go.x * 45), int(go.y * 45), 0, -1, 0, 0, 0]
 	if tutor:
 		_lesson(sim, p)
+		if pc and here == goal:                      # путь броска проверен из середины клетки: сбоку он может задеть ящик
+			var mid := Vector2(sim.mid(here).x - p.x, sim.mid(here).y - p.y)
+			if mid.length() > 1200.0: go = mid.normalized()
 		if pc and (press or p.core >= 0): go=Vector2.ZERO # учебная подача из понятной неподвижной стойки
 		return [int(go.x * 60), int(go.y * 60), int(press), aim, 0, 0, 0]
 	var foe := _focus(sim, p) if pc else _nearest(sim, p)
@@ -1610,12 +1613,15 @@ func _spot(sim: Weight, p: Weight.Player) -> int:
 	var q := sim.players[0]
 	var best := 1e9
 	var out := -1
+	var here := sim.cell(p.x, p.y)
+	var open_ := not sim.near(p, sim.mid(here).x, sim.mid(here).y, 1600) or _line(sim, p, Weight.angle(q.x - p.x, q.y - p.y), 1, Vector2(q.x, q.y))
 	for i in dist.size():
 		if dist[i] < 0: continue
 		var m := sim.mid(i)
 		var d := Vector2(q.x - m.x, q.y - m.y)
 		var way := sim.path(m.x, m.y, Weight.angle(int(d.x), int(d.y)), 1, int(d.length()))
 		var v := absf(d.length() / U - 4.0) * 3.0 + dist[i] * 0.5 + (0.0 if way.pts.size() == 2 and way.crates.is_empty() and way.pts[1].distance_to(Vector2(q.x, q.y)) < 3000 else 60.0)
+		if i == here and not open_: v += 60.0          # отсюда бросок задевает ящик, даже из середины клетки
 		if v < best:
 			best = v
 			out = i

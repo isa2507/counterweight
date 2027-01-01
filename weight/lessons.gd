@@ -646,7 +646,7 @@ static func _kick(t: int, s: Weight) -> Array:
 	var lies := Trick.lying(s, s.players[0]) != null
 	if lies and t > 88: return [trick(s.players[0].uses == 3, to(s, 0, 1)), go()]
 	return [walk(s, 0, (s.cores[1].x - s.mid(s.HUB).x) / float(U) - 0.9, (s.cores[1].y - s.mid(s.HUB).y) / float(U)) if t > 74 and s.cores[1].state == Weight.LIE else go(), hit(t in [30, 31], LEFT - 190)]
-static func _tar(t: int, s: Weight) -> Array: return [throw_(t in [25, 26], 0, 3.7) if t < 50 else hit(t >= 50 and t < 108, lead(s, 0, 1, 640)), also(go(0, -60 if t > 42 else 0), 3, LEFT)]
+static func _tar(t: int, s: Weight) -> Array: return [throw_(t in [25, 26], 0, 3.7) if t < 50 else hit(t >= 50 and t < 108, lead(s, 0, 1, 640)), also(go(0, -60 if t > 48 else 0), 3, LEFT)]
 static func _ice(t: int, _s: Weight) -> Array: return [_aimed(t, 0, 25) if t < 50 else hit(t >= 50 and t < 108, 0), also(go(), 3, LEFT)]
 static func _charge(t: int, _s: Weight) -> Array: return [throw_(t in [25, 80], 0, 4.6), also(go(), 3, LEFT)]
 static func _hatch(t: int, s: Weight) -> Array:
