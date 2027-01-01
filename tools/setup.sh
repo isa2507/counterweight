@@ -7,6 +7,7 @@ if ! godot --version 2>/dev/null | grep -q "^4.8.stable"; then
 fi
 which xvfb-run >/dev/null || apt-get install -y xvfb libgl1-mesa-dri
 python3 -c "import PIL, numpy" 2>/dev/null || python3 -m pip install -q pillow numpy
+python3 -c "import deflate" 2>/dev/null || python3 -m pip install -q deflate      # плотный архив Mac: pc/pack.py
 [[ " $* " != *" build "* ]] || python3 tools/templates.py
 [[ " $* " != *" art "* ]] || [ -x /opt/bl/v/bin/python ] || { python3 -m venv /opt/bl/v && /opt/bl/v/bin/pip install -q bpy==5.3.1 pillow numpy fonttools brotli; }
 timeout 100 godot --headless --import </dev/null > "$W/import.txt" 2>&1 || true

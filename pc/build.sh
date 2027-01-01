@@ -12,6 +12,7 @@ touch build/.gdignore
 godot --headless --export-release Windows "$PWD/build/pc/Counterweight/Counterweight.exe" </dev/null >build/pc/win.log 2>&1
 godot --headless --export-release macOS "$PWD/build/pc/Counterweight-Mac.zip" </dev/null >build/pc/mac.log 2>&1
 if grep -E "ERROR|WARNING" build/pc/win.log build/pc/mac.log; then exit 1; fi
+python3 pc/pack.py build/pc/Counterweight-Mac.zip
 # выпускаем только то, что запускается
 XDG_DATA_HOME="$PWD/build/pc/home" timeout 60 godot --headless --main-pack "$PWD/build/pc/Counterweight/Counterweight.exe" --fixed-fps 60 --quit-after 900 -- --mode=1 --auto --feed= --say </dev/null >build/pc/run.log 2>&1 || true
 grep -q "ИГРАЕТ ВЕРСИЯ $n .*экран компьютера" build/pc/run.log && ! grep -E "SCRIPT ERROR|Parse Error|Failed to load" build/pc/run.log || { head -20 build/pc/run.log; exit 1; }
