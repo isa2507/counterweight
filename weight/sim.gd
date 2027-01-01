@@ -1918,7 +1918,7 @@ func _guard(p: Player, c: Core) -> void:
 	var v := maxi(1, root(c.vx * c.vx + c.vy * c.vy))
 	if c.weight() > 1:
 		var spare := p.shield
-		_hit(p, c.by, 1 if c.weight() == 2 else 2 if c.power == 2 or int(rules.finish) > 0 else maxi(1, p.hp - 1), "guard", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, 0, 0, c.power)
+		_hit(p, c.by, 1 if c.weight() == 2 else 2 if c.power == 2 else clampi(p.hp - 1, 1, 2) if int(rules.finish) > 0 else maxi(1, p.hp - 1), "guard", c.vx * 1000 / v, c.vy * 1000 / v, c.x, c.y, 0, 0, c.power)
 		if p.alive and not spare: p.open = rules.open
 	else:
 		p.guards += 1
