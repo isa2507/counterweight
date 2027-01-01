@@ -186,7 +186,8 @@ func _preferences_changed(key:String) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if menu.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 
 func _tune(n: String) -> AudioStream:
-	var t: AudioStreamOggVorbis = load("res://assets/weight/tune/%s.ogg" % n)
+	var path := "res://assets/weight/tune/%s.ogg" % n
+	var t: AudioStreamOggVorbis = load(path) if ResourceLoader.exists(path) else AudioStreamOggVorbis.load_from_file(path)      # в браузере файлы лежат как есть
 	t.loop = true
 	return t
 

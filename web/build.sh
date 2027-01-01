@@ -23,7 +23,7 @@ for file in index.html index.js index.wasm; do
 done
 rm -f $OUT/*.png $OUT/*.pck $OUT/*.import
 PICS=assets/tex/*.png; [ "$1" = fight ] && PICS="assets/fight/*.webp assets/fight/shapes.json assets/tex/face_*.png"
-[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav assets/weight/menu/*.ttf assets/weight/rich/*.webp assets/weight/poster/*.webp"
+[ "$1" = weight ] && PICS="assets/weight/*.webp assets/weight/*.wav assets/weight/menu/*.ttf assets/weight/rich/*.webp assets/weight/poster/*.webp assets/weight/tune/*.ogg"
 [ "$1" = weight ] && cp art/weight/thumb.jpg art/weight/splash.jpg $OUT/
 # На macOS у cp нет --parents. Для каждого файла сохраняем путь внутри assets/.
 for asset in assets/Rubik.ttf assets/sfx/*.wav $PICS; do
@@ -33,7 +33,7 @@ done
 python3 - <<'P'
 import base64, glob, json, os, re, struct
 out = os.environ['OUT']
-fs = ['project.godot', '.godot/global_script_class_cache.cfg', *glob.glob('core/*.gd'), *glob.glob('game/*.gd'), *glob.glob('game/*.tscn'), *glob.glob('game/shaders/*.gdshader'), *glob.glob('demo/*.gd'), *glob.glob('demo/*.tscn'), *glob.glob('fight/*.gd'), *glob.glob('fight/*.tscn'), *glob.glob('fight/shaders/*.gdshader'), *glob.glob('weight/*.gd'), *glob.glob('weight/*.tscn')]
+fs = ['project.godot', '.godot/global_script_class_cache.cfg', *glob.glob('core/*.gd'), *glob.glob('game/*.gd'), *glob.glob('game/*.tscn'), *glob.glob('game/shaders/*.gdshader'), *glob.glob('demo/*.gd'), *glob.glob('demo/*.tscn'), *glob.glob('fight/*.gd'), *glob.glob('fight/*.tscn'), *glob.glob('fight/shaders/*.gdshader'), *glob.glob('weight/*.gd'), *glob.glob('weight/*.tscn'), *glob.glob('weight/*.gdshader')]
 texts = {f: open(f).read() for f in fs}
 texts['project.godot'] = re.sub(r'run/main_scene=".*"', f'run/main_scene="{os.environ["SCENE"]}"', texts['project.godot'])
 if out.endswith('weight'):
