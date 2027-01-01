@@ -70,6 +70,31 @@ func student(s: Weight, q: WeightPractice, t: int) -> Array:
 				if L.gap(s, 0, 1) > 14300: return L.also(L.stalk(s, 0, 1, 1.3), 3, a)
 				return L.also(L.guard(true, a), 4, 2 if me.grab > 0 and me.grab < 92 else 1)
 			return L.tap(s, 0, a)
+		"sham":
+			if q.step == 0: return L.also(L.go(0, 0), 7, 2 if Trick.can(s, me) and t % 3 == 0 else 0)
+			if q.step == 1: return L.also(L.go(), 3, a)
+		"slam": return [0, 0, int(c.state == Weight.HOME or c.state == Weight.HOLD and c.heat < 2750), a, 0, 0, 0, 0] if absi(me.y - foe.y) < 2000 and me.x > foe.x - 22000 else _to(s, foe.x - 18000, foe.y)
+		"trip":
+			if q.step == 0: return L.tap(s, 0, 0) if absi(me.x - s.mid(s.HUB).x + 19000) < 2500 and foe.y < me.y - 6000 else L.walk(s, 0, -1.9, 0.6)
+			return L.go(-100, 0)
+		"sled":
+			if me.x < s.mid(s.HUB).x - 20500: return L.go(100)
+			return L.guard(true, 0) if me.grab == 0 or me.grab > 92 else L.also(L.guard(true, 0), 4, 2)
+		"trick_%d" % Trick.KICK:
+			if c.state == Weight.HOME and q.step == 0: return L.tap(s, 0, a + 330)
+			return L.trick(Trick.can(s, me) and t % 3 == 0, a)
+		"trick_%d" % Trick.MARK:
+			if q.step == 2 or q.step == 0: return L.trick(t % 3 == 0 and (q.step == 2 or Trick.can(s, me)), a)
+		"trick_%d" % Trick.VEIL: return L.trick(s.cores[1].state == Weight.HOLD and s.cores[1].heat > 2000 and Trick.can(s, me), a)
+		"trick_%d" % Trick.CHARGE, "trick_%d" % Trick.MAGNET, "trick_%d" % Trick.TAR:
+			if q.step == 0: return L.throw_(Trick.can(s, me) and t % 3 == 0, a, L.gap(s, 0, 1) / 10000.0)
+			if q.lesson.trick == Trick.CHARGE: return L.trick(t % 30 == 0, a)
+		"trick_%d" % Trick.HATCH:
+			if q.step == 0: return L.throw_(t % 3 == 0, 0, 1.6)
+			if q.step == 1: return L.throw_(t % 3 == 0 and q.t > 30, Weight.angle(26, -20), 3.3)
+			return L.tap(s, 0, 0)
+		"trick_%d" % Trick.DRILL: return L.trick(t % 3 == 0, a)
+		"trick_%d" % Trick.CARRY: return L.trick(t % 3 == 0, a) if L.gap(s, 0, 1) < 26000 and absi(me.y - foe.y) < 2500 else _to(s, foe.x - 20000, foe.y)
 		"crates":
 			if not s.items.is_empty(): return _to(s, s.items[0].x, s.items[0].y)
 			for i in s.cells.size():
