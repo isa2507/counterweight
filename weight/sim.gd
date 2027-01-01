@@ -78,6 +78,7 @@ const RULES := {
 	"grab_cone": 540,          # и прийти спереди: в пределах 47 градусов от взгляда
 	"grab_cd": 150,
 	"guard_idle": 150, "bash": [0, 0, 0, 0, 0],      # толчок щитом и цена пустой стойки: только на компьютере
+	"pin": [], "trip": 0, "sled": [],      # об стену, подножка и ящик-снаряд: только на компьютере
 	"guard_max": 0,      # прочность блока есть только на компьютере
 	"open": 36,                # промахнулся отбором - стоишь открытый
 	"keep": 150,               # сколько можно держать отобранное
@@ -154,6 +155,9 @@ const DESKTOP := {
 	"fake": 14,                # сбросил свой замах правой кнопкой и сразу отпустил её: это обман, щит за него не расплачивается
 	"feint_cost": 14,          # но следующий замах начнётся чуть позже: 0,23 с
 	"bash": [4, 15500, 2300, 18, 30],                  # толчок щитом: замах, достаёт (от середины до середины), скорость, сколько шатает врага, сколько открыт сам, если мимо
+	"pin": [24, 54],           # сильный удар впечатал в стену: шатает столько, а один лёгкий удар проходит столько
+	"trip": 18,                # рванул через чужую натянутую цепь: споткнулся на столько
+	"sled": [1500, 52000, 18],     # ящик от толчка щитом: скорость за тик, сколько проскользит, сколько шатает сбитого
 	"open": 34, "open_walk": 45,                       # столько приходит в себя тот, кому пробили блок
 	"throw_recover": [4, 15, 24], "counter_recover": 4, "recover_walk": 90,      # после броска рука занята: новый замах и возврат чуть подождут, ноги и рывок свободны
 	"buffer": 10,              # нажал раньше срока - нажатие ждёт столько тиков и срабатывает в первый возможный
@@ -390,6 +394,11 @@ class Player:
 	var fake := -99           # когда сбросил замах правой кнопкой
 	var punch := 0            # толчок щитом: столько до удара
 	var open := 0
+	var hurled := 0           # летит от сильного удара: столько ещё может впечататься
+	var pinned := 0           # впечатан в стену: столько ещё проходит один лёгкий удар
+	var trips := 0            # сколько врагов споткнулось о мою цепь
+	var pins := 0             # и скольких впечатал
+	var sleds := 0            # и скольких сбил ящиком
 	var side := false         # ядро пришло в окно, но сбоку
 	var struck := -99
 	var kx := 0
@@ -439,7 +448,9 @@ class Player:
 	var armed := 0            # следующий бросок особый, столько ещё ждёт
 	var mirror := 0           # столько ещё держится зеркало
 	var tug := 0              # крюк тянет
-	var tugger := -1
+	var tugger := -1          # сам себя - цепь гарпуна за стену
+	var tug_x := 0
+	var tug_y := 0
 	var snared := 0           # застрял в капкане
 	var pull := 0             # цепь несёт к ядру, столько тиков ещё можно
 	var pull_cd := 0
@@ -1150,6 +1161,8 @@ func _fighter(p: Player, inp: Array) -> void:
 	p.dash_cd = maxi(0, p.dash_cd - 1)
 	p.recover = maxi(0, p.recover - 1)
 	p.bare = maxi(0, p.bare - 1)
+	p.hurled = maxi(0, p.hurled - 1)
+	p.pinned = maxi(0, p.pinned - 1)
 	if p.wear > 0 and p.grab == 0:
 		p.wear_t -= 1
 		if p.wear_t <= 0:
@@ -1301,10 +1314,12 @@ func _dash(p: Player, a: int) -> void:
 ## Между ящиками рывок сворачивает в проход так же, как обычный шаг. Таран простые и кованые ящики проламывает.
 func _rush(p: Player) -> void:
 	p.dash -= 1
+	var gone := Vector2i(p.x, p.y)
 	for s in 2:
 		if p.ramming: _smash(p, p.x + p.dx / 2, p.y + p.dy / 2)
 		_walk(p, p.dx / 2, p.dy / 2)
 	if p.ramming: _barge(p)
+	_trip(p, gone.x, gone.y)
 	if p.dash == 0: p.ramming = false
 
 func _smash(p: Player, x: int, y: int) -> void:
@@ -1397,6 +1412,7 @@ func _flung(p: Player) -> void:
 				return
 			if absi(p.kx if axis == 0 else p.ky) > 900:
 				events.append({"e": "slam", "p": p.id, "x": p.x, "y": p.y, "dx": signi(p.kx) if axis == 0 else 0, "dy": signi(p.ky) if axis == 1 else 0, "v": v})
+				if p.hurled > 0 and p.alive: _pin(p)
 			if axis == 0:
 				p.kx = -p.kx / 5
 				dx = 0
@@ -1410,6 +1426,52 @@ func _flung(p: Player) -> void:
 		p.kx = 0
 		p.ky = 0
 		p.ram = 0
+
+## Впечатало в стену: миг стоит как вкопанный, и сквозь передышку проходит один лёгкий удар.
+func _pin(p: Player) -> void:
+	p.hurled = 0
+	p.pinned = rules.pin[1]
+	p.open = maxi(p.open, int(rules.pin[0]))
+	if p.shover >= 0: players[p.shover].pins += 1
+	events.append({"e": "pin", "p": p.id, "by": p.shover, "x": p.x, "y": p.y})
+
+## Можно ли сейчас ранить: передышка кончилась или впечатан.
+func soft(p: Player) -> bool: return p.safe == 0 or p.pinned > 0
+
+## Подножка: рывок через чужую цепь, которая уже лежит натянутой. Свежий след летящего ядра не считается, иначе уйти рывком от броска было бы нельзя.
+func _trip(p: Player, ox: int, oy: int) -> void:
+	if int(rules.trip) == 0 or p.ramming or p.leapt or p.dash <= 0: return
+	var i := chain_at(p.id, ox, oy, p.x, p.y)
+	if i < 0: return
+	p.dash = 0
+	p.safe = 0
+	p.ix = 0
+	p.iy = 0
+	p.open = maxi(p.open, int(rules.trip))
+	players[i].trips += 1
+	events.append({"e": "trip", "p": p.id, "by": i, "x": p.x, "y": p.y})
+
+## Чью натянутую цепь пересечёт отрезок; -1 - ничью. Хозяин, которого цепь держит за промах, никого не остановит.
+func chain_at(id: int, ox: int, oy: int, nx: int, ny: int) -> int:
+	for c in cores:
+		if not trippy(c) or c.id == id: continue
+		var q := players[c.id]
+		var dx := c.x - q.x
+		var dy := c.y - q.y
+		var d := root(dx * dx + dy * dy)
+		var s1 := dx * (oy - q.y) - dy * (ox - q.x)
+		var s2 := dx * (ny - q.y) - dy * (nx - q.x)
+		if s1 >= 0 and s2 >= 0 or s1 < 0 and s2 < 0: continue
+		var along := (dx * (nx - q.x) + dy * (ny - q.y)) / d
+		if along >= TAUT[0] and along <= d - TAUT[1]: return c.id
+	return -1
+
+const TAUT := [8000, 13000]                      # столько у самого хозяина и у ядра цепь не считается
+## Об эту цепь сейчас споткнутся.
+func trippy(c: Core) -> bool:
+	if int(rules.trip) == 0 or c.by != c.id or c.state != FLY and c.state != LIE: return false
+	var q := players[c.id]
+	return q.alive and q.tied == 0 and q.core < 0 and not near(q, c.x, c.y, TAUT[0] + TAUT[1] + 1000)
 
 ## Край тела над дырой в полу?
 func _over_hole(x: int, y: int) -> bool:
@@ -1791,6 +1853,7 @@ func _bash(p: Player) -> void:
 		q.open = maxi(q.open, int(rules.bash[3]))
 		hit.append(q.id)
 		events.append({"e": "bashed", "p": q.id, "by": p.id, "x": q.x, "y": q.y, "broke": broke})
+	if Trick.shove(self, p): seen = true
 	if seen: p.recover = maxi(p.recover, 10)
 	else: p.open = maxi(p.open, int(rules.bash[4]))
 	events.append({"e": "bash", "p": p.id, "x": p.x, "y": p.y, "a": p.face, "hit": hit})
@@ -2091,6 +2154,7 @@ func _fly(c: Core) -> void:
 func _rest(c: Core, stuck := 0) -> void:
 	var own := players[c.id]
 	if c.trait_ == HEAT: _burst(c)
+	if c.trick == Trick.FIRE and not c.scored: Trick.scorch(self, c)
 	var miss: bool = c.full and not c.scored and own.alive and rules.whiff > 0
 	var fine: int = rules.whiff if c.cast == 3 else rules.whiff_low
 	_land(c, fine if miss else stuck)
@@ -2260,7 +2324,7 @@ func _touch(c: Core) -> void:
 				else: _catch(p, c)
 				return
 			p.side = true
-		if p.safe > 0 or not near(p, c.x, c.y, girth(c) + PR):
+		if not soft(p) or not near(p, c.x, c.y, girth(c) + PR):
 			continue
 		if c.state == BACK:
 			if c.hurt.has(p.id): continue
@@ -2287,7 +2351,12 @@ func _touch(c: Core) -> void:
 
 func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y: int, bank := 0, broke := 0, power := 0) -> void:
 	if power == 0: power = clampi(dmg, 1, 3)
-	p.safe = rules.safe if power < 2 else rules.safe_full
+	var again := p.pinned > 0                      # второй удар связки «об стену»: какой бы ни был, снимает одно
+	if again:
+		dmg = mini(dmg, 1)
+		power = 1
+	p.pinned = 0
+	p.safe = rules.safe if power < 2 and not again else rules.safe_full
 	p.safe_all = p.safe
 	p.struck = tick
 	p.mend = 0
@@ -2316,6 +2385,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	p.kx = dx * k / 1000
 	p.ky = dy * k / 1000
 	p.ram = rules.ram[force]
+	p.hurled = 24 if not rules.pin.is_empty() and power >= 2 and how == "fly" and p.hp > 0 else 0
 	p.ix = 0
 	p.iy = 0
 	p.dash = 0
@@ -2326,7 +2396,7 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 		p.aim = -1
 		if c.id == p.id: c.state = HOME
 		else: _land(c)
-	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": power, "how": how, "x": x, "y": y, "dx": dx, "dy": dy, "bank": bank, "broke": broke, "pay": pay, "kill": p.hp <= 0})
+	events.append({"e": "hit", "p": p.id, "by": by, "dmg": dmg, "power": power, "how": how, "x": x, "y": y, "dx": dx, "dy": dy, "bank": bank, "broke": broke, "pay": pay, "again": again, "kill": p.hp <= 0})
 	if p.hp <= 0: _fell(p, by)
 
 ## Огонь догорел: минус один. Ни замаха, ни щита не сбивает и передышки не даёт.

@@ -246,9 +246,13 @@ func _shield_play(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.C
 	var close := sim.near(p, foe.x, foe.y, int(sim.rules.bash[1]) - 1500) and foe.safe == 0 and foe.dash == 0 and foe.fall == 0
 	var soon := _impact(p, c, Weight.CR + Weight.PR) if c != null and c.hits() else -1.0
 	if p.grab > 0:
+		if p.punch == 0 and soon < 0.0 and _crate_shot(sim, p, foe): return 2
 		if close and p.punch == 0 and (soon < 0.0 or soon > 8.0) and _once("b%d" % (sim.tick + p.grab), 0.20 + 0.55 * skill): return 2
 		return 0
 	if p.grab_cd > 0 or p.bare > 0 or p.core >= 0 or p.pull > 0 or p.hook or c != null: return 0
+	if _crate_shot(sim, p, foe) and _once("s%d" % (sim.tick / 30), 0.10 + 0.50 * skill):
+		guard_till = sim.tick + 12
+		return 1
 	if close and (foe.core >= 0 or foe.grab > 0) and _once("i%d" % (sim.tick / 24), 0.08 + 0.34 * skill):
 		guard_till = sim.tick + 12
 		return 1
@@ -260,6 +264,16 @@ func _shield_play(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.C
 		guard_till = sim.tick + rng.randi_range(16, 44)
 		return 1
 	return 0
+
+## Передо мной ящик, а за ним на той же линии враг.
+func _crate_shot(sim: Weight, p: Weight.Player, foe: Weight.Player) -> bool:
+	var dx := foe.x - p.x
+	var dy := foe.y - p.y
+	if mini(absi(dx), absi(dy)) > 7000 or maxi(absi(dx), absi(dy)) > 48000 or foe.dash > 0 or foe.safe > 20: return false
+	var what := Trick.sled(sim, p, Weight.angle(dx, dy))
+	if what.is_empty(): return false
+	var m := sim.mid(what[0])
+	return sim.cast(m.x, m.y, foe.x - m.x, foe.y - m.y, {what[0]: true}).x > Weight.T1
 
 # ---------- способности ----------
 var trick_at := 0             # раньше этого о своей способности не думает
@@ -498,7 +512,7 @@ func _look(sim: Weight, p: Weight.Player, foe: Weight.Player, go: Vector2) -> in
 ## Кадры наблюдения для PC. Движение цели оценивается по старой видимой скорости, не по её следующему вводу.
 func _sample(sim: Weight, q: Weight.Player) -> Array:
 	var o := {} if sim.tricks.is_empty() else _fooled(sim, q)      # поверил двойнику: следит за ним
-	return [int(o.x) if o else q.x, int(o.y) if o else q.y, int(o.vx) if o else q.vx, int(o.vy) if o else q.vy, q.hp, q.safe, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash, int(q.grab > 0)]
+	return [int(o.x) if o else q.x, int(o.y) if o else q.y, int(o.vx) if o else q.vx, int(o.vy) if o else q.vy, q.hp, q.safe if q.pinned == 0 else 0, int(q.core >= 0), int(sim.cores[q.id].state == Weight.HOME), q.open, q.tied, q.recover, q.dash_cd, int(q.shield), int(q.kx != 0 or (pc and q.ky != 0)), q.dash, int(q.grab > 0)]
 
 func _observe(sim: Weight) -> void:
 	if _frames.is_empty() or sim.tick - int(_frames.back()[0]) >= 3:
@@ -584,6 +598,7 @@ func _counter(sim: Weight, p: Weight.Player, c: Weight.Core) -> bool:
 ## Куда рвануть от ядра: вбок, но не на плиту, которая сейчас упадёт, и не в стену.
 func _dive(sim: Weight, p: Weight.Player, way: Vector2) -> Vector2:
 	var far := float(Weight.per(sim.rules.dash_v)) * int(sim.rules.dash)
+	var wary := rng.randf()
 	var angles := [0.0,0.5,-0.5,1.0,-1.0,PI/2,-PI/2,PI] if pc else [0.0,0.5,-0.5,1.0,-1.0]
 	for turn_: float in angles:
 		var w := way.rotated(turn_)
@@ -596,6 +611,7 @@ func _dive(sim: Weight, p: Weight.Player, way: Vector2) -> Vector2:
 				if not sim.inside(int(at.x),int(at.y)) or sim._blocked(int(at.x),int(at.y)) or hot.has(sim.cell(int(at.x),int(at.y))):
 					clear=false
 					break
+			if clear and wary < 0.25 + 0.65 * skill and sim.chain_at(me, p.x, p.y, x, y) >= 0: clear = false      # опытный чаще видит натянутую цепь на пути
 			if clear: return w
 		elif not sim._blocked(p.x + int(w.x * 5000), p.y + int(w.y * 5000)) and sim.inside(x, y) and not hot.has(sim.cell(x, y)): return w
 	return Vector2.ZERO
@@ -706,6 +722,7 @@ func _danger(sim: Weight) -> void:
 	for e: Dictionary in sim.drops: hot[e.c] = true
 	for q: Dictionary in sim.tricks:                # чужой капкан чуть заметен: опытный обходит
 		if int(q.k) == Trick.SNARE and int(q.by) != me and _once(_name(sim, q), 0.15 + 0.55 * skill): hot[sim.cell(q.x, q.y)] = true
+		elif int(q.k) == Trick.FLAME and int(q.by) != me and _once(_name(sim, q), 0.45 + 0.5 * skill): _spread(sim, Vector2(q.x, q.y), 11000.0)
 	if sim.omen != null: _beware(sim)
 	if sim.giant != null: _shun(sim)
 	elif sim.coming() >= 0 and sim.coming() < 200: _spread(sim, Vector2(sim.mid(sim.HUB)), 34000)
@@ -956,6 +973,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 			return
 		else: steady = 0
 		if pc and p.tired > 40 and want == 3: want = 2      # не отдышался: смертельного сейчас не будет
+		if pc and foe != null and foe.pinned > 0: want = 1      # впечатан в стену: хватит лёгкого, и времени мало
 		if p.armed > 0: want = 1                            # способность не требует замаха
 		if pc and p.core == me and p.armed == 0 and foe != null and not honest and int(sim.rules.bash[1]) > 0 and sim.cores[me].wound == 14 and foe.core < 0 and foe.bare == 0 and p.grab_cd == 0 and sim.near(p, foe.x, foe.y, 42000) and rng.randf() < 0.04 + 0.20 * skill:
 			lie_till = sim.tick + 3
@@ -1016,7 +1034,7 @@ func _hands(sim: Weight, p: Weight.Player, foe: Weight.Player) -> void:
 		return
 	# Шип быстрее подбирает собственное лежащее ядро ручным возвратом. Это обычная
 	# кнопка и обычная скорость цепи, а не скрытое сокращение восстановления.
-	if pc and pause<0.6 and _quick_return(p,c):
+	if pc and (pause < 0.6 or foe != null and foe.pinned > 0 and rng.randf() < 0.10 + 0.40 * skill) and _quick_return(p,c):
 		press=true
 		jump=false
 		sleep=0

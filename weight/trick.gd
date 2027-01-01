@@ -4,7 +4,7 @@ extends RefCounted
 ## Каждая видна заранее, ни одна не сильнее сильного удара, а промах оставляет открытым.
 ## Всё, что живёт на поле, лежит простыми словарями в самом бою (tricks): так его копирует повтор.
 
-enum { BANK, HOOK, TRIPLE, SWAP, MIRROR, WALL, PULSE, SNARE, DECOY, LINK, FIRE, ZAP }
+enum { BANK, HOOK, TRIPLE, SWAP, MIRROR, WALL, PULSE, SNARE, DECOY, LINK, FIRE, ZAP, SLED, FLAME }      # последние два - не способности, а то, что живёт на поле: ящик-снаряд и огонь на полу
 const NAMES := ["Рикошет", "Гарпун", "Тройной бросок", "Рокировка", "Зеркало", "Железная стена", "Импульс", "Капкан", "Обманка", "Связка", "Огненный шар", "Разряд"]
 const SAY := [
 	"Бросок отскакивает от стен до трёх раз. Прямо снимает 1, после отскока 2",
@@ -21,6 +21,7 @@ const SAY := [
 	"Ядро в поле: по цепи бежит ток. Кто на ней, теряет 1, щит не спасёт. Никого: секунду открыт",
 ]
 const OPEN := 60               # промах: столько открыт
+const LATE := 30               # и столько, если целился: гарпун, связка, рокировка, разряд
 const ARMED := 5 * 60          # заряженный бросок ждёт столько, потом пропадает
 const CAST := {HOOK: 10, LINK: 10, PULSE: 9, SNARE: 14, ZAP: 11, BANK: 10, TRIPLE: 10, SWAP: 10, FIRE: 12}      # замах, виден всем
 const U := Weight.U
@@ -48,8 +49,10 @@ const JOLT := 18               # и того, кого тряхнул импул
 const SWAPPED := 20            # и того, кого поменяли местами
 const BURN_T := 90             # горит полторы секунды, потом минус один
 const ZAP_R := 6400            # ток достаёт на столько от цепи
-const ZAP_T := 22              # и держится треть секунды: цепью можно провести по врагу
+const ZAP_T := 42              # и держится 0,7 с, ядро всё это время лежит: цепью можно провести по врагу
 const ZAP_MIN := 14000         # ядро ближе - цепи считай нет
+const FLAME_T := 2 * 60        # огонь на полу
+const FLAME_R := 6500
 const FOOLED := 90             # ударил двойника: ядро лежит столько
 
 static func loads(kind: int) -> bool: return kind in [BANK, TRIPLE, SWAP, FIRE]      # особый бросок
@@ -110,8 +113,9 @@ static func _go(s: Weight, p: Weight.Player) -> void:
 
 static func miss(s: Weight, p: Weight.Player, kind := -1) -> void:
 	if not p.alive: return
-	p.open = maxi(p.open, OPEN)
-	s.events.append({"e": "trick_miss", "p": p.id, "kind": p.trick if kind < 0 else kind, "x": p.x, "y": p.y})
+	if kind < 0: kind = p.trick
+	p.open = maxi(p.open, LATE if kind in [HOOK, LINK, SWAP, ZAP] else OPEN)
+	s.events.append({"e": "trick_miss", "p": p.id, "kind": kind, "x": p.x, "y": p.y})
 
 ## Клетки стены: три поперёк взгляда, на полторы клетки впереди. Пустой список - ставить некуда.
 static func _slab(s: Weight, p: Weight.Player, a: int) -> Array[int]:
@@ -161,8 +165,9 @@ static func tick(s: Weight, p: Weight.Player, inp: Array) -> void:
 ## Крюк несёт: сам не идёшь, ящики и стены по дороге держат. true - ход занят.
 static func tugged(s: Weight, p: Weight.Player) -> bool:
 	if p.tug <= 0: return false
-	var q := s.players[p.tugger]
 	p.tug -= 1
+	if p.tugger == p.id: return _climb(s, p)
+	var q := s.players[p.tugger]
 	var dx := q.x - p.x
 	var dy := q.y - p.y
 	var d := maxi(1, Weight.root(dx * dx + dy * dy))
@@ -174,6 +179,20 @@ static func tugged(s: Weight, p: Weight.Player) -> bool:
 	p.vx = p.x - ox
 	p.vy = p.y - oy
 	if p.tug > 0 and absi(p.vx) + absi(p.vy) < 150: p.tug = 0         # упёрся
+	return true
+
+## Гарпун зацепился за стену: цепь несёт хозяина к ней. Ранить в пути можно.
+static func _climb(s: Weight, p: Weight.Player) -> bool:
+	var dx := p.tug_x - p.x
+	var dy := p.tug_y - p.y
+	var d := maxi(1, Weight.root(dx * dx + dy * dy))
+	var v := mini(TUG_V, d)
+	var ox := p.x
+	var oy := p.y
+	s._walk(p, dx * v / d, dy * v / d)
+	p.vx = p.x - ox
+	p.vy = p.y - oy
+	if d < 7500 or absi(p.vx) + absi(p.vy) < 150: p.tug = 0
 	return true
 
 ## Заряженный бросок вместо обычного. Сила замаха не важна.
@@ -208,6 +227,8 @@ static func step(s: Weight) -> void:
 			SNARE: gone = _jaw(s, q)
 			DECOY: gone = _double(s, q)
 			ZAP: gone = _live(s, q)
+			SLED: gone = _slide(s, q)
+			FLAME: gone = _flame(s, q)
 		if not gone: continue
 		s.tricks.erase(q)
 		if int(q.k) == WALL: _fold(s, q)
@@ -231,6 +252,9 @@ static func _dart(s: Weight, q: Dictionary) -> bool:
 	var dx := Weight.co(q.a) * v / Weight.ONE
 	var dy := Weight.si(q.a) * v / Weight.ONE
 	var h := s.cast(q.x, q.y, dx, dy)
+	if h.x <= Weight.T1 and h.z >= 0 and s.cells[h.z] == Weight.CRATE:      # простой ящик крюку не помеха
+		s._break(h.z, q.by)
+		h = s.cast(q.x, q.y, dx, dy)
 	var wall := h.x <= Weight.T1
 	if wall:
 		dx = dx * h.x / Weight.T1
@@ -249,6 +273,14 @@ static func _dart(s: Weight, q: Dictionary) -> bool:
 			_caught(s, q, own, p)
 			return int(q.k) == HOOK
 	q.left -= v
+	if wall and int(q.k) == HOOK:                  # зацепился: несёт к стене хозяина
+		own.tug = TUG
+		own.tugger = own.id
+		own.tug_x = q.x
+		own.tug_y = q.y
+		if own.core == own.id: s._cancel(own, "trick")
+		s.events.append({"e": "grapple", "p": own.id, "x": q.x, "y": q.y, "x0": own.x, "y0": own.y})
+		return true
 	if wall or q.left <= 0:
 		s.events.append({"e": "dart_off", "p": q.by, "kind": q.k, "x": q.x, "y": q.y})
 		miss(s, own)
@@ -488,6 +520,94 @@ static func ignite(s: Weight, from: int, p: Weight.Player) -> void:
 	p.burner = from
 	s.events.append({"e": "ignite", "p": p.id, "by": from, "x": p.x, "y": p.y})
 
+## Огненный шар никого не нашёл: пол горит там, где он упал.
+static func scorch(s: Weight, c: Weight.Core) -> void:
+	s.tricks.append({"k": FLAME, "by": c.by, "x": c.x, "y": c.y, "seen": 0, "t": 0})
+	s.events.append({"e": "flame", "p": c.by, "x": c.x, "y": c.y})
+
+static func _flame(s: Weight, q: Dictionary) -> bool:
+	if q.t >= FLAME_T or not s.inside(q.x, q.y): return true
+	for p in s.players:
+		if not p.alive or p.id == q.by or p.dash > 0 or p.safe > 0 or p.fall > 0 or int(q.seen) & (1 << p.id) or not s.near(p, q.x, q.y, FLAME_R): continue
+		q.seen = int(q.seen) | 1 << p.id
+		ignite(s, q.by, p)
+	return false
+
+# ---------- ящик-снаряд ----------
+const SLED_R := 4600
+
+## Какой ящик стоит вплотную перед бойцом и куда поедет: [клетка, направление] или [].
+static func sled(s: Weight, p: Weight.Player, a: int) -> Array:
+	if s.rules.sled.is_empty(): return []
+	var n := ((a + Weight.N / 8) & (Weight.N - 1)) / (Weight.N / 4)
+	var d: Vector2i = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)][n]
+	var x := p.x + d.x * 10500
+	var y := p.y + d.y * 10500
+	if not s.inside(x, y): return []
+	var i := s.cell(x, y)
+	return [i, n] if s.cells[i] == Weight.CRATE else []
+
+static func shove(s: Weight, p: Weight.Player) -> bool:
+	var what := sled(s, p, p.face)
+	if what.is_empty(): return false
+	var i: int = what[0]
+	var m := s.mid(i)
+	var q := {"k": SLED, "by": p.id, "x": m.x, "y": m.y, "a": int(what[1]) * Weight.N / 4, "left": int(s.rules.sled[1]), "loot": s.loot.get(i, -1), "look": i, "t": 0}
+	s.loot.erase(i)
+	s._clear(i)
+	s.tricks.append(q)
+	s.events.append({"e": "sled", "p": p.id, "x": m.x, "y": m.y, "a": q.a})
+	return true
+
+static func _splinter(s: Weight, q: Dictionary) -> bool:
+	s.events.append({"e": "break", "p": q.by, "x": q.x, "y": q.y, "loot": q.loot, "iron": false})
+	if int(q.loot) >= 0: s.items.append({"x": q.x, "y": q.y, "kind": q.loot, "t": 0})
+	return true
+
+## Скользит по полу до первой преграды. Бойца сбивает с места и сбивает ему замах, урона нет. Поднятый щит держит, рывок проходит насквозь.
+static func _slide(s: Weight, q: Dictionary) -> bool:
+	var v := mini(int(s.rules.sled[0]), int(q.left))
+	var dx := signi(Weight.co(q.a)) * v
+	var dy := signi(Weight.si(q.a)) * v
+	var x: int = q.x + dx
+	var y: int = q.y + dy
+	var nose := s.cell(x + signi(dx) * SLED_R, y + signi(dy) * SLED_R)
+	if not s.inside(x + signi(dx) * SLED_R, y + signi(dy) * SLED_R) or s.cells[nose] != Weight.FREE and s.cells[nose] != Weight.HOLE:
+		if s.cells[nose] == Weight.BOILER: s._light(nose, s.rules.fuse, q.by)
+		return _splinter(s, q)
+	q.x = x
+	q.y = y
+	q.left -= v
+	for c in s.cores:                              # ядро разбивает его на ходу
+		if not c.hits() or c.by == q.by or (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) > (SLED_R + Weight.CR) * (SLED_R + Weight.CR): continue
+		if c.state == Weight.FLY:
+			c.scored = true
+			c.power -= 1
+			if c.power <= 0: s._rest(c)
+		return _splinter(s, q)
+	for n in s.PLAYERS:
+		var p := s.players[s._nth(n)]
+		if not p.alive or p.id == q.by or p.dash > 0 or p.safe > 0 or p.fall > 0 or not s.near(p, x, y, SLED_R + Weight.PR): continue
+		if p.grab > 0 and absi(Weight.turn(Weight.angle(x - p.x, y - p.y) - p.face)) <= int(s.rules.grab_cone):
+			s.events.append({"e": "guard", "p": p.id, "q": q.by, "x": x, "y": y})
+			s._strain(p, 1, q.by)
+			return _splinter(s, q)
+		p.kx = signi(dx) * 2100
+		p.ky = signi(dy) * 2100
+		p.pull = 0
+		p.hook = false
+		p.casting = 0
+		p.shover = q.by
+		p.shoved = s.tick
+		var broke := p.core == p.id
+		if broke: s._cancel(p, "bash")
+		p.open = maxi(p.open, int(s.rules.sled[2]))
+		s.players[q.by].sleds += 1
+		s.events.append({"e": "bashed", "p": p.id, "by": q.by, "x": p.x, "y": p.y, "broke": broke, "sled": true})
+		return _splinter(s, q)
+	if s.giant != null and s.giant.alive() and (s.giant.x - x) * (s.giant.x - x) + (s.giant.y - y) * (s.giant.y - y) < Giant.BODY * Giant.BODY: return _splinter(s, q)
+	return _splinter(s, q) if q.left <= 0 else false
+
 ## Разряд: по цепи от хозяина к ядру побежал ток.
 static func _zap(s: Weight, p: Weight.Player) -> void:
 	var on := wired(s, p)
@@ -501,6 +621,7 @@ static func _live(s: Weight, q: Dictionary) -> bool:
 	var p := s.players[q.by]
 	var c := s.cores[p.id]
 	if not p.alive: return true
+	if c.state == Weight.LIE: c.t = maxi(c.t, 2)      # под током цепь ядро не тянет
 	var out: bool = q.t > ZAP_T or c.by != p.id or c.state == Weight.HOME or c.state == Weight.HOLD
 	if out:
 		if q.n == 0: miss(s, p)
@@ -557,7 +678,13 @@ static func plan(s: Weight, p: Weight.Player, a: int) -> Dictionary:
 		HOOK, LINK:
 			var x: int = Weight.co(a) * REACH[p.trick] / Weight.ONE
 			var y: int = Weight.si(a) * REACH[p.trick] / Weight.ONE
-			var k := mini(Weight.T1, s.cast(p.x, p.y, x, y).x)
+			var skip := {}
+			var h := s.cast(p.x, p.y, x, y)
+			while h.x <= Weight.T1 and h.z >= 0 and s.cells[h.z] == Weight.CRATE and skip.size() < 12:
+				skip[h.z] = true
+				h = s.cast(p.x, p.y, x, y, skip)
+			var k := mini(Weight.T1, h.x)
+			out["wall"] = h.x <= Weight.T1
 			out.lanes.append(PackedVector2Array([Vector2(p.x, p.y), Vector2(p.x + x * k / Weight.T1, p.y + y * k / Weight.T1)]))
 			out.wide = Weight.PR + DART_R
 		WALL: out.cells = _slab(s, p, a)
