@@ -242,14 +242,14 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await tap("part_%d" % p)
 		if not layout("looks"): return
 		await reach()
-		for i in [8, 8, 22][p]:
+		for i in [8, 8, 22, Dance.COUNT][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
-			layout("looks" if (game.ladder.has_trick(i) if p == 2 else game.ladder.has_hero(i)) else "shop")
+			layout("looks" if game.ladder.call("has_" + WeightMenu.PART[p], i) else "shop")
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
 			if not game.ladder.call("has_" + WeightMenu.PART[p], i):
-				check(menu._shown() == i and menu.shelf == int(p == 2) and layout("shop"), "за закрытым не открылся магазин")
+				check(menu._shown() == i and menu.shelf == [0, 0, 1, 3][p] and layout("shop"), "за закрытым не открылся магазин")
 				await tap("looks")
 				await tap("part_%d" % p)
 	await tap("play")

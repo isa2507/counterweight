@@ -514,7 +514,7 @@ func _tap(what: String) -> void:
 		hand = n
 		trial = -1
 	elif what.begins_with("card_"): trial = clampi(n, 0, Heroes.SOLD - 1)
-	elif what.begins_with("jig_"): trial = clampi(n, 0, Dance.NAMES.size() - 1)
+	elif what.begins_with("jig_"): trial = clampi(n, 0, Dance.COUNT - 1)
 	elif what.begins_with("feat_"): trial = clampi(n, 0, Trick.NAMES.size() - 1)
 	elif what == "buy":
 		var want := _shown()
@@ -1235,7 +1235,7 @@ var hand := 0                         # на какую клавишу клад�
 const SHELF := ["БОЙЦЫ", "СПОСОБНОСТИ", "СУНДУКИ", "ТАНЦЫ"]
 
 func _name(kind: int, i: int) -> String: return [Heroes.WHO[i].name, Heroes.WHO[i].ball][kind] if kind < 2 else Trick.NAMES[i] if kind == 2 else Dance.NAMES[i]
-func _size(kind: int) -> int: return Heroes.SOLD + kind if kind < 2 else Trick.NAMES.size() if kind == 2 else Dance.NAMES.size()
+func _size(kind: int) -> int: return Heroes.SOLD + kind if kind < 2 else Trick.NAMES.size() if kind == 2 else Dance.COUNT
 func _have(kind: int, i: int) -> bool: return ladder.call("has_" + PART[kind], i)
 
 ## Гиря-значок высотой h, at - левый край и середина. Возвращает, сколько заняла.
@@ -1326,7 +1326,7 @@ func _stash() -> void:
 func _shown() -> int:
 	if shelf == 3:
 		if trial >= 0: return trial
-		for i in Dance.NAMES.size(): if not ladder.has_dance(i): return i
+		for i in Dance.COUNT: if not ladder.has_dance(i): return i
 		return ladder.jig
 	if shelf != 1: return trial if trial >= 0 else ladder.hero
 	if trial >= 0: return trial
@@ -1378,12 +1378,13 @@ func _jigs() -> void:
 	elif ladder.coins >= Dance.PRICE[at]: _buttons(["КУПИТЬ ЗА %d" % Dance.PRICE[at], "buy"])
 	else: _buttons(["НЕ ХВАТАЕТ %d" % (Dance.PRICE[at] - ladder.coins), "shop_none"])
 
-## Восемь карточек танцев, одни и те же у бойца и в магазине.
+## Карточки танцев, одни и те же у бойца и в магазине.
 func _steps(act: String, worn: int, at: int, y0: float, low: float) -> void:
-	var cw := (X1 - X0 + 8.0) / 4.0
-	var ch := minf((low - y0) / 2.0, 270.0)
-	for i in Dance.NAMES.size():
-		var r := Rect2(X0 + (i % 4) * cw, y0 + (i / 4) * ch, cw - 8, ch - 8)
+	var cols := 4 if Dance.COUNT > 4 else 2
+	var cw := (X1 - X0 + 8.0) / cols
+	var ch := minf((low - y0) / ceilf(Dance.COUNT / float(cols)), 400.0)
+	for i in Dance.COUNT:
+		var r := Rect2(X0 + (i % cols) * cw, y0 + (i / cols) * ch, cw - 8, ch - 8)
 		var what := "%s_%d" % [act, i]
 		areas.append([r, what])
 		var have := ladder.has_dance(i)

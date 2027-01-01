@@ -125,10 +125,10 @@ func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkin
 ## Вторая способность, если она есть и не та же самая.
 func second() -> int: return spare if has_trick(spare) and spare != trick else -1
 
-func has_dance(i: int) -> bool: return i == 0 or i > 0 and i < Dance.NAMES.size() and has_skin("dance", i)
+func has_dance(i: int) -> bool: return i == 0 or i > 0 and i < Dance.COUNT and has_skin("dance", i)
 func has_jig(i: int) -> bool: return has_dance(i)
 func buy_dance(i: int) -> bool:
-	if i < 1 or i >= Dance.NAMES.size() or has_dance(i) or coins < Dance.PRICE[i]: return false
+	if i < 1 or i >= Dance.COUNT or has_dance(i) or coins < Dance.PRICE[i]: return false
 	coins -= Dance.PRICE[i]
 	skins.append(Dance.id(i))
 	jig = i

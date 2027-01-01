@@ -968,7 +968,7 @@ func _cheer(who: int) -> bool:
 		_jig()
 		return view.jigs.has(ME)
 	if link != null: return true                      # его танец придёт сам
-	return view.dance(who, randi() % Dance.NAMES.size())
+	return view.dance(who, randi() % Dance.COUNT)
 
 ## Проба: площадку собирают заново, когда на ней больше нечего делать, а отработанный приём ведёт к выбору, что дальше.
 func _rehearse() -> bool:

@@ -159,7 +159,7 @@ func _take(b: PackedByteArray, from: String, port: int) -> void:
 	elif a[0] == JIG and a.size() == 4 and state == READY and a[1] == _key and from == _to and port == _port:
 		if a[2] <= _jig_heard: return
 		_jig_heard = a[2]
-		their_jig = clampi(a[3], 0, Dance.NAMES.size() - 1)
+		their_jig = clampi(a[3], 0, Dance.COUNT - 1)
 	elif a[0] == BYE and state == READY and a[1] == _key and from == _to and port == _port: _fail("Друг вышел")
 
 ## Пакет может потеряться, поэтому три подряд: повтор узнают по номеру.
