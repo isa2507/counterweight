@@ -16,8 +16,21 @@ func _initialize() -> void:
 	var fine := Dance.NAMES.size() == Dance.PRICE.size() and Dance.NAMES.size() == Dance.SAY.size()
 	for k in Dance.NAMES.size():
 		for n in 200:
-			var d := Dance.drift(k, n * 0.05, 0.6, 1.0)
-			fine = fine and d.is_finite() and d.length() < 2.0 and Dance.above(k, n * 0.05)[0] < Heroes.BALL
+			fine = fine and Dance.frame(k, n * 0.05) in range(DanceMap.FRAMES[k]) and Dance.above(k, n * 0.05)[0] < Heroes.BALL
+	var all := 0
+	for n: int in DanceMap.FRAMES: all += n
+	var at := Marshalls.base64_to_raw(DanceMap.AT)
+	fine = fine and at.size() == all * Heroes.SOLD * 12
+	var here := 0
+	for w in Heroes.SOLD:
+		for k in Dance.NAMES.size():
+			var img := Image.load_from_file(ProjectSettings.globalize_path("res://assets/weight/poster/dance_%s_%d.webp" % [Heroes.WHO[w].file, k]))
+			if img == null:
+				ok("лист на месте", false, [w, k])
+				continue
+			for n: int in DanceMap.FRAMES[k]:
+				fine = fine and at.decode_s16(here) + at.decode_s16(here + 4) <= img.get_width() and at.decode_s16(here + 2) + at.decode_s16(here + 6) <= img.get_height() and at.decode_s16(here + 4) > 60
+				here += 12
 	ok("восемь танцев без срывов", fine)
 	var z := WeightLadder.new()
 	z.keep = false
@@ -43,13 +56,16 @@ func _initialize() -> void:
 	g.hud.active = true
 	for i in 4: await physics_frame
 	var v: WeightView = g.view
-	g._jig(0)
+	g.ladder.jig = 0
+	g._jig()
 	ok("стоит: пляшет", v.jigs.has(0), v.jigs)
-	g._jig(3)
-	ok("чужой танец не пляшет", v.jigs.has(0) and v.jigs[0][0] == 0)
 	g.ladder.full = true
+	g.ladder.jig = 3
+	v.jigs.clear()
 	key(g, KEY_4)
-	ok("клавиша 4: четвёртый", v.jigs.has(0) and v.jigs[0][0] == 3, v.jigs)
+	ok("цифры больше не пляшут", v.jigs.is_empty(), v.jigs)
+	key(g, KEY_H)
+	ok("H: пляшет надетый", v.jigs.has(0) and v.jigs[0][0] == 3, v.jigs)
 	var before := var_to_str([g.sim.players[0].x, g.sim.players[0].hp])
 	ok("бой о танце не знает", before == var_to_str([g.sim.players[0].x, g.sim.players[0].hp]))
 	v.cur[0] = v.prev[0] + Vector2(0.2, 0)

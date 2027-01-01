@@ -80,7 +80,7 @@ func _draw() -> void:
 	draw_texture_rect_region(WeightView.sheet("poster/paper"), Rect2(Vector2.ZERO, s), Rect2(Vector2.ZERO, s * 1.5), pal().paper)
 	if hero:
 		texture_filter = TEXTURE_FILTER_LINEAR if place.z * get_viewport_transform().get_scale().x > 0.62 else TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		fighter(self, wear, Vector2(place.x, place.y), place.z, beat, off(2) - off(0), true, 1.0, jig, 0.5 if calm else t * Dance.BEAT)
+		fighter(self, wear, Vector2(place.x, place.y), place.z, beat, off(2) - off(0), true, 1.0, jig, -1.0 if calm else t * Dance.BEAT)
 	top.queue_redraw()
 
 func _draw_top() -> void:
@@ -98,11 +98,9 @@ static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step
 	var tex := WeightView.sheet("poster/hero_" + Heroes.WHO[kit.hero].file)
 	var c := Color(1, 1, 1, fade)
 	var up := Vector2(0, -BREATH[step]) * z
-	if dance >= 0:                                   # на портрете пляшет во весь рост, груз тянется за кулаком
-		var go := Dance.drift(dance, b, 0.569, 0.565) * STAND.size.x / 2.0
-		var late := Dance.drift(dance, b - 0.25, 0.569, 0.565) * STAND.size.x / 2.0
-		_chain(on, at + (HOLD + go) * z, at + (LIES + Vector2(late.x * 0.45, minf(0.0, late.y * 0.5))) * z, z, kit.ball, slide, c)
-		Dance.front(on, tex, Rect2(Vector2.ZERO, tex.get_size()), Rect2(at + STAND.position * z, STAND.size * z), dance, b, c)
+	if dance >= 0:                                   # пляшет во весь рост, ядро отставлено в сторону
+		Heroes.shot(on, kit.ball, at + Vector2(835, 1215) * z, 112.0 * z, c)
+		Dance.front(on, kit.hero, dance, b, at + Vector2(500, 1130) * z, 1080.0 * z, c, Dance.LOOK[dance] if b < 0.0 else -1)
 		return
 	if with_ball:
 		var a := at + HOLD * z + up

@@ -791,15 +791,9 @@ func _arm(m: int) -> void:
 		p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
 
 ## Танец: только вид. Друг по сети видит его, соперник-бот радуется своей победе.
-func _jig(n: int) -> void:
-	if mode < 0 or sim == null or paused or hud.menu.visible or n >= Dance.NAMES.size(): return
-	if n < 0: n = ladder.jig
-	if not ladder.has_dance(n):
-		hud.pop("Танец «%s» в магазине" % Dance.NAMES[n])
-		return
-	if not view.dance(ME, n): return
-	ladder.jig = n
-	if link != null: link.jig(n)
+func _jig() -> void:
+	if mode < 0 or sim == null or paused or hud.menu.visible or not view.dance(ME, ladder.jig): return
+	if link != null: link.jig(ladder.jig)
 
 ## Такт под ногами у своего танца: тихие удары по дереву и железу.
 var jig_beat := -1
@@ -971,7 +965,7 @@ func _physics_process(_dt: float) -> void:
 
 func _cheer(who: int) -> bool:
 	if who == ME:
-		_jig(-1)
+		_jig()
 		return view.jigs.has(ME)
 	if link != null: return true                      # его танец придёт сам
 	return view.dance(who, randi() % Dance.NAMES.size())

@@ -74,7 +74,7 @@ var count := 0                        # растёт с каждым сохра�
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1                        # всегда арена своей лиги
 var trick := -1                       # способность на F, -1 нет
-var jig := 0                          # последний станцованный танец: им и празднуют победу
+var jig := 0                          # надетый танец: он на клавише H, им и празднуют победу
 var spare := -1                       # и на Q
 var skins := []                       # что куплено и что выпало, строками: WeightSkins
 var chests := 0                       # неоткрытые сундуки: копятся, сколько угодно
@@ -126,6 +126,7 @@ func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkin
 func second() -> int: return spare if has_trick(spare) and spare != trick else -1
 
 func has_dance(i: int) -> bool: return i == 0 or i > 0 and i < Dance.NAMES.size() and has_skin("dance", i)
+func has_jig(i: int) -> bool: return has_dance(i)
 func buy_dance(i: int) -> bool:
 	if i < 1 or i >= Dance.NAMES.size() or has_dance(i) or coins < Dance.PRICE[i]: return false
 	coins -= Dance.PRICE[i]

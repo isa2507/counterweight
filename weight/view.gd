@@ -1869,9 +1869,9 @@ func _paint_jigs(l: Node2D) -> void:
 		disc(l, atlas, c, r, TEAM[i])
 		hoop(l, atlas, c, r * (0.45 + 0.5 * fposmod(b, 1.0)), Color(1, 1, 1, 0.45 * (1.0 - fposmod(b, 1.0))), true)
 		hoop(l, atlas, c, r, BONE, true)
-		var z := 1.02 * k
 		var who: int = cast[i]
-		Dance.front(l, sheet("poster/busts"), Rect2(who % 4 * 400 + 1, who / 4 * 400 + 1, 398, 398), Rect2(c.x - z, c.y + 0.92 * k - 2.0 * z, 2.0 * z, 2.0 * z), jigs[i][0], b)
+		if not Dance.front(l, who, jigs[i][0], b, c + Vector2(0, 0.86 * k), 3.35 * k):
+			l.draw_texture_rect_region(sheet("poster/busts"), Rect2(c.x - 0.9 * k, c.y - 0.95 * k, 1.8 * k, 1.8 * k), Rect2(who % 4 * 400 + 1, who / 4 * 400 + 1, 398, 398))
 
 ## Куда повёрнут боец на экране.
 func facing(i: int) -> float:
@@ -2269,7 +2269,7 @@ func _paint_marks(l: Node2D) -> void:
 		if not targets.is_empty():
 			put(l, CHEVRON, aloft(me) + d * 0.60, d.angle(), 0.33, BONE)
 	l.draw_set_transform(Vector2.ZERO)
-	if sim.tick < 200:
+	if sim.tick < 200 and not jigs.has(me):
 		var way := Vector2.UP
 		var low := not Rect2(0, 0, sim.W, sim.H).has_point(pos(me) + way * 1.2)      # у верхнего края стрелка снизу
 		l.draw_set_transform(pos(me) + way * ((1.55 if sim.rules.block and not low else 1.0) + 0.1 * sin(clock * 6.0)) * (-1.0 if low else 1.0), PI if low else 0.0)

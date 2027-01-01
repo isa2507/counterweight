@@ -62,7 +62,7 @@ var leap_id := NOBODY
 var feat := 0                    # 1 - способность, 2 - ложная
 var slot := 0                    # какую клавишу держит: 0 - F, 1 - Q
 var eyeing := false              # держит F: на полу видно, куда попадёт
-signal jig(n: int)                # танец с этой клавиши, -1 - последний
+signal jig                        # станцевать надетый танец
 signal other(step: int)          # мастерская: другая способность
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
 var dash := false                # нажал «Рывок»
@@ -354,7 +354,7 @@ func _desk(e: InputEvent) -> void:
 			KEY_SPACE, KEY_SHIFT: dash = true
 			KEY_E: leap = true
 			KEY_F: _feat(true)
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8: jig.emit(e.physical_keycode - KEY_1)
+			KEY_H: jig.emit()
 			KEY_TAB: other.emit(-1 if e.shift_pressed else 1)
 			KEY_Q: _feat(true, 1)
 			KEY_R:                                     # блок для тех, у кого тачпад
@@ -468,7 +468,7 @@ func _joy(e:InputEvent) -> void:
 			JOY_BUTTON_A:dash=true
 			JOY_BUTTON_LEFT_SHOULDER:leap=true
 			JOY_BUTTON_X:_feat(true)
-			JOY_BUTTON_DPAD_UP:jig.emit(-1)
+			JOY_BUTTON_DPAD_UP:jig.emit()
 			JOY_BUTTON_DPAD_RIGHT:other.emit(1)
 			JOY_BUTTON_DPAD_LEFT:other.emit(-1)
 			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
