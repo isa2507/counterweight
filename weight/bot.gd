@@ -724,12 +724,16 @@ func _escape_measure(sim: Weight,p: Weight.Player,c: Weight.Core,way: Vector2,ti
 	var at := Vector2(p.x,p.y)
 	var ball := Vector2(c.x,c.y)
 	var velocity := Vector2(c.vx,c.vy)
+	var extra := Vector2(p.vx,p.vy)-way*pace if int(sim.rules.turn)>0 else Vector2.ZERO      # ноги с весом: прежний ход ещё несёт, новый набирается не сразу
+	var drift := 0.0
 	var best := INF
 	var stopped := false
 	for i in range(1,n+1):
 		var t := duration*float(i)/n
 		if not stopped:
-			var next := at+way*pace*duration/n
+			var carried := 4.0*(1.0-exp(-t/4.0))
+			var next := at+way*pace*duration/n+extra*(carried-drift)
+			drift=carried
 			if not sim.inside(int(next.x),int(next.y)) or sim._blocked(int(next.x),int(next.y)) or hot.has(sim.cell(int(next.x),int(next.y))): stopped=true
 			else: at=next
 		if c.state==Weight.FLY and velocity.length()*t>c.left: break

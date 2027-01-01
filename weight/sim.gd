@@ -141,8 +141,9 @@ const RULES := {
 ## Одинаково для человека и ботов. Телефон и «Выбей с арены» живут по RULES.
 const DESKTOP := {
 	"hp": 5,
-	"walk": 325, "carry": 66, "carry_full": 46,        # копишь смертельный: ноги почти стоят
-	"spurt": 4, "brake": 3,    # за столько тиков разгоняется и встаёт
+	"walk": 338, "carry": 66, "carry_full": 46,        # копишь смертельный: ноги почти стоят
+	"spurt": 11, "brake": 8, "turn": 8, "kick": 60, "load": 70,      # вес: тиков до полного хода, до остановки и на гашение хода при развороте.
+	# kick: первый шаг резче, % сверху, к полному ходу сходит на нет; load: с ядром в руке ноги слушаются на столько %
 	"heat": 50, "heat_up": [100, 112, 125, 140], "steps": [0, 2700, 7200], "wind": 7, "over": 80,      # 0,9 с - сильный, 2,4 с - смертельный
 	"fly": [580, 545, 640], "far": [88, 114, 132], "hurt": [1, 2, 4],
 	"lie": 14, "lie_full": 40, "drag": 700, "back": 950, "snap": 1200,
@@ -1346,6 +1347,9 @@ func _run(p: Player, dx: int, dy: int, led: bool) -> void:
 	if ice.has(cell(p.x, p.y)):
 		_glide(p, dx, dy, led)
 		return
+	if int(rules.turn) > 0:
+		_heave(p, dx * 16, dy * 16, led)
+		return
 	if p.ix * dx < 0: p.ix /= 3
 	if p.iy * dy < 0: p.iy /= 3
 	var ex := dx * 16 - p.ix
@@ -1358,6 +1362,32 @@ func _run(p: Player, dx: int, dy: int, led: bool) -> void:
 	p.ix += ex
 	p.iy += ey
 	if p.ix != 0 or p.iy != 0: _walk(p, p.ix / 16, p.iy / 16)
+
+## Бег с весом (компьютер): трогается сразу, полный ход набирает постепенно, в разворот сперва гасит прежний ход.
+func _heave(p: Player, tx: int, ty: int, led: bool) -> void:
+	var top := per(rules.walk) * 16
+	var now := root(p.ix * p.ix + p.iy * p.iy)
+	var a := top / int(rules.brake)
+	if led:
+		a = top / int(rules.turn)
+		if p.ix * tx + p.iy * ty >= 0:
+			a = top / int(rules.spurt)
+			a += a * int(rules.kick) * maxi(0, top - now) / (top * 100)
+	if p.core >= 0 or p.tied > 0: a = a * int(rules.load) / 100
+	var ex := tx - p.ix
+	var ey := ty - p.iy
+	var e := root(ex * ex + ey * ey)
+	if e > a:
+		ex = ex * a / e
+		ey = ey * a / e
+	p.ix += ex
+	p.iy += ey
+	if p.ix == 0 and p.iy == 0: return
+	var x := p.x
+	var y := p.y
+	_walk(p, p.ix / 16, p.iy / 16)
+	if p.x == x and absi(p.ix) > 320: p.ix = 0          # упёрся в ящик: ход в эту сторону погас
+	if p.y == y and absi(p.iy) > 320: p.iy = 0
 
 # ---------- рывок ----------
 func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0 and p.snared == 0 and p.tug == 0 and p.casting == 0 and p.borne == 0 and p.rush == 0

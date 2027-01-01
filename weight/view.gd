@@ -245,6 +245,11 @@ func start(s: Weight) -> void:
 	kick = Vector2.ZERO; kick_v = Vector2.ZERO; punch = 0.0; dim = 0.0
 	trails.clear()
 	for c in sim.cores: trails.append([])
+	gait.clear()
+	lean.clear()
+	for i in sim.PLAYERS:
+		gait.append(Vector2.ZERO)
+		lean.append(Vector2.ZERO)
 	cur = _where()
 	prev = cur
 	shake = 0.0
@@ -278,6 +283,8 @@ func _where() -> Array:
 	for c in sim.cores: a.append(Vector2(c.x, c.y) / Weight.U)
 	return a
 
+var gait := []                        # прошлый шаг каждого и наклон тела
+var lean := []
 var slip := []                        # бой по сети: поправка догадки сглаживается, а не прыгает
 
 func sync() -> void:
@@ -301,6 +308,16 @@ func sync() -> void:
 			scuffs.append({"a": prev[i], "b": cur[i], "t": 0.0, "ice": sim.ice.has(sim.cell(p.x, p.y)), "w": 0.10 if p.alive else 0.16})
 			if scuffs.size() > 60: scuffs.pop_front()
 			if sim.tick % 3 == 0: _smoke(cur[i], 1, 0.75)
+		elif PC and p.alive and p.dash == 0 and ring == null:      # тело клонится туда, куда его толкают ноги, а сапоги на торможении чертят пол
+			var go: Vector2 = cur[i] - prev[i]
+			var push: Vector2 = go - gait[i]
+			gait[i] = go
+			lean[i] = (lean[i] as Vector2).lerp((push * 20.0).limit_length(0.20), 0.30)
+			if go.length() > 0.022 and push.dot(go) < -0.0045 * go.length():
+				var side := go.normalized().orthogonal() * 0.15
+				for k: float in [-1.0, 1.0]: scuffs.append({"a": prev[i] + side * k, "b": cur[i] + side * k, "t": 0.0, "ice": sim.ice.has(sim.cell(p.x, p.y)), "w": 0.075})
+				while scuffs.size() > 60: scuffs.pop_front()
+				if sim.tick % 4 == 0: _smoke(cur[i] + go * 2.0, 1, 0.40)
 		elif PC and p.alive and p.dash == 0:      # крутой разворот на бегу: пыль из-под сапог
 			var v: Vector2 = cur[i] - prev[i]
 			if v.length() > 0.055 and leg[i].length() > 0.055 and v.dot(leg[i]) < 0.15 * v.length() * leg[i].length(): _smoke(cur[i] - v * 2.0, 1, 0.42)
@@ -1839,6 +1856,7 @@ func stood(i: int) -> Vector2:
 	if not jolt[i].is_empty():                        # рисунок срывается с места сразу и на миг обгоняет тело. Ни кадра не ждёт
 		var j: Dictionary = jolt[i]
 		at += j.d * 0.24 * j.k * minf(1.0, j.t / 0.03) * exp(-j.t * 11.0)
+	if p.alive: at += lean[i]
 	if sim.rules.block and p.alive and p.open > 0: at += Vector2(sin(clock * 47.0), cos(clock * 39.0)) * 0.045 * minf(1.0, p.open / 24.0)
 	var q: Array = poses[i]
 	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
@@ -1852,7 +1870,11 @@ func stood(i: int) -> Vector2:
 
 ## Удар сминает тело по своему ходу, дальше оно пружинит: сплющило, вытянуло, встало.
 func _bend(i: int) -> Transform2D:
-	if jolt[i].is_empty(): return Transform2D.IDENTITY
+	if jolt[i].is_empty():
+		var l: Vector2 = lean[i]
+		if l.length() < 0.015 or not sim.players[i].alive: return Transform2D.IDENTITY
+		var k := l.length() * 0.55
+		return Transform2D(l.angle(), Vector2.ZERO) * Transform2D(0.0, Vector2(1.0 + k, 1.0 - k * 0.6), 0.0, Vector2.ZERO) * Transform2D(-l.angle(), Vector2.ZERO)
 	var j: Dictionary = jolt[i]
 	var s: float = 0.25 * j.k * exp(-j.t * 10.0) * cos(j.t * 30.0)
 	var a: float = (j.d as Vector2).angle()
