@@ -58,7 +58,6 @@ var worst := 0.0
 var beat := 0
 var rivals := [0, 1, 2]          # кто против тебя; -1 - подмастерье без имени в лестнице
 var beaten := []                 # кого выбил ты
-var killer := -1                 # кто выбил тебя
 var paused := false
 var quitting := false
 var told := 0                    # подсказки первых боёв
@@ -304,7 +303,6 @@ func _go(what: String) -> void:
 			paused = false
 			hud.menu.close()
 			if mode == 1:                                   # сдался: место как у выбитого сейчас
-				killer = -1
 				_finish(maxi(2, sim.players.filter(func(q): return q.alive).size()))
 			elif mode == 3: _go("lab")
 			elif mode == 4:                                 # сдался в дуэли: раунд и вся дуэль за соперником
@@ -480,7 +478,7 @@ func start(m: int, edge := false) -> void:
 		if opt.get("screen") == "result":
 			menu.mode=1
 			menu.head="Победа!"
-			menu.won=ladder.result(1,[2,1],-1)
+			menu.won=ladder.result(1,[2,1])
 		menu.open(opt.get("screen","home"))
 		return
 	var eight: bool = not knock and (m == 1 or m == 2 or m == 3 and menu.lab.ring == 0 or opt.has("eight"))
@@ -565,7 +563,6 @@ func start(m: int, edge := false) -> void:
 	kept = 0
 	streak = 0
 	beaten = []
-	killer = -1
 	strong = false
 	told = 0
 	beats.clear()
@@ -583,7 +580,7 @@ func start(m: int, edge := false) -> void:
 		if opt.get("screen") == "result":                   # проверка: как выглядит итог
 			menu.mode = 1
 			menu.head = "Победа!"
-			menu.won = ladder.result(1, [2, 1], -1)
+			menu.won = ladder.result(1, [2, 1])
 		if not hud.clean: menu.open(opt.get("screen", "home"))
 		wait = 0
 	else:
@@ -600,7 +597,18 @@ func start(m: int, edge := false) -> void:
 			hud.shout("РАУНД %d" % duel_round, 1.65)
 		elif wait and m == 5:
 			wait = 70
-			hud.shout(Descent.ROOMS[delve_room].name, 2.4, Descent.ROOMS[delve_room].say)
+			if DisplayServer.get_name() != "headless" or opt.has("intro"):
+				var tale := WeightTale.new()
+				tale.game = self
+				tale.room = delve_room
+				tale.voice = WeightLore.voice(ladder, delve_room)
+				tale.fresh = delve_room == 0 and ladder.sunk == 0 and not ladder.taught.has("tale0")
+				hud.add_child(tale)
+				wait = WeightTale.FIRST if tale.fresh else WeightTale.NEXT
+				if not ladder.taught.has("tale%d" % delve_room):
+					ladder.taught.append("tale%d" % delve_room)
+					ladder.save()
+			else: hud.shout(Descent.ROOMS[delve_room].name, 2.4, Descent.ROOMS[delve_room].say)
 			_sound("round", -9, 1.0 if delve_room < 3 else 0.7, true)
 		elif wait and m == 1 and sim.pc and (DisplayServer.get_name() != "headless" or opt.has("intro")):
 			var poster := WeightIntro.new()
@@ -609,7 +617,6 @@ func start(m: int, edge := false) -> void:
 			poster.arena = int(sim.rules.arena)
 			poster.cast = view.cast.slice(1)
 			poster.names = hud.names.slice(1)
-			poster.foe = rivals.find(ladder.foe) if ladder.foe >= 0 else -1
 			hud.add_child(poster)
 			wait = WeightIntro.LONG
 			_sound("round", -9, 1.0, true)
@@ -862,7 +869,7 @@ func _finish(place: int) -> void:
 		menu.lines.append(tip)
 	if mode == 3 and hud.meter != "": menu.lines.append(hud.meter)
 	menu.head = "Победа!" if place == 1 else "%d-е место" % place
-	if mode == 1: menu.won = ladder.result(place, beaten, killer, p.hits >= WeightLadder.FOUGHT or p.kills > 0, p.helps)
+	if mode == 1: menu.won = ladder.result(place, beaten, p.hits >= WeightLadder.FOUGHT or p.kills > 0, p.helps)
 	_sound("win" if place == 1 else "lose", -8, 1.0, true)
 	menu.open("result")
 	if opt.has("once"):
@@ -1686,7 +1693,7 @@ func _react() -> void:
 			"mending": if e.p == ME: _sound("clank", -12, 1.5 + 0.1 * (p.mend / 30))
 			"mended":
 				_sound("mend", v - 3)
-				if e.p == ME: hud.pop("Выбил: +%d" % int(e.n) if e.has("n") else "Починка: +%d" % int(sim.rules.mend[1]), WeightDesk.COLD)
+				if e.p == ME: hud.pop("Его вес твой: +%d" % int(e.n) if e.has("n") else "Починка: +%d" % int(sim.rules.mend[1]), WeightDesk.COLD)
 			"dash":
 				_sound("ram" if e.ram else "dash", v - 7)
 				if e.p == ME: _buzz(10)
@@ -1820,7 +1827,6 @@ func _react() -> void:
 				if e.by == ME and e.p != ME: beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false
-					killer = rivals[e.by - 1] if e.by > 0 else -1
 					hud.shout("Ты выбит", 1.4)
 					after = 80
 				elif mode > 0 and mode != 5 and hud.active and e.by != ME: hud.pop("%s выбит" % hud.names[e.p])
@@ -1832,7 +1838,6 @@ func _react() -> void:
 					beaten.append(rivals[e.p - 1])
 				if e.p == ME and hud.active:
 					hud.active = false
-					killer = rivals[e.by - 1] if e.by > 0 else -1
 					hud.shout("Ты выбит", 1.4)
 					after = 80
 			"pick":

@@ -162,7 +162,7 @@ var lesson := 0                       # урок разминки
 var part := 0                         # что открыто у бойца: персонаж, ядро, способность
 var shelf := 0                        # что открыто в магазине: бойцы, способности, сундуки
 var trial := -1                       # что выбрано в магазине или нажато, хотя ещё закрыто
-var page_ := 0                        # лиги: восьмёрка, дуэли, соперники
+var page_ := 0                        # лиги: восьмёрка, дуэли, журнал завода
 var rang := -1                        # уже прозвучала новая ступень
 var up_at := 0.0
 var leaving := ""                     # куда уходим, пока плашка заливает лист
@@ -1025,12 +1025,8 @@ func _home_all() -> void:
 	for i in 7:
 		var c := Vector2(X0 + cell * (i + 0.5), y + 50.0 + side / 2.0)
 		_face(cast[i + 1], c, side)
-		var foe: bool = i < 3 and who[i] == ladder.foe
 		var name_: String = WeightLadder.HANDS[i % 4] if i > 2 else WeightLadder.RIVALS[who[i]].name
-		if foe:
-			draw_rect(Rect2(c.x - cell / 2.0 + 1, c.y + side / 2.0 + 3, cell - 2, 24), pal.mark)
-			_text(SOFIA, Vector2(c.x, c.y + side / 2.0 + 15), "Реванш: " + name_, 19, INK if pal.mark == BONE else BONE, 0, cell - 8)
-		else: _text(SOFIA, Vector2(c.x, c.y + side / 2.0 + 15), name_, 19, ink, 0, cell - 6)
+		_text(SOFIA, Vector2(c.x, c.y + side / 2.0 + 15), name_, 19, ink, 0, cell - 6)
 
 func _frame_at(r: Rect2, action: String) -> Vector2:
 	_frame(r, action)
@@ -1135,7 +1131,7 @@ func _campaign() -> void:
 	_rooms(BAR + 116.0, BY - 74.0, ladder.deep, -1)
 	_rule(BY - 64.0, 2.0)
 	var won := ladder.sunk > 0
-	_text(SOFIA, Vector2(X0, BY - 34), "Побед: %d. За каждую %s" % [ladder.sunk, WeightSkins.coins(WeightLadder.SUNK_NEXT)] if won else "За первую победу ядро «Ковш» и %s" % WeightSkins.coins(WeightLadder.SUNK_FIRST), 24, ink, 1, X1 - X0 - 90)
+	_text(SOFIA, Vector2(X0, BY - 34), "Завод поднят на %s. За каждое %s" % [WeightLore.links(ladder.sunk), WeightSkins.coins(WeightLadder.SUNK_NEXT)] if won else "За первую победу ядро «Ковш» и %s" % WeightSkins.coins(WeightLadder.SUNK_FIRST), 24, ink, 1, X1 - X0 - 90)
 	Heroes.shot(self, Heroes.LADLE, Vector2(X1 - 34, BY - 34), 29.0)
 	_buttons(["ПЕРВЫЙ УРОК" if ladder.raw() else "СПУСТИТЬСЯ", "descent"])
 
@@ -1158,7 +1154,8 @@ func _result_delve() -> void:
 	var y: float = _big_lines(["ЛИТЕЙЩИК", "ПОГАС"] if won else ["ЗАЛ %d ИЗ 4" % (int(delve.rooms) + 1)], 86.0, 96.0, pal.big)[0]
 	var say := "Ядро «Ковш» твоё, оно уже лежит у бойца. И %s" % WeightSkins.coins(delve.coins) if delve.first else "За победу %s" % WeightSkins.coins(delve.coins) if won else "Дальше, чем раньше. Ещё немного" if delve.best else "Спуск начинается сначала"
 	_text(SOFIA, Vector2(X0, y + 30), say, 25, ink, 1, X1 - X0)
-	_rooms(y + 54.0, BY - 62.0, int(delve.rooms), -1 if won else int(delve.rooms))
+	if won: _lines_(WeightLore.ENDING if delve.first else WeightLore.AGAIN, Vector2(X0, y + 62.0), X1 - X0, BY - 62.0 - y - 62.0, 30)
+	else: _rooms(y + 54.0, BY - 62.0, int(delve.rooms), int(delve.rooms))
 	var m := match_stats
 	_text(SOFIA, Vector2(X0, BY - 30), "Попаданий %d из %d, выбито %d, время %d:%02d" % [m.hits, m.throws, m.kills, int(m.time) / 60, int(m.time) % 60], 22, ink, 1, X1 - X0)
 
@@ -1242,7 +1239,7 @@ func _stash() -> void:
 		_text(SOFIA, Vector2(X1, y + 22), "%d %%" % roundi(q[1]), 23, ink, 2)
 		y += 43.0
 	_rule(y, 1.6, x, X1)
-	draw_multiline_string(SOFIA, Vector2(x, y + 32), "Ещё сундуки и гири лежат на дороге лиг. За пятую победу над одним соперником %s." % WeightSkins.coins(WeightLadder.TROPHY_COINS), HORIZONTAL_ALIGNMENT_LEFT, X1 - x, 20, 5, ink)
+	draw_multiline_string(SOFIA, Vector2(x, y + 32), "Ещё сундуки и гири лежат на дороге лиг. ", HORIZONTAL_ALIGNMENT_LEFT, X1 - x, 20, 5, ink)
 	if n > 1: _buttons(["ОТКРЫТЬ ОДИН", "chest", true], ["ВСЕ %d" % n, "chest_all"])
 	elif n == 1: _buttons(["ОТКРЫТЬ", "chest", true])
 
@@ -1442,8 +1439,8 @@ func _league() -> void:
 	match page_:
 		0: _league_all()
 		1: _league_duels()
-		2: _league_rivals()
-	_tabs([["ДОРОГА ЛИГ", "page_0"], ["ДУЭЛИ", "page_1"], ["СОПЕРНИКИ", "page_2"]], "page_%d" % page_)
+		2: _league_plant()
+	_tabs([["ДОРОГА ЛИГ", "page_0"], ["ДУЭЛИ", "page_1"], ["ЗАВОД", "page_2"]], "page_%d" % page_)
 	_sections("league")
 
 ## Вся дорога сразу: пять лиг по три ступени, на каждой видно награду, и «Легенда» в конце.
@@ -1541,23 +1538,27 @@ func _league_duels() -> void:
 	_note(530, "Победа даёт звено, победа 2:0 сразу два, поражение снимает одно. Собери пять звеньев и вызови хозяина щита.")
 	_text(SOFIA, Vector2(X0, 650), "Следующий соперник: %s. %s" % [WeightLadder.RIVALS[d.rival].name, WeightLadder.RIVALS[d.rival].say], 22, ink, 1, X1 - X0)
 
-func _league_rivals() -> void:
-	_text(SOFIA, Vector2(X0, 152), "Выбей каждого пять раз в боях за очки: за пятый раз %s" % WeightSkins.coins(WeightLadder.TROPHY_COINS), 22, ink, 1, X1 - X0)
-	var cell := (X1 - X0) / 4.0
-	var h := (size.y - 186.0) / 2.0
-	for i in WeightLadder.RIVALS.size():
-		var c := Vector2(X0 + cell * (i % 4 + 0.5), 180.0 + h * (i / 4))
-		var who: Dictionary = WeightLadder.RIVALS[i]
-		var got: int = ladder.taken[i]
-		var met: bool = who.from <= ladder.rank or got > 0 or ladder.duels.taken > 0
-		var z := minf(h - 122.0, 146.0)
-		_face(who.hero, c + Vector2(0, z / 2.0 + 4), z * 1.08, 1.0 if met else 0.35)
-		_text(DELA, c + Vector2(0, z + 28), who.name.to_upper(), 18, ink if met else _soft(), 0, cell - 10)
-		var note: String = who.say if met else "выйдет: " + WeightLadder.title(who.from)
-		if ladder.next.has(i): note = "реванш в следующем бою" if i == ladder.foe else "выйдет в следующем бою"
-		_text(SOFIA, c + Vector2(0, z + 54), note, 17, ink if met else _soft(), 0, cell - 6)
-		if got >= WeightLadder.TROPHY: _text(SOFIA, c + Vector2(0, z + 79), "гири получены", 19, ink, 0, cell - 10)
-		else: for n in WeightLadder.TROPHY: draw_rect(Rect2(c + Vector2(-58 + n * 24, z + 74), Vector2(20, 9)), ink, n < got, -1.0 if n < got else 1.6)
+## Журнал завода: лист открывается вместе с лигой, где этот ярус стоит.
+func _league_plant() -> void:
+	_text(SOFIA, Vector2(X0, 152), "Журнал завода. Чем ниже ярус, тем ближе к правде", 23, ink, 1, X1 - X0)
+	var h := (size.y - 186.0) / 6.0
+	for n in 6:
+		var y := 176.0 + n * h
+		var got := WeightLore.open_(ladder, n)
+		_rule(y, 1.6)
+		_crest(n * 3, Vector2(X0 + 38, y + h / 2.0), minf(74.0, h - 8.0), false)
+		_text(DELA, Vector2(X0 + 88, y + h / 2.0), WeightLore.JOURNAL[n][0].to_upper(), 20, ink if got else _soft(), 1, 168)
+		if got: _lines_(WeightLore.JOURNAL[n][1], Vector2(X0 + 268, y + 6.0), X1 - X0 - 268, h - 10.0)
+		else: _text(SOFIA, Vector2(X0 + 268, y + h / 2.0), "Лист откроется: " + WeightLadder.title(n * 3), 20, _soft(), 1, X1 - X0 - 268)
+
+## Абзац по середине отведённой высоты; тесно - мельче.
+func _lines_(s: String, at: Vector2, wide: float, high: float, big := 20, col := Color.TRANSPARENT) -> void:
+	var z := big
+	var box := SOFIA.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, wide, z)
+	while z > 13 and box.y > high:
+		z -= 1
+		box = SOFIA.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, wide, z)
+	draw_multiline_string(SOFIA, at + Vector2(0, (high - box.y) / 2.0 + SOFIA.get_ascent(z)), s, HORIZONTAL_ALIGNMENT_LEFT, wide, z, -1, ink if col.a == 0.0 else col)
 
 # ---------- настройки ----------
 func _options(y: float, label: String, list: Array) -> void:
@@ -1722,7 +1723,6 @@ func _result_ladder() -> void:
 	var note := ""
 	if up: note = "%s! Дали: %s" % [WeightLadder.title(rang), WeightLadder.gift(rang)]
 	elif won.get("laps", 0) > 0 and part_ >= 1.0: note = "«Легенда»: ещё %s сверху" % _count(won.laps, "сундук", "сундука", "сундуков")
-	elif not won.beaten.is_empty(): note = "%s выбит пятый раз: +%s" % [WeightLadder.RIVALS[won.beaten[0]].name, WeightSkins.coins(WeightLadder.TROPHY_COINS)]
 	elif int(won.to) == int(won.from) and delta == 0 and won.rows[0][1] < 0: note = "Ниже своей ступени очки не опускаются"
 	var ry := BY - 82.0
 	_crest(rank, Vector2(X0 + 30, ry - 30), 60, false)
@@ -1739,7 +1739,7 @@ func _result_ladder() -> void:
 			var x := X0 + 90.0 + n * cell
 			var z := minf(74.0, (ry - 64.0 - ny) * 2.0)
 			_face(WeightLadder.RIVALS[i].hero, Vector2(x + z / 2, ny), z * 1.08)
-			_text(SOFIA, Vector2(x + z + 8, ny), "Реванш, +%d" % WeightLadder.REVENGE if i == ladder.foe else WeightLadder.RIVALS[i].name, 22, ink, 1, cell - z - 14)
+			_text(SOFIA, Vector2(x + z + 8, ny), WeightLadder.RIVALS[i].name, 22, ink, 1, cell - z - 14)
 
 func _result_duel() -> void:
 	var d := ladder.duels

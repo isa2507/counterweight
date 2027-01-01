@@ -33,7 +33,7 @@ func _initialize() -> void:
 				m.set_process(true); m.calm = true; m.loot = a[1]; m.haul = [7, 185, [4]]; m.open("chest"); m.loot_t = 3.0
 			"result":
 				m.mode = 1; m.head = "Победа"; m.match_stats = {"kills": 2, "hits": 17, "throws": 44, "dodges": 6, "catches": 1, "tries": 3}
-				m.won = l.result(1, [0, 3], -1); m.open("result")
+				m.won = l.result(1, [0, 3]); m.open("result")
 			"delve":
 				m.mode = 5; m.match_stats = {"kills": 7, "hits": 31, "throws": 70, "time": 260}; m.delve = {"rooms": int(a[1]), "won": a[1] == "4", "first": a[1] == "4", "coins": 150, "best": true}; l.sunk = int(a[1]) / 4; m.open("result")
 			"league":

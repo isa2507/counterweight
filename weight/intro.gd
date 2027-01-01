@@ -8,7 +8,6 @@ var game: Node                        # main.gd: у него идёт отсчё
 var ladder: WeightLadder
 var names: Array = []
 var cast: Array = []
-var foe := -1                         # кто из них ждёт реванша
 var arena := 0
 
 func _ready() -> void:
@@ -57,8 +56,7 @@ func _draw() -> void:
 		if q <= 0.0: continue
 		var at := Vector2(mid.x - 560.0 * k + cell * (i + 0.5), y + 134.0 * k)
 		var half := minf(cell * 0.46, 74.0 * k) * (1.3 - 0.3 * q)
-		if i == foe: draw_circle(at, half + 6.0 * k, pal.mark, true, -1.0, true)
 		Heroes.face(self, cast[i], at, half, Color(1, 1, 1, q))
-		_say(WeightMenu.BLACK, at + Vector2(0, 98.0 * k), ("Реванш: " if i == foe else "") + str(names[i]), int(23 * k), pal.ink, 0, cell - 8.0)
+		_say(WeightMenu.BLACK, at + Vector2(0, 98.0 * k), str(names[i]), int(23 * k), pal.ink, 0, cell - 8.0)
 	_say(WeightMenu.SOFIA, Vector2(mid.x, size.y - 30.0 * k), "Любая кнопка: сразу в бой", int(21 * k), Color(pal.ink, 0.8), 0)
 	draw_rect(Rect2(0, size.y, size.x, 10), WeightPoster.INK)

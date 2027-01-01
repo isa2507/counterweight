@@ -13,39 +13,35 @@ func fresh(change := {}) -> WeightLadder:
 
 func _init() -> void:
 	var l := fresh()
-	l.result(8, [], 1)
+	l.result(8, [])
 	ok("новичок за последнее место ничего не теряет", l.points == 0 and l.rank == 0)
-	ok("обидчик приходит в следующий бой первым", l.foe == 1 and l.next[0] == 1 and l.next.size() == 3, l.next)
-	var r := l.result(1, [1, 0], -1)
-	ok("победа, двое выбитых и реванш: 30 + 14 + 8", l.points == 52 and l.rank == 1 and l.foe == -1, l.points)
+	var r := l.result(1, [1, 0])
+	ok("победа и двое выбитых: 30 + 14", l.points == 44 and l.rank == 1, l.points)
 	ok("за новую ступень дают сундук, и ещё один за победу", l.chests == 2 and r.boxes == 1 and r.rank_to == 1, [l.chests, r.boxes])
-	l.result(1, [], -1)
-	ok("вторая победа подряд: ещё +5", l.points == 52 + 35, l.points)
+	l.result(1, [])
+	ok("вторая победа подряд: ещё +5", l.points == 44 + 35, l.points)
 	l = fresh({"points": 102, "rank": 3})
-	l.result(8, [], -1)
+	l.result(8, [])
 	ok("ниже своей ступени не падаешь", l.points == 100 and l.rank == 3, l.points)
 	l = fresh({"points": 250, "rank": 5})
-	l.result(8, [], 0)
+	l.result(8, [])
 	ok("внутри ступени за последнее место минус 6", l.points == 244, l.points)
 	l = fresh()
-	l.result(5, [-1, -1], -1)
-	ok("подмастерья: очки дают, трофеев и обид нет", l.points == 5 + WeightLadder.KILL * 2 and l.taken.max() == 0 and l.foe == -1, [l.points, l.taken, l.foe])
+	l.result(5, [-1, -1])
+	ok("подмастерья: очки дают", l.points == 5 + WeightLadder.KILL * 2, l.points)
 	ok("за каждое из восьми мест очков не больше, чем за место выше", range(7).all(func(i): return WeightLadder.PRIZE[i] > WeightLadder.PRIZE[i + 1] and WeightLadder.EARLY[i] >= WeightLadder.EARLY[i + 1]))
 	ok("охота дороже пряток: четвёртое место с двумя выбитыми против второго без них", WeightLadder.PRIZE[3] + 2 * WeightLadder.KILL > WeightLadder.PRIZE[1])
 	l = fresh({"points": 250, "rank": 5})
-	l.result(2, [], -1, false)
+	l.result(2, [], false)
 	ok("отсиделся до второго места без единого удара: очков нет", l.points == 250, l.points)
-	l = fresh({"taken": [4, 0, 0, 0, 0, 0, 0, 0], "points": 1080, "rank": 13})
-	r = l.result(2, [0], -1)
-	ok("пятый раз выбил - получи гири, шестой уже без них", r.beaten == [0] and l.coins == WeightLadder.TROPHY_COINS and l.result(2, [0], -1).coins == 0 and l.coins == WeightLadder.TROPHY_COINS, l.coins)
 	l = fresh({"points": 1330, "rank": 14, "peak": 1330})
-	r = l.result(1, [], -1)
+	r = l.result(1, [])
 	ok("«Легенда»: пять сундуков и 300 гирь", l.rank == WeightLadder.TOP and l.top() == -1 and r.boxes == 5 and l.chests == 6 and l.coins == 300, [l.rank, r.boxes, l.chests, l.coins])
-	for n in 5: r = l.result(1, [], -1)
+	for n in 5: r = l.result(1, [])
 	ok("дальше сундук за каждую новую сотню", l.points > 1450 and l.peak == l.points and l.chests == 6 + 5 + (l.points - 1350) / 100, [l.points, l.chests])
 	var was_ := l.chests
 	l.points = 1390
-	r = l.result(1, [], -1)
+	r = l.result(1, [])
 	ok("та же сотня второй раз не платит", r.laps == 0 and l.chests == was_ + 1, r.laps)
 	# лиги
 	var cups := {}
@@ -53,10 +49,10 @@ func _init() -> void:
 	ok("пять лиг по три ступени и «Легенда»", cups.size() == 5 and cups.values().all(func(k): return k == 3) and WeightLadder.LEAGUES.size() == 6 and WeightLadder.crest(WeightLadder.TOP) == 5 and WeightLadder.league(WeightLadder.TOP) == 4, cups)
 	l = fresh({"points": 95, "rank": 2})
 	ok("до Портовой лиги док закрыт", not l.has_arena(3) and not l.has_arena(2))
-	r = l.result(1, [], -1)
+	r = l.result(1, [])
 	ok("Портовая лига открывает док, следующий бой сразу в доке", l.rank == 3 and l.has_arena(3) and l.arena == 3 and not l.has_arena(2), [l.rank, l.arena])
 	l = fresh({"points": 530, "rank": 8})
-	l.result(1, [], -1)
+	l.result(1, [])
 	ok("Полярная лига открывает Ледяную кузню", l.rank == 9 and WeightLadder.league(l.rank) == 3 and l.has_arena(4) and l.arena == 4, [l.rank, l.arena])
 	var far := fresh()
 	ok("кто уже выше Полярной лиги, у того кузня открыта сразу", far.unpack('{"points":900,"rank":8,"shop":false}') and far.has_arena(4))
@@ -93,7 +89,7 @@ func _init() -> void:
 	ok("а новичку откроется с Обсидиановой лигой", not fresh().has_arena(0) and fresh({"rank": 12}).has_arena(0))
 	# сундуки, гири и магазин
 	l = fresh()
-	ok("поражение без сундука, победа с сундуком", not l.result(2, [], -1).chest and l.chests == 0 and l.result(5, [], -1).chest == false and l.result(1, [], -1).chest and l.chests == 2)
+	ok("поражение без сундука, победа с сундуком", not l.result(2, []).chest and l.chests == 0 and l.result(5, []).chest == false and l.result(1, []).chest and l.chests == 2)
 	ok("чужого персонажа не надеть, свой с самого начала", not l.has_hero(1) and not l.has_ball(1) and l.has_hero(0) and l.has_ball(0))
 	seed(3)
 	l = fresh({"chests": 6000})
@@ -147,7 +143,7 @@ func _init() -> void:
 		while one.coins < 400:
 			fights_ += 1
 			var place := 1 + randi() % 6
-			one.result(place, [randi() % 8] if randi() % 2 == 0 else [], -1)
+			one.result(place, [randi() % 8] if randi() % 2 == 0 else [])
 			one.open_all()
 			if not had and one.coins >= 150:
 				had = true
@@ -204,7 +200,7 @@ func _init() -> void:
 		for k in 3: if cast[k + 1] != WeightLadder.RIVALS[l.next[k]].hero and WeightLadder.RIVALS[l.next[k]].hero != n % 8: fair = false
 		var three := {}
 		for i in l.next: three[i] = true
-		if three.size() != 3 or not l.has_arena(l.arena) or l.next.any(func(i): return WeightLadder.RIVALS[i].from > l.rank and i != l.foe): fair = false
+		if three.size() != 3 or not l.has_arena(l.arena) or l.next.any(func(i): return WeightLadder.RIVALS[i].from > l.rank): fair = false
 	ok("всегда трое разных соперников по рангу, открытая арена, каждый в своём облике, если его не занял ты", fair)
 	l = fresh({"points": 333, "rank": 6, "coins": 3, "taken": [1, 2, 3, 4, 5, 6, 7, 8]})
 	var m := fresh()
@@ -214,6 +210,15 @@ func _init() -> void:
 		var b := WeightBot.new(1, 1, 0.5)
 		for k: String in WeightLadder.RIVALS[i].style:
 			if not k in b: ok("характер %s понятен боту" % WeightLadder.RIVALS[i].name, false, k)
+	l = fresh()
+	ok("журнал завода открывается по лигам", WeightLore.open_(l, 0) and not WeightLore.open_(l, 1) and WeightLore.JOURNAL.size() == WeightLadder.LEAGUES.size())
+	var said := [WeightLore.voice(l, 2)]
+	l.taught.append("tale2")
+	said.append(WeightLore.voice(l, 2))
+	l.sunk = 1
+	said.append(WeightLore.voice(l, 2))
+	ok("Литейщик помнит, что ты уже был здесь и уже побеждал", said == WeightLore.VOICE[2] and WeightLore.VOICE.size() == Descent.ROOMS.size())
+	ok("звенья склоняются", [1, 3, 11, 25].map(WeightLore.links) == ["1 звено", "3 звена", "11 звеньев", "25 звеньев"])
 	# сколько боёв до вершины у того, кто выигрывает 40 %
 	seed(1)
 	var need := []
@@ -221,7 +226,7 @@ func _init() -> void:
 		l = fresh()
 		while l.rank < WeightLadder.TOP:
 			var place := 1 if randf() < 0.3 else randi_range(2, 8)
-			l.result(place, [0] if randf() < 0.6 else [], 0 if place > 1 else -1)
+			l.result(place, [0] if randf() < 0.6 else [])
 		need.append(l.fights)
 	need.sort()
 	print("     (боёв до «Легенды» при 30 %% побед: %d, у половины от %d до %d)" % [need[100], need[50], need[150]])

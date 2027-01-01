@@ -30,7 +30,6 @@ const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]     
 const KILL := 7                       # за каждого выбитого: четвёртое место с двумя выбитыми дороже второго без них
 const HELP := 3                       # ранил врага, а добил другой: очки за помощь
 const FOUGHT := 3                     # столько попаданий, чтобы очки за место засчитали: отсиживаться невыгодно
-const REVENGE := 8
 const LUCK := 8                       # способность лежит в одном сундуке из стольких, чистая удача
 const FEATS := [0, 1, 2, 3, 3]        # сколько из трёх соперников лестницы выходят со способностью, по лигам
 ## Гири - валюта магазина. Приходят только из игры: в сундуке за победу, за новую ступень и за пять побед над одним соперником.
@@ -61,9 +60,7 @@ var fights := 0
 var wins := 0
 var streak := 0
 var best_streak := 0
-var foe := -1                         # кто выбил тебя в прошлый раз: придёт снова
-var taken := [0, 0, 0, 0, 0, 0, 0, 0] # сколько раз ты выбил каждого
-var lost := [0, 0, 0, 0, 0, 0, 0, 0]  # сколько раз каждый выбил тебя
+var taken := [0, 0, 0, 0, 0, 0, 0, 0] # трофеи прежних версий: счёт с соперниками убран, нужно только старым записям
 var hero := 0                         # каким персонажем выходишь: Heroes.WHO
 var ball := 0                         # и чьё ядро на цепи
 var deep := 0                         # кампания: сколько залов Котельной пройдено за один спуск
@@ -149,21 +146,20 @@ func _reward(r: int) -> void:
 		if g[0] == "chests": chests += g[1]
 		elif g[0] == "coins": coins += g[1]
 
-## Кто и где в следующем бою. Обидчик приходит обязательно.
+## Кто и где в следующем бою.
 func draw_next() -> void:
-	var all := range(RIVALS.size()).filter(func(i): return RIVALS[i].from <= rank and i != foe)
+	var all := range(RIVALS.size()).filter(func(i): return RIVALS[i].from <= rank)
 	all.shuffle()
-	next = all.slice(0, 2 if foe >= 0 else 3)
-	if foe >= 0: next.push_front(foe)
+	next = all.slice(0, 3)
 	arena = HOME[league(rank)]
 
 ## Кто кем выйдет: ты, соперники и подмастерья (-1). Все восемь разные: чей облик уже занят тобой, берёт свободный.
 static func cast(mine: int, who: Array) -> Array:
 	return Heroes.cast(mine, who.map(func(i: int) -> int: return RIVALS[i].hero if i >= 0 else -1))
 
-## Итог боя. killer - кто выбил тебя (номер соперника или -1), beaten - кого выбил ты.
+## Итог боя. beaten - кого выбил ты.
 ## Возвращает строки для экрана: [[за что, очки], ...] и что нового.
-func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) -> Dictionary:
+func result(place: int, beaten: Array, fought := true, helps := 0) -> Dictionary:
 	newer()
 	var old := points
 	var old_rank := rank
@@ -174,7 +170,6 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 	else: rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
 	if helps > 0: rows.append(["Помощь: %d" % helps, HELP * helps])
-	if foe >= 0 and beaten.has(foe): rows.append(["Реванш: %s" % RIVALS[foe].name, REVENGE])
 	streak = streak + 1 if place == 1 else 0
 	best_streak = maxi(best_streak, streak)
 	if place == 1: wins += 1
@@ -193,22 +188,10 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 		chests += laps
 	peak = maxi(peak, points)
 	boxes = chests - boxes
-	var fresh := []                                  # соперники, за которых этот бой принёс гири
-	for i: int in beaten:
-		if i < 0: continue
-		taken[i] += 1
-		if taken[i] == TROPHY:
-			fresh.append(i)
-			coins += TROPHY_COINS
-	var was_foe := foe
-	if killer >= 0:
-		foe = killer
-		lost[killer] += 1
-	elif foe >= 0 and beaten.has(foe): foe = -1
 	draw_next()
 	if place == 1: grant()
 	save()
-	return {"chest": place == 1, "coins": coins - purse, "boxes": boxes, "laps": laps, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "beaten": fresh, "foe": foe, "was": was_foe}
+	return {"chest": place == 1, "coins": coins - purse, "boxes": boxes, "laps": laps, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank}
 
 # ---------- сундуки и магазин ----------
 ## Каких способностей ещё нет.
@@ -314,7 +297,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught", "deep", "sunk"]
+const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "taken", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught", "deep", "sunk"]
 
 func pack() -> String:
 	var d := {}
@@ -370,7 +353,6 @@ func unpack(t: String) -> bool:
 	rank = clampi(rank, 0, RANKS.size() - 1)
 	if not d.has("shop"): shop = old_rank >= 3           # запись версии 5
 	if not d.has("hearth"): hearth = true            # запись до версии 20
-	foe = clampi(foe, -1, RIVALS.size() - 1)
 	hero = clampi(hero, 0, Heroes.SOLD - 1)
 	deep = clampi(deep, 0, Descent.ROOMS.size())
 	sunk = maxi(0, sunk)
@@ -387,9 +369,6 @@ func unpack(t: String) -> bool:
 	if not has_trick(trick): trick = -1
 	chests = clampi(chests, 0, 9999)
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
-	for i in taken.size():
-		taken[i]=maxi(0,taken[i])
-		lost[i]=maxi(0,lost[i])
 	fights=maxi(0,fights);wins=clampi(wins,0,fights)
 	streak=clampi(streak,0,wins);best_streak=clampi(maxi(streak,best_streak),0,wins)
 	count=maxi(0,count)

@@ -435,8 +435,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		menu.replay_ready = who % 2 == 0
 		menu.match_stats = {"kills": 7, "hits": 17, "throws": 119, "dodges": 13, "catches": 11, "tries": 14, "precise": 3, "crates": 25}
 		menu.lines = ["Совет: перехватывай в последний момент, лицом к летящему ядру."]
-		game.ladder.foe = game.ladder.next[1]
-		menu.won = game.ladder.result(1 + who % 3 * 3, [who, (who + 1) % 8, (who + 2) % 8, (who + 3) % 8], who, true)
+		menu.won = game.ladder.result(1 + who % 3 * 3, [who, (who + 1) % 8, (who + 2) % 8, (who + 3) % 8], true)
 		menu.open("result")
 		await redraw()
 		layout("result")
