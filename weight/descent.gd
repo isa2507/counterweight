@@ -13,7 +13,7 @@ const KIND := [
 	{"name": "Кочегар", "look": 9, "hp": 1, "wide": 0, "pace": 52, "near": 33000, "blows": [5, 4, 0], "cool": [80, 150], "guard": 0},
 	{"name": "Заслонка", "look": 10, "hp": 2, "wide": 300, "pace": 46, "near": 25000, "blows": [3, 2, 0], "cool": [110, 180], "guard": 92},
 	{"name": "Молотобоец", "look": 11, "hp": 3, "wide": 300, "pace": 42, "near": 28000, "blows": [0, 1, 4], "cool": [100, 160], "guard": 0},
-	{"name": "Литейщик", "look": 8, "hp": 18, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [60, 110], "guard": 78},
+	{"name": "Литейщик", "look": 8, "hp": 16, "wide": 2200, "pace": 50, "near": 30000, "blows": [1, 5, 0], "cool": [75, 130], "guard": 70},
 ]
 ## foes - кто стоит сразу, late - кто выйдет следом, map - площадка арены.
 const ROOMS := [
@@ -24,7 +24,7 @@ const ROOMS := [
 ]
 const HEAL := 2                # столько делений возвращается перед следующим залом
 const POOL_R := 11500          # лужа расплава
-const POOL_WARN := 75          # сколько видно, куда выльется
+const POOL_WARN := 90          # сколько видно, куда выльется
 const POOL_LIFE := 260
 const SPOTS := [Vector2i(15, 6), Vector2i(17, 2), Vector2i(17, 10), Vector2i(18, 6), Vector2i(13, 2), Vector2i(13, 10), Vector2i(19, 8)]
 
@@ -106,10 +106,11 @@ func step(s: Weight) -> void:
 	calm = maxi(0, calm - 1)
 	wait = maxi(0, wait - 1)
 	if s.tick % 12 == 1: _map(s)
-	if not late.is_empty() and wait == 0 and s.tick > 120 and alive(s) < ROOMS[room].foes.size():
+	if boss > 0 and not s.players[boss].alive: late.clear()
+	if not late.is_empty() and wait == 0 and s.tick > 120 and alive(s) < (2 if final_() else ROOMS[room].foes.size()):      # хозяину помогает один за раз
 		for i in range(1, s.PLAYERS):
 			var p := s.players[i]
-			if p.alive or p.wreck > 0 or s.cores[i].hits(): continue
+			if i == boss or p.alive or p.wreck > 0 or s.cores[i].hits(): continue
 			var spot: Vector2i = SPOTS[0]                 # выходит там, где до тебя дальше
 			for v: Vector2i in SPOTS: if absi(v.x * U - s.players[0].x) + absi(v.y * U - s.players[0].y) > absi(spot.x * U - s.players[0].x) + absi(spot.y * U - s.players[0].y): spot = v
 			_enter(s, i, late.pop_front(), spot)
@@ -151,7 +152,7 @@ func _founder(s: Weight) -> void:
 	if phase < 2 or calm > 0: return
 	pour -= 1
 	if pour > 0: return
-	pour = 420 if phase == 2 else 330
+	pour = 480 if phase == 2 else 380
 	var me := s.players[0]
 	for n in 3:
 		var a := s.roll(N)

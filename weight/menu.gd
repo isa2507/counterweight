@@ -18,7 +18,7 @@ const SPIN := 3.4                # столько бежит лотерея по
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
 static var BLACK := Assets.typeface("res://assets/weight/menu/SofiaBlack.ttf")       # вкладки и выбор
-const VERSION := "32"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "33"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["Обычные", "Сильные", "Чемпионские"]
 static var TOUR := ["По очереди"] + WeightLadder.ARENAS
 enum { ALL, DUEL, EDGE, FREE, DRILL }                # что выбрано на главном экране
@@ -1111,7 +1111,7 @@ func _campaign() -> void:
 	page.wear = {"hero": Heroes.LADLE, "ball": Heroes.LADLE}
 	_sections("campaign")
 	_text(DELA, Vector2(X0, BAR + 46), "КОТЕЛЬНАЯ", 58, pal.big, 1, X1 - X0)
-	_text(SOFIA, Vector2(X0, BAR + 92), "Четыре зала подряд, жизнь одна. Между залами возвращается %d деления" % Descent.HEAL, 23, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, BAR + 92), "Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL, 23, ink, 1, X1 - X0)
 	_rooms(BAR + 116.0, BY - 74.0, ladder.deep, -1)
 	_rule(BY - 64.0, 2.0)
 	var won := ladder.sunk > 0

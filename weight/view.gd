@@ -1572,13 +1572,22 @@ func _melt(l: Node2D) -> void:
 			hoop(l, atlas, at, r, Color("ff5a2c"), true)
 			continue
 		var left: float = clampf((Descent.POOL_LIFE - q.t) / 60.0, 0.0, 1.0)
-		var on: float = minf(1.0, q.t / 7.0)
-		disc(l, atlas, at, r * on, Color(0.08, 0.05, 0.05, 0.92 * left))
-		disc(l, atlas, at, r * 0.90 * on, Color(Color("e8561c"), left))
-		for n in 5:
-			var a: float = n * TAU / 5 + q.x * 0.001 + clock * 0.25
-			disc(l, atlas, at + Vector2.from_angle(a) * r * 0.46 * on, r * (0.30 + 0.05 * sin(clock * 3.0 + n * 1.9)) * on, Color(Color("ffb23e"), left))
-		disc(l, atlas, at, r * 0.34 * on, Color(Color("ffe08a"), left))
+		var on: float = minf(1.0, q.t / 7.0) * minf(1.0, 0.25 + left * 1.6)      # остывая, стягивается
+		var key: int = q.x * 7 + q.y * 13
+		var blob := []                                 # край неровный: середина и восемь натёков
+		for n in 8:
+			var a: float = n * TAU / 8 + (key >> n & 3) * 0.16
+			blob.append([at + Vector2.from_angle(a) * r * on * (0.56 + (key >> n + 3 & 3) * 0.05), r * on * (0.30 + (key >> n + 5 & 3) * 0.045)])
+		blob.append([at, r * on * 0.68])
+		# остывает цветом и размером, а не прозрачностью: иначе просвечивают круги, из которых сложена
+		for b: Array in blob: disc(l, atlas, b[0], b[1] + 0.07, INK_)
+		for b: Array in blob: disc(l, atlas, b[0], b[1], Color("3a2320").lerp(Color("d8481a"), left))
+		var drift := Vector2(sin(clock * 0.9 + key), cos(clock * 0.7 + key)) * 0.05
+		for b: Array in blob: disc(l, atlas, at + (b[0] - at) * 0.66 + drift, b[1] * 0.56, Color("3a2320").lerp(Color("f2832a"), left))
+		for n in 3: disc(l, atlas, blob[(key + n * 3) % 8][0].lerp(at, 0.55) + drift * 2.0, (0.15 - n * 0.03) * on, Color("3a2320").lerp(Color("ffd070"), left))
+		for n in 2:                                    # пузыри лопаются
+			var k := fposmod(clock * 0.9 + n * 0.5 + key % 10 * 0.1, 1.0)
+			disc(l, atlas, at + Vector2.from_angle(key % 5 + n * 2.6) * r * 0.5 * on, 0.15 * k * on, Color(Color("ffd070"), left * (1.0 - k * k)))
 
 ## Под здоровьем: три пластины щита и круглая пластина ядра. У себя видны всегда, у других - когда что-то сбито: целое кадр не занимает.
 func _plates(l: Node2D, p: Weight.Player, at: Vector2, wide: float) -> void:

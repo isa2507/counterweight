@@ -314,7 +314,7 @@ func _room_end(passed: bool) -> void:
 	delve_sum.time += sim.tick / Weight.TPS
 	if passed and delve_room + 1 < Descent.ROOMS.size():
 		delve_room += 1
-		delve_hp = mini(5, p.hp + Descent.HEAL)
+		delve_hp = mini(5, p.hp + Descent.HEAL) if delve_room < Descent.ROOMS.size() - 1 else 5      # к хозяину все выходят целыми
 		start(5)
 		return
 	var menu := hud.menu
