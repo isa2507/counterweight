@@ -103,7 +103,17 @@ const DEADLY := 0.15
 ## Сила следующего броска по весам для 1, 2 и 3.
 func _strength(w: Array) -> int: return 1 + rng.rand_weighted(w)
 
+## Две способности: в каждую минуту думает об одной, раз в треть секунды о другой. Бой при этом не трогает.
 func think(sim: Weight) -> Array:
+	var p := sim.players[me]
+	if p.spare < 0 or not p.alive: return _think(sim)
+	var busy := p.armed > 0 or p.casting > 0 or p.mirror > 0 or p.rush > 0
+	var n: int = p.slot if busy else (sim.tick / 20 + me) % 2
+	var out: Array = Trick.peek(p, n, _think.bind(sim))
+	if out.size() > 7 and out[7] > 0: out[7] += 4 * n
+	return out
+
+func _think(sim: Weight) -> Array:
 	var p := sim.players[me]
 	if not p.alive:
 		return Weight.NONE

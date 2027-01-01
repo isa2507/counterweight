@@ -417,7 +417,7 @@ func _lan(as_host: bool) -> void:
 	lan_done = 0
 	link.version = int(WeightMenu.VERSION)
 	link.address = hud.menu.lan_address
-	link.mine = {"hero": ladder.hero, "ball": ladder.ball, "trick": ladder.trick if ladder.has_trick(ladder.trick) else -1}
+	link.mine = {"hero": ladder.hero, "ball": ladder.ball, "trick": ladder.trick if ladder.has_trick(ladder.trick) else -1, "spare": ladder.second()}
 	link.open(as_host)
 	hud.menu.link = link
 
@@ -755,21 +755,38 @@ func _arm(m: int) -> void:
 	var got := []
 	got.resize(sim.PLAYERS)
 	got.fill(-1)
+	var more := got.duplicate()                        # вторая, на Q
+	more[ME] = lab.spare - 1 if m == 3 else ladder.second()
 	got[ME] = lab.trick - 1 if m == 3 else ladder.trick if ladder.has_trick(ladder.trick) else -1
 	var many: int = {1: WeightLadder.FEATS[WeightLadder.league(ladder.rank)], 2: [0, 2, 4][hud.menu.power], 3: [0, WeightLadder.FEATS[lab.league], 99][lab.foes], 4: int(got[ME] >= 0), 5: 0}[m]      # дуэль честная: способность либо у обоих, либо ни у кого
 	var who := range(1, sim.PLAYERS).filter(func(i: int) -> bool: return rivals[i - 1] >= 0 or m == 3 and lab.foes == 2)
 	who.shuffle()
 	for i: int in who.slice(0, many): got[i] = WeightLadder.RIVALS[rivals[i - 1]].feats.pick_random() if rivals[i - 1] >= 0 else randi() % Trick.NAMES.size()
+	for i: int in who.slice(0, many):                  # у соперника вторая есть, только если она есть у тебя
+		var kit: Array = WeightLadder.RIVALS[rivals[i - 1]].feats if rivals[i - 1] >= 0 else range(Trick.NAMES.size())
+		kit = kit.filter(func(k: int) -> bool: return k != got[i])
+		if kit.is_empty(): kit = range(Trick.NAMES.size()).filter(func(k: int) -> bool: return k != got[i])
+		if more[ME] >= 0: more[i] = kit.pick_random()
 	if m == 4 and link != null:
 		got[ME] = link.mine.trick
 		got[1 - ME] = link.theirs.trick
+		more[ME] = link.mine.spare
+		more[1 - ME] = link.theirs.spare
 	elif opt.has("trick"): got[ME] = int(opt.trick)
+	if opt.has("spare"): more[ME] = int(opt.spare)
+	for i in sim.PLAYERS:
+		if more[i] == got[i]: more[i] = -1
+		if got[i] < 0:
+			got[i] = more[i]
+			more[i] = -1
 	sim.rules.tricks = got
+	sim.rules.spares = more
 	if m == 3 and lab.rest == 0:                       # без перерыва: пробуй сколько хочешь
 		sim.rules.trick_uses = 999
 		sim.rules.trick_wait = 20
 	for p in sim.players:
 		p.trick = got[p.id]
+		p.spare = more[p.id]
 		p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
 
 ## Мастерская: сменить свою способность прямо в бою.
@@ -778,9 +795,10 @@ func _swap_trick(step: int) -> void:
 	var p := sim.players[ME]
 	if p.armed > 0 or p.casting > 0 or p.mirror > 0: return
 	p.trick = posmod(p.trick + 1 + step, Trick.NAMES.size() + 1) - 1
+	while p.spare >= 0 and (p.trick < 0 or p.trick == p.spare): p.trick = posmod(p.trick + 1 + step, Trick.NAMES.size() + 1) - 1
 	p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
 	p.trick_cd = 0
-	hud.menu.lab.trick = p.trick + 1
+	hud.menu.lab["trick" if p.slot == 0 else "spare"] = p.trick + 1
 	hud.pop(Trick.NAMES[p.trick] if p.trick >= 0 else "Без способности")
 	_sound("press", -6, 1.2)
 
@@ -869,7 +887,7 @@ func _process(dt: float) -> void:
 	view.gaze = to / maxf(1.0, view.zoom) if hud.desk and hud.active and sim.pc and to.length() > 6.0 else Vector2.INF
 	hud.view_mid = view.box.get_center().y
 	var own := sim.players[ME]
-	view.magic.plan = Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000)), _reach() * 2000 if _reach() > 0 else 100000) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
+	view.magic.plan = Trick.peek(own, hud.slot, func() -> Dictionary: return Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000)), _reach() * 2000 if _reach() > 0 else 100000)) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
 
 func _physics_process(_dt: float) -> void:
 	if link != null and _lan_tick(): return
@@ -1212,10 +1230,12 @@ func _teach() -> void:
 		if hud.desk: hud.set_lesson(mini(5,count),5,"Точный перехват" if count<5 else "Тренажёр пройден","Курсор на ядро. Кольцо сжалось до двойного белого: жми ПКМ." if count<5 else "5 точных из %d попыток. Esc → заново или в меню."%maxi(5,p.tries),"%d / 5"%mini(5,count))
 		return
 	if mode == 3 and sim.pc and sim.tick == 40:        # мастерская: всё пробуется в одном бою
-		nudge = "Клавиша F: способность. Tab: следующая, Shift+Tab: предыдущая" if not hud.gamepad_mode else "X: способность. Крестовина вправо и влево: другая"
+		nudge = "Клавиши F и Q: способности. Tab: следующая, Shift+Tab: предыдущая" if not hud.gamepad_mode else "X: способность. Крестовина вправо и влево: другая"
 		nudge_t = 420
 	elif p.trick >= 0 and sim.tick == 130 and mode in [1, 2, 4, 5]:      # своя способность: раз-другой напомнить, что она делает
-		_nudge("mine%d" % p.trick, "Клавиша F: %s. %s" % [Trick.NAMES[p.trick].to_lower(), Trick.SAY[p.trick]])
+		_nudge("mine%d" % p.trick, "Клавиша %s: %s. %s" % ["FQ"[p.slot], Trick.NAMES[p.trick].to_lower(), Trick.SAY[p.trick]])
+	elif p.spare >= 0 and sim.tick == 560 and mode in [1, 2, 4, 5]:
+		_nudge("mine%d" % p.spare, "Клавиша %s: %s. %s" % ["QF"[p.slot], Trick.NAMES[p.spare].to_lower(), Trick.SAY[p.spare]])
 	if mode == 4 and nudge_t > 0:                      # в дуэли подсказка нужна только про способности
 		nudge_t -= 1
 		hud.hint = nudge

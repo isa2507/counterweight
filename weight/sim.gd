@@ -184,7 +184,7 @@ const DUEL_ARENAS := [
 const DUEL_RULES := {
 	"big": 0, "walls": false, "gate": 0, "items": false, "chest": 0, "forge": false,
 	"blocks": true, "supply": [999999, 999999], "duel": false,
-	"press": [50, 70, 90, 110], "limit": 135, "trick_uses": 1,      # раундов до трёх, способность по разу в каждом
+	"press": [50, 70, 90, 110], "limit": 135, "trick_uses": 2,      # раундов до трёх, способность по разу в каждом
 }
 ## Восемь бойцов на телефоне.
 const LARGE := {
@@ -452,6 +452,8 @@ class Player:
 	var tired := 0            # промахнулся смертельным: столько ещё не отдышался
 	# --- способность (weight/trick.gd) ---
 	var trick := -1
+	var spare := -1           # вторая способность: заряды и перерыв у них общие
+	var slot := 0             # где та, что сейчас в trick: 0 - на F, 1 - на Q
 	var uses := 0
 	var trick_cd := 0
 	var trick_t := 0          # нажатие ждёт
@@ -627,6 +629,7 @@ func _init(change := {}) -> void:
 		p.face = angle(W * U / 2 - p.x, H * U / 2 - p.y)
 		if pc and i < rules.tricks.size() and int(rules.tricks[i]) >= 0:
 			p.trick = rules.tricks[i]
+			if i < rules.get("spares", []).size(): p.spare = rules.spares[i]
 			p.uses = rules.trick_uses
 		players.append(p)
 		var c := Core.new()

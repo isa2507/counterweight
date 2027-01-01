@@ -1,6 +1,6 @@
 class_name Trick
 extends RefCounted
-## Способности: правила. Одна на бой, uses раз, между ними перерыв. Рисует их weight/show.gd.
+## Способности: правила. Две на бой, F и Q, uses раз на обе, между ними перерыв. Рисует их weight/show.gd.
 ## Каждая видна заранее, ни одна не сильнее сильного удара, а промах оставляет открытым.
 ## Всё, что живёт на поле, лежит простыми словарями в самом бою (tricks): так его копирует повтор.
 
@@ -99,6 +99,30 @@ const HATCH_R := 5500
 const SHAM := 3 * 60           # после ложного замаха способность ждёт столько
 
 static func loads(kind: int) -> bool: return kind in [BANK, TRIPLE, SWAP, FIRE, DRILL]      # особый бросок
+
+## Что лежит на клавише: 0 - F, 1 - Q.
+static func kind(p: Weight.Player, n: int) -> int: return p.trick if p.slot == n else p.spare
+
+static func _flip(p: Weight.Player) -> void:
+	var t := p.trick
+	p.trick = p.spare
+	p.spare = t
+	p.slot = 1 - p.slot
+
+## Взять в дело способность с этой клавиши. Пока первая заряжена или идёт, вторая ждёт.
+static func turn(p: Weight.Player, n: int) -> bool:
+	if p.slot == n: return true
+	if p.spare < 0 or p.armed > 0 or p.casting > 0 or p.mirror > 0 or p.rush > 0: return false
+	_flip(p)
+	return true
+
+## Спросить про клавишу n, ничего в бою не меняя.
+static func peek(p: Weight.Player, n: int, ask: Callable) -> Variant:
+	var other := p.slot != n
+	if other: _flip(p)
+	var out: Variant = ask.call()
+	if other: _flip(p)
+	return out
 
 static func can(s: Weight, p: Weight.Player) -> bool:
 	if p.trick < 0 or p.uses <= 0 or p.trick_cd > 0 or p.casting > 0 or p.armed > 0: return false
@@ -299,9 +323,9 @@ static func tick(s: Weight, p: Weight.Player, inp: Array) -> void:
 	if p.mirror > 0:
 		p.mirror -= 1
 		if p.mirror == 0: miss(s, p)
-	if inp.size() > 7 and inp[7] > 0:
+	if inp.size() > 7 and inp[7] > 0 and turn(p, int(inp[7]) >> 2 & 1):      # 1 - нажал, 2 - понарошку, и ещё 4, если это Q
 		p.trick_t = int(s.rules.buffer)
-		p.lie = int(inp[7]) == 2
+		p.lie = int(inp[7]) & 3 == 2
 	else: p.trick_t = maxi(0, p.trick_t - 1)
 	var far: int = int(inp[8]) * 2000 if inp.size() > 8 and int(inp[8]) > 0 else 100000      # насколько далеко курсор
 	if p.casting > 0:

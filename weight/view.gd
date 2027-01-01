@@ -1598,10 +1598,14 @@ func _belt(l: Node2D) -> void:
 		arc(l, at, 1.13, PI * 0.25, PI * 0.75, Color(INK_, 0.8), 0.15, 16)
 		if got > 0.03: arc(l, at, 1.13, PI * 0.75 - PI * 0.5 * got, PI * 0.75, BONE, 0.07, 16)
 	if p.trick < 0: return
-	var c := at + Vector2(-0.98, -1.12)
-	if at.y - 1.23 < sim.y0 / float(Weight.U) - 1.3: c.y = at.y + 1.0
+	for n in 2: if Trick.kind(p, n) >= 0: Trick.peek(p, n, _badge.bind(l, p, at, n, p.slot == n))
+
+## Знак способности у бойца: F сверху с зарядами на обе, Q под ней.
+func _badge(l: Node2D, p: Weight.Player, at: Vector2, n: int, on: bool) -> void:
+	var c := at + Vector2(-0.98, -1.12 + 0.66 * n)
+	if at.y - 1.23 < sim.y0 / float(Weight.U) - 1.3: c.y = at.y + 1.0 - 0.66 * n
 	var mine := Trick.again(sim, p)
-	var can := Trick.can(sim, p) or not mine.is_empty() or p.armed > 0
+	var can := Trick.can(sim, p) or not mine.is_empty() or on and p.armed > 0
 	disc(l, atlas, c, 0.29, INK_)
 	hoop(l, atlas, c, 0.27, BONE if can else Color(BONE, 0.3))
 	if p.uses > 0 and p.trick_cd > 0: arc(l, c, 0.27, -PI / 2, -PI / 2 + TAU * clampf(1.0 - p.trick_cd / float(sim.rules.trick_wait), 0.02, 1.0), BONE, 0.05, 20)
@@ -1609,10 +1613,10 @@ func _belt(l: Node2D) -> void:
 	if not mine.is_empty():                          # лежит и ждёт второго F
 		hoop(l, atlas, c, 0.34 + 0.03 * pulse(12.0), Show.VOLT, true)
 	var most := int(sim.rules.trick_uses)
-	if most <= 5: for n in most:
-		var q := c + Vector2.from_angle(-PI * 0.75 + (n - (most - 1) / 2.0) * 0.55) * 0.38
+	if n == 0 and most <= 5: for k in most:
+		var q := c + Vector2.from_angle(-PI * 0.75 + (k - (most - 1) / 2.0) * 0.55) * 0.38
 		disc(l, atlas, q, 0.075, INK_)
-		disc(l, atlas, q, 0.05, Show.VOLT if n < p.uses else Color("5a5256"))
+		disc(l, atlas, q, 0.05, Show.VOLT if k < p.uses else Color("5a5256"))
 
 ## Насколько боец крупнее обычного на экране.
 func bulk(i: int) -> float: return 1.0 + sim.players[i].wide / 4000.0

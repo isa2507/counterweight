@@ -73,7 +73,8 @@ var edge := false                     # прошёл разминку «Выбе
 var count := 0                        # растёт с каждым сохранением: по нему видно, какая запись новее
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1                        # всегда арена своей лиги
-var trick := -1                       # выбранная способность, -1 нет
+var trick := -1                       # способность на F, -1 нет
+var spare := -1                       # и на Q
 var skins := []                       # что куплено и что выпало, строками: WeightSkins
 var chests := 0                       # неоткрытые сундуки: копятся, сколько угодно
 var taught := []                     # какие уроки туториала отработаны
@@ -120,6 +121,26 @@ func ranked() -> bool: return not WeightView.PC or deep > 0 or fights > 0 or ful
 func has_hero(i: int) -> bool: return Heroes.price(i) == 0 or has_skin("hero", i)
 func has_ball(i: int) -> bool: return (sunk > 0 or full or all) if i == Heroes.LADLE else has_hero(i)      # ядро приходит вместе с персонажем
 func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkins.id("hero", i))
+## Вторая способность, если она есть и не та же самая.
+func second() -> int: return spare if has_trick(spare) and spare != trick else -1
+
+## Положить способность на клавишу: 0 - F, 1 - Q. Лежала на другой - меняются местами.
+func put(i: int, n: int) -> void:
+	if not has_trick(i): return
+	var was := [trick, second()]
+	if was[1 - n] == i: was[1 - n] = was[n]
+	was[n] = i
+	trick = was[0]
+	spare = was[1]
+	if trick < 0:
+		trick = spare
+		spare = -1
+
+## Новая ложится на пустую клавишу, а если заняты обе, то на n.
+func place(i: int, n := 0) -> void:
+	if i == trick or i == second(): return
+	put(i, 0 if not has_trick(trick) else 1 if second() < 0 else n)
+
 func has_trick(i: int) -> bool: return i >= 0 and has_skin("trick", i)
 func has_skin(kind: String, i: int) -> bool: return all or full or skins.has(WeightSkins.id(kind, i))
 func has_arena(i: int) -> bool: return i == HOME[0] or _opened("arena", i) or i == 2 and shop or i == 0 and hearth
@@ -255,7 +276,7 @@ func buy_trick(i: int) -> bool:
 	if i < 0 or i >= Trick.NAMES.size() or skins.has(what) or coins < WeightSkins.CRAFT: return false
 	coins -= WeightSkins.CRAFT
 	skins.append(what)
-	trick = i
+	place(i)
 	save()
 	return true
 
@@ -269,7 +290,9 @@ func buy(i: int) -> bool:
 	save()
 	return true
 
-func wear(what: String) -> void: set(WeightSkins.kind(what), WeightSkins.number(what))
+func wear(what: String) -> void:
+	if WeightSkins.kind(what) == "trick": place(WeightSkins.number(what))
+	else: set(WeightSkins.kind(what), WeightSkins.number(what))
 
 # ---------- мастерская ----------
 ## Ненастоящая лестница для проверки игры: всё открыто, лигу выбирают, запись игрока не трогается.
@@ -289,6 +312,7 @@ func unlock(on: bool) -> void:
 	if not has_hero(hero): hero = 0
 	if not has_ball(ball): ball = 0
 	if not has_trick(trick): trick = -1
+	spare = second()
 	save()
 
 func jump(n: int) -> void:                       # сразу в эту лигу
@@ -297,7 +321,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "taken", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught", "deep", "sunk"]
+const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "taken", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "spare", "full", "taught", "deep", "sunk"]
 
 func pack() -> String:
 	var d := {}
@@ -367,6 +391,9 @@ func unpack(t: String) -> bool:
 	if not has_hero(hero): hero = 0
 	if not has_ball(ball): ball = 0
 	if not has_trick(trick): trick = -1
+	if not d.has("spare"):                          # запись до второй способности: берём первую из своих
+		for i in Trick.NAMES.size(): if spare < 0 and trick >= 0 and i != trick and has_trick(i): spare = i
+	spare = second()
 	chests = clampi(chests, 0, 9999)
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	fights=maxi(0,fights);wins=clampi(wins,0,fights)

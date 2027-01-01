@@ -183,8 +183,8 @@ var master := false                   # видна кнопка мастерск
 var knocks := 0
 var newer := 0                   # вышла версия новее, встанет при следующем запуске
 var newer_why := ""              # почему не встала при этом
-var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "rest": 0, "foes": 1, "full": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
-const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 23, "rest": 2, "foes": 3, "full": 2}
+var lab := {"league": 0, "arena": 0, "forge": 0, "god": 0, "meter": 0, "ring": 0, "trick": 1, "spare": 0, "rest": 0, "foes": 1, "full": 0}      # что выставлено в мастерской; ring: 0 восемь бойцов, 1 «Выбей с арены», 2 прежний бой на четверых
+const LAB := {"league": 5, "arena": 5, "forge": 5, "god": 2, "meter": 2, "ring": 3, "trick": 23, "spare": 23, "rest": 2, "foes": 3, "full": 2}
 const BUILD := ["Пустой", "Таран", "Взрыв", "Рикошет", "Все усиления"]
 var bell: Callable                    # звук: имя, громкость, высота
 
@@ -497,7 +497,10 @@ func _tap(what: String) -> void:
 	elif what.begins_with("wear_"):
 		if ladder.call("has_" + PART[part], n):
 			bell.call("ui_equip")
-			ladder.set(PART[part], n)
+			if part == 2:
+				ladder.put(n, hand)
+				if ladder.second() < 0: hand = 1      # вторая клавиша пуста: следующая ляжет туда
+			else: ladder.set(PART[part], n)
 			ladder.save()
 			trial = -1
 			page.print_()
@@ -507,6 +510,9 @@ func _tap(what: String) -> void:
 			shelf = 1 if part == 2 else 0
 			open("shop")
 			trial = n
+	elif what in ["hand_0", "hand_1"]:
+		hand = n
+		trial = -1
 	elif what.begins_with("card_"): trial = clampi(n, 0, Heroes.SOLD - 1)
 	elif what.begins_with("feat_"): trial = clampi(n, 0, Trick.NAMES.size() - 1)
 	elif what == "buy":
@@ -517,7 +523,7 @@ func _tap(what: String) -> void:
 			page.print_()
 	elif what == "shop_none": bell.call("wood", -9.0, 0.7)
 	elif what == "put_on":
-		if shelf == 1: ladder.trick = _shown()
+		if shelf == 1: ladder.place(_shown(), hand)
 		else:
 			ladder.hero = _shown()
 			ladder.ball = _shown()
@@ -1220,7 +1226,8 @@ func _result_delve() -> void:
 
 # ---------- боец ----------
 const PART := ["hero", "ball", "trick"]
-const PART_SAY := ["ПЕРСОНАЖ", "ЯДРО", "СПОСОБНОСТЬ"]
+const PART_SAY := ["ПЕРСОНАЖ", "ЯДРО", "СПОСОБНОСТИ"]
+var hand := 0                         # на какую клавишу кладём способность: 0 - F, 1 - Q
 const SHELF := ["БОЙЦЫ", "СПОСОБНОСТИ", "СУНДУКИ"]
 
 func _name(kind: int, i: int) -> String: return [Heroes.WHO[i].name, Heroes.WHO[i].ball][kind] if kind < 2 else Trick.NAMES[i]
@@ -1249,7 +1256,7 @@ func _looks() -> void:
 	var tabs := []
 	for n in PART_SAY.size(): tabs.append([PART_SAY[n], "part_%d" % n])
 	_tabs(tabs, "part_%d" % part)
-	var worn: int = ladder.get(PART[part])
+	var worn: int = ladder.get(PART[part]) if part < 2 or hand == 0 else ladder.second()
 	var seen := trial if trial >= 0 else worn
 	for i in _size(part): if _hovered("wear_%d" % i): seen = i
 	if part == 2:
@@ -1321,7 +1328,7 @@ func _shop() -> void:
 	var at := _shown()                               # выбор только нажатием: кнопка внизу всегда про того, кто на листе
 	var cost: int = WeightSkins.CRAFT if shelf == 1 else Heroes.price(at)
 	var own: bool = ladder.has_trick(at) if shelf == 1 else ladder.bought(at)
-	var on: bool = own and (ladder.trick if shelf == 1 else ladder.hero) == at
+	var on: bool = own and (at in [ladder.trick, ladder.second()] if shelf == 1 else ladder.hero == at)
 	if shelf == 1: _feats("feat", ladder.trick, at, HEAD + 122.0, BY - 6.0)
 	else:
 		var y0 := HEAD + 130.0
@@ -1365,17 +1372,28 @@ func _card(i: int, r: Rect2, action: String, on: bool, shot := false) -> void:
 		_coin(Vector2(r.end.x - 12 - w, low - 2), 25)
 	_text(BLACK, Vector2(r.position.x + 12, r.end.y - 20), s.to_upper(), 23, BONE, 1, r.size.x - (0.0 if tight else w) - 24.0 - (0.0 if tight else 10.0))
 
-## Способности: сверху, что делает выбранная, ниже все карточками. В бой берут одну.
+## Способности: сверху, что делает выбранная, ниже все карточками. В бой берут две.
 func _feats(action: String, worn: int, seen: int, y0: float, y1: float) -> void:
-	var wide := X1 - X0 - 130.0
+	var wide := X1 - X0 - (130.0 if action == "feat" else 250.0)
+	if action == "wear":                             # две клавиши: нажми, какую меняешь
+		for s in 2:
+			var r := Rect2(X1 - 226 + s * 117, HEAD + 12, 109, 100)
+			var c := _frame(r, "hand_%d" % s, hand == s)
+			var i: int = [ladder.trick, ladder.second()][s]
+			if i >= 0:
+				draw_circle(r.position + Vector2(68, 50), 36, INK, true, -1.0, true)
+				_mark(i, r.position + Vector2(68, 50), 34, Color.WHITE)
+			else: _text(SOFIA, r.position + Vector2(68, 50), "пусто", 19, c)
+			_text(BLACK, r.position + Vector2(18, 20), "FQ"[s], 24, c)
 	if seen >= 0:
 		_text(DELA, Vector2(X0, HEAD + 34), Trick.NAMES[seen].to_upper(), 38, pal.big, 1, wide)
 		draw_multiline_string(SOFIA, Vector2(X0, HEAD + 74), Trick.SAY[seen], HORIZONTAL_ALIGNMENT_LEFT, wide, 21, 2, ink)
-		draw_circle(Vector2(X1 - 50, HEAD + 62), 48, INK, true, -1.0, true)
-		_mark(seen, Vector2(X1 - 50, HEAD + 62), 46, Color.WHITE)
+		if action == "feat":
+			draw_circle(Vector2(X1 - 50, HEAD + 62), 48, INK, true, -1.0, true)
+			_mark(seen, Vector2(X1 - 50, HEAD + 62), 46, Color.WHITE)
 	else:
 		_text(DELA, Vector2(X0, HEAD + 34), "ПОКА БЕЗ СПОСОБНОСТИ", 38, pal.big, 1, wide)
-		draw_multiline_string(SOFIA, Vector2(X0, HEAD + 74), "Одна на бой, три раза с перерывом 20 секунд. Зажал F: видно, куда попадёт, отпустил: сработала", HORIZONTAL_ALIGNMENT_LEFT, wide, 21, 2, ink)
+		draw_multiline_string(SOFIA, Vector2(X0, HEAD + 74), "Две на бой, F и Q, три заряда на обе. Зажал: видно, куда попадёт, отпустил: сработала", HORIZONTAL_ALIGNMENT_LEFT, wide, 21, 2, ink)
 	var many := Trick.NAMES.size()
 	var cols := 6
 	var rows := ceili(many / float(cols))
@@ -1394,7 +1412,9 @@ func _feats(action: String, worn: int, seen: int, y0: float, y1: float) -> void:
 		var half := minf(r.size.y - 30.0, r.size.x) / 2.0
 		_mark(i, Vector2(r.get_center().x, r.position.y + 4 + half), half * 0.94, Color(1, 1, 1, 1.0 if have else 0.52))
 		_text(SOFIA, Vector2(r.get_center().x, r.end.y - 15), Trick.NAMES[i], 18, Color(BONE, 1.0 if have else 0.62), 0, r.size.x - 10)
-		if have: page.sign_(self, WeightPoster.TICK, Vector2(r.end.x - 17, r.position.y + 17), 22, BONE)
+		var key := [ladder.trick, ladder.second()].find(i)
+		if key >= 0: _text(BLACK, Vector2(r.end.x - 17, r.position.y + 18), "FQ"[key], 24, BONE)
+		elif have: page.sign_(self, WeightPoster.TICK, Vector2(r.end.x - 17, r.position.y + 17), 22, BONE)
 
 	if many % cols > 0 and action == "feat":         # цена одна на все: пишем её на свободном месте в последнем ряду
 		var at := Vector2(X0 + (many % cols) * cw + 6, y0 + (rows - 0.5) * ch - 4)
@@ -1442,7 +1462,7 @@ func _chest() -> void:
 		draw_circle(c, r, INK, true, -1.0, true)
 		_mark(arts[0], c, r * 0.96, Color.WHITE)
 	var more: Array = ["ЕЩЁ %d" % ladder.chests, "chest", true] if ladder.chests > 0 else []
-	if trick and ladder.trick != n: _buttons(["ВЗЯТЬ В БОЙ", "chest_wear"], more)
+	if trick and not n in [ladder.trick, ladder.second()]: _buttons(["ВЗЯТЬ В БОЙ", "chest_wear"], more)
 	else: _buttons(["ДАЛЬШЕ", "back"], more if ladder.chests > 0 else ["В МАГАЗИН", "shop"] if sum > 0 else [])
 
 # ---------- лотерея первой способности ----------
@@ -1488,7 +1508,7 @@ func _lot() -> void:
 		draw_circle(c, half, Color(INK, fade), true, -1.0, true)
 		_mark(n, c, half * 0.96, Color(1, 1, 1, fade))
 		_text(SOFIA, Vector2(c.x, c.y + h * 0.5 - 1.0), Trick.NAMES[n], 18, ink if on or lot_t < 0.0 else _soft(0.55), 0, cell - 6.0)
-	_text(SOFIA, Vector2(X0, BY - 20.0), "Она уже с тобой, клавиша F. Остальные в магазине и в сундуках, в одном из %d" % WeightLadder.LUCK if done else "Одна на бой: три раза с перерывом 20 секунд, в дуэли один раз за раунд", 19, ink, 1, w)
+	_text(SOFIA, Vector2(X0, BY - 20.0), "Она уже с тобой, клавиша F. Вторая ляжет на Q: они в магазине и в сундуках, в одном из %d" % WeightLadder.LUCK if done else "Одна на бой: три раза с перерывом 20 секунд, в дуэли один раз за раунд", 19, ink, 1, w)
 	if done: _buttons(["В БОЙ", lot_then])
 	elif lot_t < 0.0: _buttons(["КРУТИТЬ", "lot_spin"])
 	else: _buttons(["КРУТИМ", "lot_skip"])
@@ -1670,7 +1690,7 @@ func _settings() -> void:
 
 func _controls() -> void:
 	_options(172, "Чем играешь", [["КЛАВИАТУРА И МЫШЬ", "keys_0", not controls_pad], ["ГЕЙМПАД", "keys_1", controls_pad]])
-	var keys := [["W A S D", "Движение"], ["ЛКМ", "Щёлкнуть: лёгкий удар. Зажать: сильный. Держать дольше: смертельный"], ["ПКМ, Q", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["ЛКМ ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["ПКМ + ЛКМ", "Толчок щитом вплотную: сбивает замах"], ["ЛКМ, ПКМ", "Замахнуться и щёлкнуть ПКМ: обман, враг зря поднимет щит"], ["ПРОБЕЛ, SHIFT", "Рывок по ходу движения"], ["E", "Подтянуться к своему ядру"], ["F", "Способность: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["F, ПКМ", "Держа F, щёлкнуть ПКМ: ложная способность, заряд цел"], ["V", "Камера ближе или вся арена"], ["ESC", "Пауза"]]
+	var keys := [["W A S D", "Движение"], ["ЛКМ", "Щёлкнуть: лёгкий удар. Зажать: сильный. Держать дольше: смертельный"], ["ПКМ, R", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["ЛКМ ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["ПКМ + ЛКМ", "Толчок щитом вплотную: сбивает замах"], ["ЛКМ, ПКМ", "Замахнуться и щёлкнуть ПКМ: обман, враг зря поднимет щит"], ["ПРОБЕЛ, SHIFT", "Рывок по ходу движения"], ["E", "Подтянуться к своему ядру"], ["F, Q", "Способности, заряды общие: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["F, ПКМ", "Держа F, щёлкнуть ПКМ: ложная способность, заряд цел"], ["V", "Камера ближе или вся арена"], ["ESC", "Пауза"]]
 	if _own_window(): keys.append(["F11", "Весь экран"])
 	var pads := [["LS", "Движение"], ["RS", "Прицел"], ["RT", "Нажать: лёгкий удар. Держать: сильный. Дольше: смертельный"], ["RB", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["RT ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["RB + RT", "Толчок щитом вплотную: сбивает замах"], ["RT, RB", "Замахнуться и щёлкнуть RB: обман, враг зря поднимет щит"], ["A", "Рывок по ходу движения"], ["LB", "Подтянуться к своему ядру"], ["X", "Способность: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["X, RB", "Держа X, нажать RB: ложная способность, заряд цел"], ["Y", "Камера ближе или вся арена"], ["START", "Пауза"]]
 	var list: Array = pads if controls_pad else keys
@@ -1950,7 +1970,7 @@ func _lab() -> void:
 	_text(SOFIA, Vector2(X0, 138), "Здесь открыто всё. Первая строка открывает всех бойцов и способности и в обычной игре", 22, ink, 1, X1 - X0)
 	var rows := [["Лига", WeightLadder.LEAGUES[lab.league], "league"], ["Арена", WeightLadder.ARENAS[lab.arena], "arena"], ["Боец на старте", BUILD[lab.forge], "forge"],
 		["Бой", ["8 бойцов", "Выбей с арены", "4 бойца и стены"][lab.ring], "ring"], ["Бессмертие", "Включено" if lab.god else "Выключено", "god"], ["Счётчик кадров", "Включён" if lab.meter else "Выключен", "meter"]]
-	if WeightView.PC: rows.append_array([["Твоя способность", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
+	if WeightView.PC: rows.append_array([["Способность на F", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Способность на Q", "Нет" if lab.spare == 0 else Trick.NAMES[lab.spare - 1], "spare"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
 	rows.push_front(["Обычный профиль", "Всё открыто" if lab.full else "Что заработано", "full"])
 	var h := minf((BY - 164.0) / rows.size(), 76.0)
 	for i in rows.size(): _stepper(160.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)

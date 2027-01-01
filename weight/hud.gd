@@ -60,6 +60,7 @@ var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
 var feat := 0                    # 1 - способность, 2 - ложная
+var slot := 0                    # какую клавишу держит: 0 - F, 1 - Q
 var eyeing := false              # держит F: на полу видно, куда попадёт
 signal other(step: int)          # мастерская: другая способность
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
@@ -198,14 +199,18 @@ func reset() -> void:
 	ring = sim as Ring
 
 ## Способность: зажал - целится, отпустил - сработала. Зеркало и Импульс ловят миг, поэтому сразу по нажатию, как и второе нажатие метки и заряда. Правая кнопка в прицеле - ложная способность.
-func _feat(down: bool) -> void:
-	var kind := sim.players[me].trick if sim != null else -1
+func _feat(down: bool, n := 0) -> void:
+	var p := sim.players[me] if sim != null else null
+	var kind := Trick.kind(p, n) if p != null else -1
+	if kind < 0: return
 	if down:
-		if kind in [Trick.MIRROR, Trick.PULSE, Trick.MARK] or kind == Trick.CHARGE and not Trick.again(sim, sim.players[me]).is_empty(): feat = 1
-		else: eyeing = true
-	elif eyeing:
+		slot = n
 		eyeing = false
-		feat = 1
+		if kind in [Trick.MIRROR, Trick.PULSE, Trick.MARK] or kind == Trick.CHARGE and not Trick.peek(p, n, Trick.again.bind(sim, p)).is_empty(): feat = 1 + 4 * n
+		else: eyeing = true
+	elif eyeing and slot == n:
+		eyeing = false
+		feat = 1 + 4 * n
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру», нажал рывок]
 func hands() -> Array:
@@ -340,7 +345,8 @@ func _desk(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			ward = e.pressed
 			if e.pressed: _ward(fire_id == MOUSE)
-	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_Q: ward = false
+	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_R: ward = false
+	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_Q: _feat(false, 1)
 	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_F: _feat(false)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
@@ -348,7 +354,8 @@ func _desk(e: InputEvent) -> void:
 			KEY_E: leap = true
 			KEY_F: _feat(true)
 			KEY_TAB: other.emit(-1 if e.shift_pressed else 1)
-			KEY_Q:
+			KEY_Q: _feat(true, 1)
+			KEY_R:                                     # блок для тех, у кого тачпад
 				ward = true
 				_ward(fire_id == MOUSE)
 
@@ -360,7 +367,7 @@ func _shove() -> bool:
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
-	if eyeing and sim != null and sim.rules.block and Trick.can(sim, sim.players[me]): feat = 2
+	if eyeing and sim != null and sim.rules.block and Trick.peek(sim.players[me], slot, Trick.can.bind(sim, sim.players[me])): feat = 2 + 4 * slot
 	eyeing = false
 	if sim != null and sim.rules.block:            # блок важнее замаха: левая кнопка отпускается сама
 		grab = true
@@ -452,6 +459,7 @@ func _joy(e:InputEvent) -> void:
 	elif e is InputEventJoypadButton and not e.pressed:
 		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=false
 		elif e.button_index==JOY_BUTTON_X:_feat(false)
+		elif e.button_index==JOY_BUTTON_Y:_feat(false,1)
 	elif e is InputEventJoypadButton and e.pressed:
 		if e.button_index==JOY_BUTTON_RIGHT_SHOULDER:ward=true
 		match e.button_index:
@@ -462,7 +470,8 @@ func _joy(e:InputEvent) -> void:
 			JOY_BUTTON_DPAD_LEFT:other.emit(-1)
 			JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_B:
 				if joy_fire or e.button_index==JOY_BUTTON_RIGHT_SHOULDER:_ward(joy_fire)
-			JOY_BUTTON_Y:
+			JOY_BUTTON_Y:_feat(true,1)
+			JOY_BUTTON_RIGHT_STICK:
 				if view!=null and sim!=null and sim.W>15 and ring==null:
 					view.close_camera=not view.close_camera
 					camera_notice_t=1.15
@@ -688,7 +697,7 @@ const SAY := [["Зажми БРОСОК, тяни палец в сторону �
 	["Коротко коснёшься: летит в ближайшего, но бегущий увернётся. Тянешь: целься чуть впереди", "Целься чуть впереди бегущего"], ["коротко нажми БРОСОК", "щёлкни левой кнопкой"], ["веди стик вбок", "беги вбок"], ["веди стик", "беги"],
 	["нажми «К ядру»", "нажми E"], ["жми «К ЯДРУ»", "жми E"], ["РЫВОК:", "РЫВОК, пробел:"], ["ОТБОР:", "ОТБОР, правая кнопка:"], ["Нажми паузу", "Нажми Esc"]]
 func _pad_keys(t:String)->String:
-	for q in [["ЛКМ","RT"],["ПКМ","RB"],["V —","Y —"],["Пробел","A"],["пробел","A"],["нажми E","нажми LB"],["Клавиша F","Кнопка X"],["Нажми F","Нажми X"],["нажми Esc","нажми Start"],["Esc","Start"],["курсором","правым стиком"],["курсор","правый стик"],["левую кнопку мыши","RT"],["правая кнопка","RB"]]:t=t.replace(q[0],q[1])
+	for q in [["ЛКМ","RT"],["ПКМ","RB"],["V —","R3 —"],["Пробел","A"],["пробел","A"],["нажми E","нажми LB"],["Клавиша F","Кнопка X"],["Клавиша Q","Кнопка Y"],["Нажми F","Нажми X"],["нажми Esc","нажми Start"],["Esc","Start"],["курсором","правым стиком"],["курсор","правый стик"],["левую кнопку мыши","RT"],["правая кнопка","RB"]]:t=t.replace(q[0],q[1])
 	return t
 func _keys(t: String) -> String:
 	if desk: for q: Array in SAY: t = t.replace(q[0], q[1])

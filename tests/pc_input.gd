@@ -96,7 +96,7 @@ func _run() -> void:
 	ok("отпустил - опустился, без расплаты", s.players[0].grab == 0 and s.players[0].open == 0, [s.players[0].grab, s.players[0].open])
 	run(20)
 	ok("и сама собой раскрутка не начинается", s.players[0].core < 0 and s.players[0].throws == 0, s.players[0].core)
-	for q: Array in [["ПКМ", func(on: bool) -> void: mouse(MOUSE_BUTTON_RIGHT, on)], ["Q", func(on: bool) -> void: key(KEY_Q, on)]]:
+	for q: Array in [["ПКМ", func(on: bool) -> void: mouse(MOUSE_BUTTON_RIGHT, on)], ["R", func(on: bool) -> void: key(KEY_R, on)]]:
 		s = fresh()
 		mouse(MOUSE_BUTTON_LEFT, true)
 		run(20)

@@ -18,8 +18,8 @@ var state := OFF
 var why := ""                         # почему не вышло, словами для экрана
 var host := false
 var address := ""                     # адрес, набранный руками
-var mine := {"hero": 0, "ball": 0, "trick": -1}
-var theirs := {"hero": 0, "ball": 0, "trick": -1}
+var mine := {"hero": 0, "ball": 0, "trick": -1, "spare": -1}
+var theirs := {"hero": 0, "ball": 0, "trick": -1, "spare": -1}
 var deal := {"seed": 0, "arena": 0, "map": 0}      # о чём договорились, решает хозяин
 var bout := 0                         # номер дуэли: хозяин начал новую, число выросло
 var playing := 0                      # какую дуэль играю я
@@ -83,7 +83,12 @@ func _send(b: PackedByteArray, to := _to, port := _port) -> void:
 	if to == "" or _udp.set_dest_address(to, port) != OK: return
 	_udp.put_packet(b)
 
-func _card() -> Array: return [version, mine.hero, mine.ball, mine.trick]
+## Две способности одним числом. Размер пакета прежний: игра старой версии поймёт, что версии разные.
+static func both(d: Dictionary) -> int: return int(d.trick) + 1 + 100 * (int(d.spare) + 1)
+
+static func _who(a: PackedInt64Array) -> Dictionary: return {"hero": a[3], "ball": a[4], "trick": a[5] % 100 - 1, "spare": a[5] / 100 - 1}
+
+func _card() -> Array: return [version, mine.hero, mine.ball, both(mine)]
 
 func _info() -> void:
 	_send(_pack([INFO, _key] + _card() + [deal.seed, deal.arena, deal.map, bout, int(halted)]))
@@ -113,7 +118,7 @@ func poll() -> void:
 		for s: String in to: _send(b, s, PORT)
 
 func _card_ok(a: PackedInt64Array) -> bool:
-	return a[3] >= 0 and a[3] < Heroes.WHO.size() and a[4] >= 0 and a[4] < Heroes.WHO.size() and a[5] >= -1 and a[5] < Trick.NAMES.size()
+	return a[3] >= 0 and a[3] < Heroes.WHO.size() and a[4] >= 0 and a[4] < Heroes.WHO.size() and a[5] >= 0 and a[5] % 100 <= Trick.NAMES.size() and a[5] / 100 <= Trick.NAMES.size()
 
 func _take(b: PackedByteArray, from: String, port: int) -> void:
 	if b.size() < 12 or b.size() > 1200: return
@@ -143,17 +148,17 @@ func _take(b: PackedByteArray, from: String, port: int) -> void:
 		if state != READY or a[1] != _key or from != _to or port != _port or not _card_ok(a): return
 		_heard = Time.get_ticks_msec()
 		their_halt = a[10] > 0
-		if playing == 0: theirs = {"hero": a[3], "ball": a[4], "trick": a[5]}
+		if playing == 0: theirs = _who(a)
 		if not host and a[9] > bout:
 			deal = {"seed": clampi(a[6], 0, 999999), "arena": clampi(a[7], 0, WeightLadder.ARENAS.size() - 1), "map": clampi(a[8], 0, 9999)}
-			theirs = {"hero": a[3], "ball": a[4], "trick": a[5]}
+			theirs = _who(a)
 			bout = a[9]
 	elif a[0] == BYE and state == READY and a[1] == _key and from == _to and port == _port: _fail("Друг вышел")
 
 func _meet(from: String, port: int, a: PackedInt64Array) -> void:
 	_to = from
 	_port = port
-	theirs = {"hero": a[3], "ball": a[4], "trick": a[5]}
+	theirs = _who(a)
 	_heard = Time.get_ticks_msec()
 	state = READY
 	why = ""
@@ -213,14 +218,16 @@ static func wire(h: Array) -> PackedByteArray:
 	b.resize(WIRE)
 	b.encode_s8(0, clampi(h[0], -100, 100))
 	b.encode_s8(1, clampi(h[1], -100, 100))
-	b[2] = int(h[2]) & 1 | (int(h[4]) & 3) << 1 | (int(h[5]) & 1) << 3 | (int(h[6]) & 1) << 4 | (int(h[7]) & 1 if h.size() > 7 else 0) << 5
+	b[2] = int(h[2]) & 1 | (int(h[4]) & 3) << 1 | (int(h[5]) & 1) << 3 | (int(h[6]) & 1) << 4 | (int(h[7]) & 7 if h.size() > 7 else 0) << 5
 	b.encode_s16(3, clampi(h[3], Weight.CANCEL, Weight.N - 1))
 	b[5] = clampi(h[8], 0, 255) if h.size() > 8 else 0
 	return b
 
+static func _feat(v: int) -> int: return v if v & 3 in [1, 2] else 0
+
 static func unwire(b: PackedByteArray, at: int) -> Array:
 	var f := b[at + 2]
-	return [clampi(b.decode_s8(at), -100, 100), clampi(b.decode_s8(at + 1), -100, 100), f & 1, clampi(b.decode_s16(at + 3), Weight.CANCEL, Weight.N - 1), mini(f >> 1 & 3, 2), f >> 3 & 1, f >> 4 & 1, f >> 5 & 1, b[at + 5]]
+	return [clampi(b.decode_s8(at), -100, 100), clampi(b.decode_s8(at + 1), -100, 100), f & 1, clampi(b.decode_s16(at + 3), Weight.CANCEL, Weight.N - 1), mini(f >> 1 & 3, 2), f >> 3 & 1, f >> 4 & 1, _feat(f >> 5 & 7), b[at + 5]]
 
 # 0 метка, 1 номер дуэли, 2 сколько ходов, 4 первый номер, 8 до какого слышал друга, 12 шаг следа, 16 след, 20 мой шаг, 24 на сколько я впереди, 26 ходы
 func _say_moves() -> void:
