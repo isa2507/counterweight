@@ -2,55 +2,61 @@ class_name WeightLadder
 extends RefCounted
 ## Лестница: ранги, соперники, трофеи и сохранение. Силы в бою ничего из этого не даёт, меняется только вид.
 
-## Ранг: [имя, с какого числа очков, сила ботов, что открывает].
+## Дорога лиг: пять лиг по три ступени и «Легенда». Ступень: [с какого числа очков, сила ботов, что даёт].
+## Начала лиг те же, что у прежних десяти рангов: старая запись остаётся в своей лиге.
 const RANKS := [
-	["Новичок", 0, 0.30, []],
-	["Подручный", 40, 0.38, []],
-	["Кочегар", 100, 0.45, [["arena", 3]]],
-	["Литейщик", 180, 0.52, []],
-	["Кузнец", 280, 0.59, [["arena", 2]]],
-	["Цепник", 400, 0.66, []],
-	["Молотобоец", 540, 0.73, [["arena", 4]]],
-	["Мастер", 700, 0.80, []],
-	["Гроссмейстер", 880, 0.87, [["arena", 0]]],
-	["Чемпион", 1080, 0.94, []],
+	[0, 0.30, []], [30, 0.34, [["chests", 1]]], [65, 0.40, [["coins", 40]]],
+	[100, 0.45, [["arena", 3], ["coins", 60]]], [155, 0.49, [["chests", 1]]], [215, 0.54, [["coins", 50]]],
+	[280, 0.59, [["arena", 2], ["coins", 80]]], [360, 0.63, [["chests", 2]]], [450, 0.68, [["coins", 60]]],
+	[540, 0.73, [["arena", 4], ["coins", 100]]], [650, 0.77, [["chests", 2]]], [760, 0.82, [["coins", 80]]],
+	[880, 0.87, [["arena", 0], ["coins", 120]]], [1020, 0.90, [["chests", 3]]], [1180, 0.93, [["coins", 100]]],
+	[1350, 0.95, [["chests", 5], ["coins", 300]]],
 ]
-## Лиги: по два ранга, у каждой свой кубок. Кубок, как и ранг, не отнимают.
-const LEAGUES := ["Медная лига", "Портовая лига", "Механическая лига", "Полярная лига", "Обсидиановая лига"]
-static func league(r: int) -> int: return r / 2
+const STEPS := 3
+const TOP := 15                       # «Легенда»: дальше очки растут без конца
+const LEGEND := 100                   # и за каждые столько сверх прежнего рекорда сундук
+const LEAGUES := ["Медная лига", "Портовая лига", "Механическая лига", "Полярная лига", "Обсидиановая лига", "Легенда"]
+const ROMAN := ["I", "II", "III"]
+## Номер лиги 0..4: «Легенда» играет на арене и бумаге последней.
+static func league(r: int) -> int: return mini(r / STEPS, 4)
+## Номер герба: у «Легенды» свой, шестой.
+static func crest(r: int) -> int: return mini(r / STEPS, 5)
+static func title(r: int) -> String: return LEAGUES[5] if r >= TOP else "%s %s" % [LEAGUES[r / STEPS], ROMAN[r % STEPS]]
 const ARENAS := ["Сердце горна", "Котельная", "Цех", "Цепной док", "Ледяная кузня"]
 const HOME := [1, 3, 2, 4, 0]                     # своя арена каждой лиги: бой за очки идёт только на ней
 const PRIZE := [30, 15, 10, 5, 2, -1, -4, -6]     # очки за место из восьми
-const EARLY := [30, 16, 11, 8, 5, 3, 1, 0]        # на первых двух рангах не отнимаем
+const EARLY := [30, 16, 11, 8, 5, 3, 1, 0]        # в первой лиге не отнимаем
 const HANDS := ["Болт", "Гайка", "Скоба", "Заклёпка"]      # подмастерья: дерутся слабее, в лестнице их нет
 const KILL := 7                       # за каждого выбитого: четвёртое место с двумя выбитыми дороже второго без них
 const HELP := 3                       # ранил врага, а добил другой: очки за помощь
 const FOUGHT := 3                     # столько попаданий, чтобы очки за место засчитали: отсиживаться невыгодно
 const REVENGE := 8
-const LUCK := 12                      # способность лежит в одном сундуке из стольких, чистая удача
+const LUCK := 8                       # способность лежит в одном сундуке из стольких, чистая удача
 const FEATS := [0, 1, 2, 3, 3]        # сколько из трёх соперников лестницы выходят со способностью, по лигам
-## Гири - валюта магазина. Приходят только из игры: в сундуке за победу, за новый ранг и за пять побед над одним соперником.
+## Гири - валюта магазина. Приходят только из игры: в сундуке за победу, за новую ступень и за пять побед над одним соперником.
 const LOOT := [[60, 15], [30, 30], [10, 100]]      # что в сундуке: из ста сундуков столько-то, гирь в каждом
-const RANK_COINS := 40
+const RANK_COINS := 40                # столько давали за ранг до версии 32: нужно старым записям
 const TROPHY_COINS := 25
 const OLD_COINS := 20                 # за каждую вещь прежних бойцов, которых в игре больше нет
 const STREAK := 5                     # за каждую победу подряд, начиная со второй, до 15
 const TROPHY := 5                     # столько раз выбить соперника самому, чтобы получить за него гири
 
-## Соперники. hero - кем выходит (Heroes.WHO). feats - две его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
+## Соперники. hero - кем выходит (Heroes.WHO). feats - три его способности, в бой берёт одну. style - прибавки к характеру бота, сила у всех по рангу.
 const RIVALS := [
-	{"name": "Решётка", "hero": 4, "feats": [Trick.WALL, Trick.SNARE], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
-	{"name": "Гудок", "hero": 0, "feats": [Trick.FIRE, Trick.PULSE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
-	{"name": "Клин", "hero": 3, "feats": [Trick.HOOK, Trick.LINK], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
-	{"name": "Вентиль", "hero": 1, "feats": [Trick.BANK, Trick.DECOY], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
-	{"name": "Шип", "hero": 6, "feats": [Trick.TRIPLE, Trick.ZAP], "from": 2, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
-	{"name": "Шестерня", "hero": 2, "feats": [Trick.SWAP, Trick.DECOY], "from": 3, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
-	{"name": "Наковальня", "hero": 5, "feats": [Trick.SNARE, Trick.HOOK], "from": 4, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
-	{"name": "Якорь", "hero": 7, "feats": [Trick.MIRROR, Trick.WALL], "from": 5, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
+	{"name": "Решётка", "hero": 4, "feats": [Trick.WALL, Trick.SNARE, Trick.TAR], "from": 0, "say": "Сначала запасётся, потом ударит", "style": {"greed": 2.5, "rush": -2.0}},
+	{"name": "Гудок", "hero": 0, "feats": [Trick.FIRE, Trick.PULSE, Trick.CHARGE], "from": 0, "say": "Копит смертельный удар", "style": {"load_": [0.0, 0.2, 6.0]}},
+	{"name": "Клин", "hero": 3, "feats": [Trick.HOOK, Trick.LINK, Trick.CARRY], "from": 0, "say": "Лезет вплотную", "style": {"rush": 9.0, "gap": -2.0, "load_": [0.6, 1.7, 1.0]}},
+	{"name": "Вентиль", "hero": 1, "feats": [Trick.BANK, Trick.DECOY, Trick.VEIL], "from": 1, "say": "Держится далеко", "style": {"rush": 5.0, "gap": 1.5}},
+	{"name": "Шип", "hero": 6, "feats": [Trick.TRIPLE, Trick.ZAP, Trick.DRILL], "from": 3, "say": "Бьёт часто и слабо", "style": {"load_": [1.0, 0.4, 0.0], "pause": 0.3}},
+	{"name": "Шестерня", "hero": 2, "feats": [Trick.SWAP, Trick.MARK, Trick.HATCH], "from": 4, "say": "Летает по цепи", "style": {"leaps": 8.0, "rush": 3.0}},
+	{"name": "Наковальня", "hero": 5, "feats": [Trick.SNARE, Trick.MAGNET, Trick.KICK], "from": 6, "say": "Рвёт ядро тебе в спину", "style": {"yanks": 12.0}},
+	{"name": "Якорь", "hero": 7, "feats": [Trick.MIRROR, Trick.WALL, Trick.ICE], "from": 7, "say": "Отбирает ядра на лету", "style": {"brave_": 0.6}},
 ]
 
 var points := 0
-var rank := 0                         # ранг не отнимают, теряются только очки внутри него
+var rank := 0                         # ступень не отнимают, теряются только очки внутри неё
+var road := 2                         # запись уже по дороге лиг, а не по прежним десяти рангам
+var peak := 0                         # рекорд очков: по нему «Легенда» считает сундуки
 var fights := 0
 var wins := 0
 var streak := 0
@@ -87,11 +93,11 @@ func _init() -> void:
 	pass
 
 # ---------- бой ----------
-func skill() -> float: return RANKS[rank][2]
+func skill() -> float: return RANKS[rank][1]
 
-func floor_() -> int: return RANKS[rank][1]
+func floor_() -> int: return RANKS[rank][0]
 
-func top() -> int: return RANKS[rank + 1][1] if rank + 1 < RANKS.size() else -1
+func top() -> int: return RANKS[rank + 1][0] if rank + 1 < RANKS.size() else -1
 
 func has_hero(i: int) -> bool: return Heroes.price(i) == 0 or has_skin("hero", i)
 func has_ball(i: int) -> bool: return has_hero(i)      # ядро приходит вместе с персонажем
@@ -104,15 +110,23 @@ func _opened(kind: String, i: int) -> bool: return all or full and kind != "aren
 
 static func rank_of(kind: String, i: int) -> int:
 	for r in RANKS.size():
-		if RANKS[r][3].has([kind, i]): return r
+		if RANKS[r][2].has([kind, i]): return r
 	return 0
 
-static func gift(r: int) -> String:              # что открывает ранг, словами
+static func gift(r: int) -> String:              # что даёт ступень, словами
 	var out := []
-	for g: Array in RANKS[r][3]:
-		out.append("арена «%s»" % ARENAS[g[1]])
-	if r > 0: out.append(WeightSkins.coins(RANK_COINS))
+	for g: Array in RANKS[r][2]:
+		match g[0]:
+			"arena": out.append("арена «%s»" % ARENAS[g[1]])
+			"chests": out.append("сундук" if g[1] == 1 else "%d сундука" % g[1] if g[1] < 5 else "%d сундуков" % g[1])
+			"coins": out.append(WeightSkins.coins(g[1]))
 	return ", ".join(out)
+
+## Награда ступени сразу у тебя.
+func _reward(r: int) -> void:
+	for g: Array in RANKS[r][2]:
+		if g[0] == "chests": chests += g[1]
+		elif g[0] == "coins": coins += g[1]
 
 ## Кто и где в следующем бою. Обидчик приходит обязательно.
 func draw_next() -> void:
@@ -134,8 +148,8 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 	var old_rank := rank
 	var rows := []
 	fights += 1
-	var prize: int = (EARLY if rank < 2 else PRIZE)[place - 1]
-	if not fought and rank >= 2 and prize > 0: rows.append(["%d-е место, но почти без боя" % place, 0])      # отсиделся
+	var prize: int = (EARLY if rank < STEPS else PRIZE)[place - 1]
+	if not fought and rank >= STEPS and prize > 0: rows.append(["%d-е место, но почти без боя" % place, 0])      # отсиделся
 	else: rows.append(["Победа" if place == 1 else "%d-е место" % place, prize])
 	if not beaten.is_empty(): rows.append(["Выбито: %d" % beaten.size(), KILL * beaten.size()])
 	if helps > 0: rows.append(["Помощь: %d" % helps, HELP * helps])
@@ -147,8 +161,17 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 	var sum := 0
 	for r in rows: sum += r[1]
 	points = maxi(floor_(), points + sum)
-	while top() >= 0 and points >= top(): rank += 1
-	coins += RANK_COINS * (rank - old_rank)
+	var purse := coins
+	var boxes := chests
+	while top() >= 0 and points >= top():
+		rank += 1
+		_reward(rank)
+	var laps := 0                                    # «Легенда»: сундук за каждую новую сотню
+	if rank == TOP:
+		laps = maxi(0, (points - RANKS[TOP][0]) / LEGEND - maxi(0, peak - RANKS[TOP][0]) / LEGEND)
+		chests += laps
+	peak = maxi(peak, points)
+	boxes = chests - boxes
 	var fresh := []                                  # соперники, за которых этот бой принёс гири
 	for i: int in beaten:
 		if i < 0: continue
@@ -164,7 +187,7 @@ func result(place: int, beaten: Array, killer: int, fought := true, helps := 0) 
 	draw_next()
 	if place == 1: grant()
 	save()
-	return {"chest": place == 1, "coins": RANK_COINS * (rank - old_rank) + TROPHY_COINS * fresh.size(), "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "beaten": fresh, "foe": foe, "was": was_foe}
+	return {"chest": place == 1, "coins": coins - purse, "boxes": boxes, "laps": laps, "rows": rows, "from": old, "to": points, "rank_from": old_rank, "rank_to": rank, "beaten": fresh, "foe": foe, "was": was_foe}
 
 # ---------- сундуки и магазин ----------
 ## Каких способностей ещё нет.
@@ -179,7 +202,7 @@ func learn(id: String) -> void:
 	taught.append(id)
 	save()
 
-## Первая способность достаётся каждому, но какая - решает лотерея: у всех двенадцати шанс равный. Остальные из сундуков.
+## Первая способность достаётся каждому, но какая - решает лотерея: у всех шанс равный. Остальные из сундуков.
 func owed() -> bool: return not full and not all and not WeightSkins.crafts().is_empty() and crafts().size() == WeightSkins.crafts().size()
 
 func draw_lot() -> String:
@@ -190,7 +213,7 @@ func draw_lot() -> String:
 	save()
 	return what
 
-## Что лежало в сундуке: способность в одном из двенадцати, в остальных гири. Повторов способностей не бывает.
+## Что лежало в сундуке: способность в одном из восьми, в остальных гири. Повторов способностей не бывает.
 ## Возвращает "trick_4" или "coins_30"; пустая строка - сундуков нет.
 func open_chest(write := true) -> String:
 	if chests <= 0: return ""
@@ -221,6 +244,16 @@ func open_all() -> Array:
 		else: sum += WeightSkins.number(what)
 	if many > 0: save()
 	return [many, sum, arts]
+
+## Купить способность, которой ещё нет. Те же самые лежат в сундуках.
+func buy_trick(i: int) -> bool:
+	var what := WeightSkins.id("trick", i)
+	if i < 0 or i >= Trick.NAMES.size() or skins.has(what) or coins < WeightSkins.CRAFT: return false
+	coins -= WeightSkins.CRAFT
+	skins.append(what)
+	trick = i
+	save()
+	return true
 
 ## Купить персонажа или скин. Скин надевается и без самого персонажа: он сам по себе целый облик.
 func buy(i: int) -> bool:
@@ -255,12 +288,12 @@ func unlock(on: bool) -> void:
 	save()
 
 func jump(n: int) -> void:                       # сразу в эту лигу
-	rank = clampi(n * 2, 0, RANKS.size() - 1)
-	points = RANKS[rank][1]
+	rank = clampi(n * STEPS, 0, RANKS.size() - 1)
+	points = RANKS[rank][0]
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught"]
+const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "foe", "taken", "lost", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "full", "taught"]
 
 func pack() -> String:
 	var d := {}
@@ -304,8 +337,17 @@ func unpack(t: String) -> bool:
 			elif d[k] is String and d[k].to_lower() in ["true","false","0","1"]: set(k,d[k].to_lower() in ["true","1"])
 		else: set(k,_number(d[k],int(now)))
 	points = maxi(0, points)                         # чужая или старая запись не должна уронить игру
+	var old_rank := rank
+	if not d.has("road"):                            # запись до версии 32: десять рангов стали ступенями
+		old_rank = clampi(rank, 0, 9)
+		points = maxi(points, [0, 40, 100, 180, 280, 400, 540, 700, 880, 1080][old_rank])
+		rank = 0
+		while rank < TOP and points >= RANKS[rank + 1][0]: rank += 1
+		peak = points
+	road = 2
+	peak = maxi(peak, points)
 	rank = clampi(rank, 0, RANKS.size() - 1)
-	if not d.has("shop"): shop = rank >= 3           # запись версии 5
+	if not d.has("shop"): shop = old_rank >= 3           # запись версии 5
 	if not d.has("hearth"): hearth = true            # запись до версии 20
 	foe = clampi(foe, -1, RIVALS.size() - 1)
 	hero = clampi(hero, 0, Heroes.WHO.size() - 1)
@@ -314,7 +356,7 @@ func unpack(t: String) -> bool:
 	arena = HOME[league(rank)]
 	for i in taken.size(): taken[i] = maxi(0, taken[i])
 	if not d.has("coins"):                           # запись до версии 30: прежних бойцов больше нет, их вещи и трофеи стали гирями
-		coins = RANK_COINS * rank + TROPHY_COINS * taken.filter(func(n: int) -> bool: return n >= TROPHY).size()
+		coins = RANK_COINS * old_rank + TROPHY_COINS * taken.filter(func(n: int) -> bool: return n >= TROPHY).size()
 		for w: String in skins: if WeightSkins.kind(w) in WeightSkins.OLD: coins += OLD_COINS
 		skins = skins.filter(func(w: String) -> bool: return not WeightSkins.kind(w) in WeightSkins.OLD)
 	if not has_hero(hero): hero = 0

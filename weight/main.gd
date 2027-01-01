@@ -432,7 +432,7 @@ func start(m: int, edge := false) -> void:
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
 	for i in sim.PLAYERS:
-		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 2 + 1][2], 4: ladder.duels.skill()}[m]
+		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 3 + 1][1], 4: ladder.duels.skill()}[m]
 		if i > 0 and rivals[i - 1] < 0: level *= 0.7      # подмастерье слабее, правила те же
 		var b: WeightBot = RingBot.new(i, randi(), float(opt.get("skill", level))) if knock else WeightBot.new(i, randi(), float(opt.get("skill", level)))
 		if i > 0 and rivals[i - 1] >= 0:
@@ -500,6 +500,17 @@ func start(m: int, edge := false) -> void:
 			wait = 100
 			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else ("БОЙ ЗА %s · ДО ДВУХ ПОБЕД" % WeightDuels.FOR[ladder.duels.shield()].to_upper() if ladder.duels.keeper() else "ПРОТИВ ТЕБЯ %s · ДО ДВУХ ПОБЕД" % WeightLadder.RIVALS[duel_rival].name.to_upper())
 			hud.shout("РАУНД %d" % duel_round, 1.65)
+		elif wait and m == 1 and sim.pc and (DisplayServer.get_name() != "headless" or opt.has("intro")):
+			var poster := WeightIntro.new()
+			poster.game = self
+			poster.ladder = ladder
+			poster.arena = int(sim.rules.arena)
+			poster.cast = view.cast.slice(1)
+			poster.names = hud.names.slice(1)
+			poster.foe = rivals.find(ladder.foe) if ladder.foe >= 0 else -1
+			hud.add_child(poster)
+			wait = WeightIntro.LONG
+			_sound("round", -9, 1.0, true)
 		elif wait: hud.shout(WeightLadder.ARENAS[int(sim.rules.arena)] if m > 0 else "Разминка", 1.1)
 
 ## Измеритель кадров живёт на странице: игра только говорит ему, когда бой начался и кончился и что сейчас произошло.
@@ -979,8 +990,8 @@ func _teach() -> void:
 		if not hud.menu.tips or sim.duel > 0 or sim.incoming(p, 40) >= 0:
 			nudge_t = 0
 			return
-		if sim.rules.arena == 3 and not moored and ladder.rank < 4 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
-		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 8 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
+		if sim.rules.arena == 3 and not moored and ladder.rank < 6 and sim.tick > 720 and sim.tick < 2100: hud.hint = "Ядро от канатной тумбы летит быстрее и дальше: бей из-за угла"
+		if sim.rules.arena == 4 and frozen < 2 and ladder.rank < 12 and sim.tick > 720 and sim.tick < 1900: hud.hint = "По льду скользишь, а сбитый улетает вдвое дальше"
 		if sim.PLAYERS > 4 and mode != 3 and not ladder.eight:      # первый бой на восьмерых
 			if sim.tick == 40: _nudge("eight1", "Вас восемь, победит последний на ногах. Клик ЛКМ — лёгкий удар, зажал — сильный" if hud.desk else "Теперь вас восемь, и стен нет. Камера едет за тобой, последний на ногах побеждает")
 			elif sim.tick == 420: _nudge("eight2", "Красная дорожка на полу: сейчас ударят сильно. Уйди вбок или рывком, Пробел" if hud.desk else "Загорелась кнопка? Жми её: «Бросок» собьёт летящее ядро, «Рывок» уведёт от сильного")
