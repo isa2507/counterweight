@@ -64,7 +64,7 @@ func _ready()->void:
 	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	panel.draw.connect(_paint)
 	add_child(sound)
-	sound.volume_db=-10.0+linear_to_db(maxf(0.001,float(sfx_level)/100.0))
+	sound.volume_db=-13.0+linear_to_db(maxf(0.001,float(sfx_level)/100.0))
 	for n in ["hit","smash","ruin","perfect","precise","miss","clash"]:
 		var path:="res://assets/weight/%s.wav"%n
 		if ResourceLoader.exists(path):saved_sfx[n]=load(path)

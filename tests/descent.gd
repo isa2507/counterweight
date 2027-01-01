@@ -87,6 +87,7 @@ func way() -> void:
 	g.hud.menu._tap("descent")
 	for i in 20: await physics_frame
 	ok(g.mode == 5 and g.sim.descent != null and g.sim.descent.final_(), "из меню начинается спуск")
+	ok(Descent.cast_(3).all(func(k: int) -> bool: return Heroes.sheets(Descent.KIND[k].look).all(func(f: String) -> bool: return WeightView.art.has(f))), "рисунки хозяина и кочегаров готовы до боя")
 	g.sim.players[1].hp = 1
 	g.sim.players[1].gap = 60
 	g.sim._hit(g.sim.players[1], 0, 2, "fly", 0, 0, g.sim.players[1].x, g.sim.players[1].y)

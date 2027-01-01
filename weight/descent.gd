@@ -46,6 +46,12 @@ static func rules(n: int, seed_: int) -> Dictionary:
 	
 		"chest": 0, "supply": [999999, 999999], "press": [99999, 99999, 99999, 99999], "limit": 99999, "giant": [], "omens": [], "plates": [], "trick_uses": 2, "last": {}}
 
+## Все, кто появится в зале за бой: к хозяину позже выходят кочегары.
+static func cast_(n: int) -> Array:
+	var out := []
+	for k: int in ROOMS[n].foes + ROOMS[n].late + ([STOKER] if n == ROOMS.size() - 1 else []): if not out.has(k): out.append(k)
+	return out
+
 func _init(s: Weight = null) -> void:
 	if s == null: return
 	room = int(s.rules.descent) - 1

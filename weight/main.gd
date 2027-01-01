@@ -26,10 +26,12 @@ var sounds := {}
 const FX_TRICKS := ["skill_bank", "skill_hook", "skill_triple", "skill_swap", "skill_mirror", "skill_wall", "skill_pulse", "skill_snare", "skill_decoy", "skill_link", "skill_fire", "skill_zap"]
 const FX_VARIANTS := {"hit": 3, "throw": 3, "wood": 2, "bounce": 2, "clank": 2}
 var fx_rotation := {}
+const QUIET := -3.0                                  # общая громкость: автор попросил чуть тише
+var fx_last := {}                                    # звук: [кадр, громкость]; одинаковые в один миг складывались и хрипели
 const FX_GAIN := 5.0                                 # новый набор записан тише прежнего, press остался старый
 var voices: Array[AudioStreamPlayer] = []
 var score := AudioStreamPlayer.new()                 # темы целиком: меню, дуэль, кампания, финал; в общем бою молчит
-static var BASE := -8.0 if WeightView.PC else -13.0      # слои Iron Pendulum записаны тише прежних
+static var BASE := -11.0 if WeightView.PC else -13.0      # слои Iron Pendulum записаны тише прежних
 var air := ""                                        # какая тема сейчас звучит
 var voice := 0
 var opt := {}
@@ -148,6 +150,10 @@ func _ready() -> void:
 		var q: PackedStringArray = opt.near.split(",")
 		view.lens = Rect2(float(q[0]), float(q[1]), float(q[2]), float(q[3]))
 	get_window().size_changed.connect(_layout)
+	if WeightView.PC and not OS.has_feature("web") and AudioServer.get_bus_effect_count(0) == 0:      # несколько сильных ударов разом не хрипят
+		var guard := AudioEffectHardLimiter.new()
+		guard.ceiling_db = -1.0
+		AudioServer.add_bus_effect(0, guard)
 	if OS.has_feature("web"):                          # свернул браузер или ответил на звонок: бой ждёт на паузе
 		nap = JavaScriptBridge.create_callback(func(_a): _pause())
 		JavaScriptBridge.get_interface("window").nap = nap
@@ -213,7 +219,7 @@ func _score(dt: float) -> void:
 		score.volume_db = -45.0
 		score.play()
 	if air == "": return
-	var loud: float = (-15.0 if air == "menu" else -9.0) - (7.0 if paused else 0.0) - 12.0 * minf(1.0, duck * 1.4) + linear_to_db(maxf(0.001, float(menu.music_level) / 100.0))
+	var loud: float = (-18.0 if air == "menu" else -12.0) - (7.0 if paused else 0.0) - 12.0 * minf(1.0, duck * 1.4) + linear_to_db(maxf(0.001, float(menu.music_level) / 100.0))
 	score.volume_db = move_toward(score.volume_db, loud, 60.0 * dt)
 
 func _wav(n: String) -> AudioStreamWAV:
@@ -525,6 +531,10 @@ func start(m: int, edge := false) -> void:
 	view.balls = [ladder.ball] + view.cast.slice(1)
 	hud.names = ["Ты"]
 	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
+	if m == 5:                                         # рисунки всех врагов зала сразу, и тех, кто выйдет позже: иначе бой дёргался на их выходе
+		var pics: Array[Texture2D] = []
+		for k: int in Descent.cast_(delve_room): for f in Heroes.sheets(Descent.KIND[k].look): pics.append(WeightView.sheet(f))
+		WeightWarm.over(self, pics)
 	if m == 5: for i in range(1, sim.PLAYERS): if sim.players[i].mob >= 0: hud.names[i] = Descent.KIND[sim.players[i].mob].name
 	for i in sim.PLAYERS:
 		var level: float = {-1: 0.6, 0: 0.3, 1: ladder.skill(), 2: [0.4, 0.7, 0.95][menu.power], 3: WeightLadder.RANKS[menu.lab.league * 3 + 1][1], 4: ladder.duels.skill(), 5: 0.9}[m]
@@ -1313,6 +1323,10 @@ func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 	if quitting or not hud.menu.sfx_on: return
 	if (mode < 0 or hud.menu.visible) and not always:
 		return                                         # за меню бой идёт без звука
+	var now := Engine.get_physics_frames()
+	var was: Array = fx_last.get(n, [-99, -99.0])
+	if now - int(was[0]) < 3 and vol <= float(was[1]) + 0.1: return
+	fx_last[n] = [now, vol]
 	var v := voices[voice]
 	voice = (voice + 1) % voices.size()
 	if FX_VARIANTS.has(n):
@@ -1320,7 +1334,7 @@ func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 		fx_rotation[n] = (slot + 1) % int(FX_VARIANTS[n])
 		if slot > 0: n += str(slot + 1)
 	v.stream = sounds[n]
-	v.volume_db = vol + (0.0 if n == "press" else FX_GAIN) + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if WeightView.PC else 0.0)
+	v.volume_db = vol + QUIET + (0.0 if n == "press" else FX_GAIN) + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if WeightView.PC else 0.0)
 	v.pitch_scale = pitch
 	v.play()
 
@@ -1744,8 +1758,8 @@ func _react() -> void:
 				_sound("quake", -1, 0.8)
 				_buzz(60)
 				if hud.active: hud.shout(["", "", "Расплав!", "Котельная рушится!"][e.n], 2.0, ["", "", "Красный круг на полу: сейчас туда выльется", "Копит смертельный. Сбей лёгким или уйди рывком"][e.n])
-			"pour": _sound("creak", _far(e, -3), 1.2)
-			"poured": _sound("hiss", _far(e, -4), 0.8)
+			"pour": _sound("creak", _far(e, -8), 1.2)
+			"poured": _sound("hiss", _far(e, -7), 0.8)
 			"rise" when mode == 5 and e.p != ME:
 				_sound("slam", _far(e, -6), 1.2)
 				hud.names[e.p] = Descent.KIND[sim.players[e.p].mob].name
