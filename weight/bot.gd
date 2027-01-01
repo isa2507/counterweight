@@ -1515,6 +1515,9 @@ func _threat(sim: Weight, p: Weight.Player) -> Weight.Core:
 				# Щит треснул - бережёт его и уходит ногами. Ловят редко, и чем сильнее удар, тем реже.
 				var spare := 1.0 if int(sim.rules.guard_max) == 0 else [1.0, 0.70, 0.30][clampi(p.wear, 0, 2)] as float
 				brave[c.id] = grabs and rng.randf() < clampf(lerpf(0.10, 0.78, skill) + brave_, 0.05, 0.95) * spare * float([1.0, 0.6, 1.2][clampi(c.power, 1, 3) - 1])
+				if brave[c.id] and sim.PLAYERS == 8 and c.power >= 2 and sim.can_dash(p) and rng.randf() < clampf((skill - 0.45) * 2.0, 0.0, 0.9):      # сильный удар щит пробьёт: опытный бережёт щит и уходит рывком
+					brave[c.id] = false
+					duck[c.id] = true
 				var keen := rng.randf() < clampf(lerpf(-0.10, 0.18, skill) + brave_ * 0.5, 0.0, 0.6) * float([1.0, 0.6, 0.3][clampi(c.power, 1, 3) - 1])
 				guard_lead[c.id] = clampi(roundi(rng.randfn(3.5, 1.6) if keen else rng.randfn(17.0, 5.0)), 1, 30)
 				guard_miss[c.id] = roundi(rng.randfn(0.0, lerpf(420.0, 90.0, skill)))
