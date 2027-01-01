@@ -918,8 +918,8 @@ static func reflect(s: Weight, p: Weight.Player, c: Weight.Core) -> void:
 	c.trick = -1
 	c.trait_ = -1
 	c.born = s.tick
-	c.pace = int(s.rules.fly[c.power - 1]) * 4 / 5
-	s._speed(c, c.pace * s.heft(c) / 100)      # назад на пятую часть медленнее: у бросившего есть время уйти рывком
+	c.pace = int(s.rules.fly[c.power - 1]) * 3 / 5
+	s._speed(c, c.pace * s.heft(c) / 100)      # назад заметно медленнее: у бросившего есть время закрыться или уйти рывком. На четырёх пятых попадало всегда
 
 ## Рокировка: попал - поменялись местами.
 static func swap(s: Weight, c: Weight.Core, p: Weight.Player) -> void:
