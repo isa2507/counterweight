@@ -278,7 +278,7 @@ func _process(dt: float) -> void:
 		else: hover_weights[key]=next
 	if focus != spoke:
 		spoke = focus
-		if focus != "" and t > 0.25 and bell.is_valid(): bell.call("press", -27.0, 1.5)
+		if focus != "" and t > 0.25 and bell.is_valid(): bell.call("ui_hover", -19.0)
 	var result_motion := (screen=="result" or screen=="rise") and t<3.9
 	if (result_motion or animating or page.slip>0.0 or t<0.30) and t-last_paint>=1.0/60.0-0.0005:
 		last_paint=t
@@ -430,8 +430,19 @@ func _gui_input(e: InputEvent) -> void:
 	elif id == finger:
 		if hit != "" and hit == down: _tap(hit)
 		down = ""
+func _click(what: String) -> void:
+	if what in LEAVES: bell.call("ui_start")
+	elif what in ["back", "home"]: bell.call("ui_back")
+	elif what in ["settings", "league", "modes", "looks", "shop", "campaign", "school", "exit_game"]: bell.call("ui_open")
+	elif what == "chest_wear": bell.call("ui_equip")
+	elif what.begins_with("mode_"): bell.call("ui_mode")
+	elif ["settings_tab_", "part_", "page_", "lesson_", "chapter_", "shelf_"].any(func(q: String) -> bool: return what.begins_with(q)): bell.call("ui_tab")
+	elif what.get_slice("_", 0) in ["fps", "camera", "fullscreen", "calm", "tips", "assist", "keys", "panel"]: bell.call("ui_toggle")
+	elif what.begins_with("card_"): bell.call("ui_preview")
+	elif not what in ["resume", "chest", "chest_skip"] and not what.begins_with("wear_") and not what.begins_with("volume_"): bell.call("ui_click")
+
 func _tap(what: String) -> void:
-	if not what.begins_with("volume_sfx_"): bell.call("grab")
+	_click(what)
 	if screen == "result" and mode == 1 and what in ["fight", "home"] and won.get("rank_to", 0) > won.get("rank_from", 0) and not won.get("shown", false):
 		_rise_open()                                 # ушёл раньше, чем дошла полоса: новую ступень всё равно показываем
 		return
@@ -450,7 +461,6 @@ func _tap(what: String) -> void:
 		else:
 			leaving = what
 			leave_t = 0.0
-			bell.call("yank", -9.0, 0.8)
 		return
 	var tail := what.get_slice("_", what.get_slice_count("_") - 1)
 	var n := int(tail)
@@ -484,6 +494,7 @@ func _tap(what: String) -> void:
 		trial = -1
 	elif what.begins_with("wear_"):
 		if ladder.call("has_" + PART[part], n):
+			bell.call("ui_equip")
 			ladder.set(PART[part], n)
 			ladder.save()
 			trial = -1
@@ -538,7 +549,7 @@ func _tap(what: String) -> void:
 			if not get(kind + "_on"):
 				set(kind + "_on", true)
 				_commit_pref(kind + "_on")
-		bell.call("grab")
+		bell.call("ui_volume")
 	elif what.begins_with("fps_"):
 		if n in FPS_LEVELS and n != fps_limit:
 			fps_limit = n
@@ -628,11 +639,10 @@ func _open_chest(all := false) -> void:
 	loot_t = 0.0
 	open("chest")
 	if calm: _burst()
-	else: bell.call("wood", -6.0, 0.8)
+	else: bell.call("ui_chest", -6.0)
 
 func _burst() -> void:
-	bell.call("smash", -5.0, 0.9)
-	bell.call("win", -9.0, 1.0)
+	bell.call("ui_reward", -6.0)
 	page.print_()
 
 func paused_() -> bool: return screen == "pause"
@@ -1706,7 +1716,7 @@ func _result_ladder() -> void:
 	if rank == won.rank_to and rank > won.rank_from and rang != rank:
 		rang = rank
 		up_at = t
-		bell.call("win")
+		bell.call("ui_rank")
 		page.print_()
 	var up := rang > 0
 	var note := ""
@@ -1741,7 +1751,7 @@ func _result_duel() -> void:
 	var done := now > 0.8
 	if fresh and done and rang < 0:
 		rang = 1
-		bell.call("win")
+		bell.call("ui_rank")
 		page.print_()
 	y += 74.0
 	var say := ""

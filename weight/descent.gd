@@ -42,7 +42,8 @@ var minds := {}
 var field := PackedInt32Array()
 
 static func rules(n: int, seed_: int) -> Dictionary:
-	return {"desktop": true, "big": 1, "descent": n + 1, "seed": seed_, "arena": 1, "map": ROOMS[n].map, "duel": false, "items": false, "forge": false,
+	return {"desktop": true, "big": 1, "descent": n + 1, "seed": seed_, "arena": 1, "map": ROOMS[n].map, "duel": false, "items": false, "forge": false, "fill": 38,      # просторно: бой, а не разбор ящиков
+	
 		"chest": 0, "supply": [999999, 999999], "press": [99999, 99999, 99999, 99999], "limit": 99999, "giant": [], "omens": [], "plates": [], "trick_uses": 2, "last": {}}
 
 func _init(s: Weight = null) -> void:

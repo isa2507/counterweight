@@ -23,7 +23,14 @@ var after := 0
 var brief := false                # первый урок: только то, без чего в бою не понять ничего
 const BRIEF := [0, 2, 5, 6, 7]
 var sounds := {}
+const FX_TRICKS := ["skill_bank", "skill_hook", "skill_triple", "skill_swap", "skill_mirror", "skill_wall", "skill_pulse", "skill_snare", "skill_decoy", "skill_link", "skill_fire", "skill_zap"]
+const FX_VARIANTS := {"hit": 3, "throw": 3, "wood": 2, "bounce": 2, "clank": 2}
+var fx_rotation := {}
+const FX_GAIN := 5.0                                 # новый набор записан тише прежнего, press остался старый
 var voices: Array[AudioStreamPlayer] = []
+var score := AudioStreamPlayer.new()                 # темы целиком: меню, дуэль, кампания, финал; в общем бою молчит
+static var BASE := -8.0 if WeightView.PC else -13.0      # слои Iron Pendulum записаны тише прежних
+var air := ""                                        # какая тема сейчас звучит
 var voice := 0
 var opt := {}
 var lesson := 0
@@ -75,8 +82,8 @@ func _ready() -> void:
 	var art_ms := Time.get_ticks_msec()
 	for n in ["grab", "throw", "hit", "heavy", "bounce", "clash", "perfect", "pick", "press", "out", "miss", "wood", "clank", "hook", "steam", "hiss", "snap", "wave", "blast", "shield", "yank", "white", "post", "smash", "ruin", "slam", "precise", "round", "ready", "gong", "heart", "pant", "zap", "charge", "jaw", "glass", "swap", "rattle", "quake", "creak", "ruins", "horn", "train", "split", "lava", "alarm", "flame", "arc", "blow2", "blow3"]:
 		sounds[n] = _wav(n)
-	for n in ["win", "lose"]:
-		sounds[n] = Assets.sound(n)
+	for n in ["ui_hover", "ui_click", "ui_back", "ui_open", "ui_tab", "ui_mode", "ui_toggle", "ui_volume", "ui_preview", "ui_equip", "ui_start", "ui_pause", "ui_resume", "ui_chest", "ui_reward", "ui_rank", "windup", "throw2", "throw3", "feint", "hit2", "hit3", "bounce2", "clank2", "unshield", "dash", "ram", "dodge", "mend", "skill_bank", "skill_hook", "skill_triple", "skill_swap", "skill_mirror", "skill_wall", "skill_pulse", "skill_snare", "skill_decoy", "skill_link", "skill_fire", "skill_zap", "wood2", "stir", "win", "lose", "bash", "field_chest", "forge", "edge", "save", "melt", "wall_up"]:
+		sounds[n] = _wav(n)
 	for n in sounds:                                   # звуки готовим заранее, иначе первый показ каждого даёт заминку
 		if AudioServer.has_method("register_stream_as_sample"): AudioServer.register_stream_as_sample(sounds[n])
 	for i in 10:
@@ -85,6 +92,12 @@ func _ready() -> void:
 		voices.append(v)
 	for i in 2:                                        # два слоя музыки идут в такт, второй подмешивается в накале
 		var v := AudioStreamPlayer.new()
+		if WeightView.PC:                                 # на компьютере бой играет Iron Pendulum: гитара и слой барабанов
+			v.stream = _tune("iron_%d" % (i + 1))
+			v.volume_db = -60
+			add_child(v)
+			music.append(v)
+			continue
 		v.stream = _wav("music_%d" % (i + 1))
 		v.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		v.stream.loop_end = v.stream.data.size() / 2
@@ -92,6 +105,9 @@ func _ready() -> void:
 		if AudioServer.has_method("register_stream_as_sample"): AudioServer.register_stream_as_sample(v.stream)
 		add_child(v)
 		music.append(v)
+	if WeightView.PC:
+		score.volume_db = -60
+		add_child(score)
 	var audio_ms := Time.get_ticks_msec()
 	hud.desk = WeightView.PC # мышь по умолчанию даже на ПК с сенсорным экраном
 	hud.atlas = view.atlas
@@ -163,12 +179,42 @@ func _preferences_changed(key:String) -> void:
 			if not music[0].playing or not music[1].playing:
 				for track in music: track.stop()
 				for track in music: track.play()
-			tune = -13.0 + linear_to_db(maxf(0.001,float(menu.music_level)/100.0))
-			_music_gain(true,tune+13.0)
+			tune = BASE + linear_to_db(maxf(0.001,float(menu.music_level)/100.0))
+			_music_gain(true,tune-BASE)
 	if not OS.has_feature("pc") or DisplayServer.get_name()=="headless":return
 	if key in ["startup","fps_limit"]:Engine.max_fps=menu.fps_limit
 	if key=="fullscreen" or key=="startup" and menu.fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if menu.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+
+func _tune(n: String) -> AudioStream:
+	var t: AudioStreamOggVorbis = load("res://assets/weight/tune/%s.ogg" % n)
+	t.loop = true
+	return t
+
+## Какая тема нужна сейчас. Пусто - общий бой, его ведут два слоя.
+func _air() -> String:
+	if mode < 0 or sim == null or sim.over and hud.menu.visible: return "menu"
+	if sim.descent != null: return "final" if sim.descent.boss >= 0 else "forge"
+	if mode == 4: return "arena"
+	return "" if hud.duo.is_empty() else "final"
+
+## Одна тема гаснет, и только потом вступает другая. Под паузой тише, под сильным ударом проседает, как и слои.
+func _score(dt: float) -> void:
+	if not WeightView.PC or quitting: return
+	var menu := hud.menu
+	var want := _air() if menu.music_on and menu.music_level > 0 else ""
+	if want != air:
+		score.volume_db = move_toward(score.volume_db, -60.0, 70.0 * dt)
+		if air != "" and score.volume_db > -45.0: return
+		air = want
+		score.stop()
+		if air == "": return
+		score.stream = _tune(air)
+		score.volume_db = -45.0
+		score.play()
+	if air == "": return
+	var loud: float = (-15.0 if air == "menu" else -9.0) - (7.0 if paused else 0.0) - 12.0 * minf(1.0, duck * 1.4) + linear_to_db(maxf(0.001, float(menu.music_level) / 100.0))
+	score.volume_db = move_toward(score.volume_db, loud, 60.0 * dt)
 
 func _wav(n: String) -> AudioStreamWAV:
 	var path := "res://assets/weight/%s.wav" % n
@@ -288,6 +334,7 @@ func _notification(what: int) -> void:
 func _pause() -> void:
 	if paused or not hud.active: return
 	paused = true
+	_sound("ui_pause", -8, 1.0, true)
 	# hud.reset() sends CANCEL on the next tick; preserving this in the command
 	# stream keeps the deterministic match tape exact, even across pause/resume.
 	hud.reset()
@@ -297,6 +344,7 @@ func _pause() -> void:
 
 func _resume() -> void:
 	paused = false
+	_sound("ui_resume", -8, 1.0, true)
 	hud.menu.close()
 	hud.reset()
 	wait = 20
@@ -672,8 +720,9 @@ func _human() -> Array:
 func _reach() -> int:
 	return clampi(int(view.gaze.length() * Weight.U / 2000.0), 1, 255) if view.gaze.is_finite() and not hud.gamepad_mode else 0
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	_beat()
+	_score(dt)
 	if opt.has("shot"):                              # снимок: --shot=файл --at=секунда, нужен --fixed-fps
 		var f := int(float(opt.at) * 60)
 		RenderingServer.render_loop_enabled = Engine.get_process_frames() > f - 6
@@ -832,6 +881,7 @@ func _open_replay() -> void:
 	hud.set_process_input(false)
 	hud.menu.set_process_unhandled_key_input(false)
 	hud.menu.set_process_unhandled_input(false)
+	score.stream_paused = true
 	for track in music: track.stream_paused = true
 	replay_viewer = WeightReplayViewer.new()
 	replay_viewer.tape = last_replay
@@ -844,6 +894,7 @@ func _open_replay() -> void:
 
 func _close_replay() -> void:
 	replay_viewer = null
+	score.stream_paused = false
 	for track in music: track.stream_paused = false
 	view.show()
 	view.set_process(true)
@@ -1203,10 +1254,10 @@ func _mix() -> void:
 		var me := sim.players[ME]
 		if sim.players.any(func(q): return q.id != ME and q.alive and me.alive and sim.near(me, q.x, q.y, 50000)): want += 0.35
 	heat_mix = move_toward(heat_mix, clampf(want, 0, 1), 0.012)
-	var on := hud.menu.music_on and mode >= 0 and (hud.active or opt.has("auto") or not sim.over)
+	var on := hud.menu.music_on and mode >= 0 and not (WeightView.PC and _air() != "") and (hud.active or opt.has("auto") or not sim.over)
 	duck = maxf(0, duck - 0.022)
 	var level_db:=linear_to_db(maxf(0.001,float(hud.menu.music_level)/100.0)) if WeightView.PC else 0.0
-	tune = move_toward(tune, -13.0 + level_db if on else -60.0, 0.8)
+	tune = move_toward(tune, BASE + level_db if on else -60.0, 0.8)
 	var pace := 1.0 if hud.duo.is_empty() or sim.over else 1.07      # финал: та же музыка, но торопится
 	for track in music: track.pitch_scale = move_toward(track.pitch_scale, pace, 0.0006)
 	if not hud.duo.is_empty() and hud.active and not sim.over:      # и пульс: чаще с каждой минутой и когда броня на исходе
@@ -1219,7 +1270,7 @@ func _mix() -> void:
 
 func _music_gain(on:bool,level_db:float) -> void:
 	music[0].volume_db = tune - 16.0 * minf(1.0, duck * 1.4)
-	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) - 13.0 + level_db - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
+	music[1].volume_db = linear_to_db(maxf(0.001, heat_mix)) + BASE + level_db - 16.0 * minf(1.0, duck * 1.4) if on else -60.0
 
 ## Let the audio mixer release playback before closing the OS process.
 ## This never awards an unfinished match or mutates the player's save.
@@ -1233,6 +1284,7 @@ func _quit_cleanly() -> void:
 	hud.menu.set_process_unhandled_input(false)
 	hud.menu.set_process_unhandled_key_input(false)
 	for track in music: track.stop()
+	score.stop()
 	for player in voices: player.stop()
 	if replay_viewer!=null:
 		replay_viewer.set_process(false)
@@ -1244,6 +1296,8 @@ func _exit_tree() -> void:
 	# Release active playback before the game scene is disposed.
 	for track in music:
 		if is_instance_valid(track): track.stop()
+	if is_instance_valid(score): score.stop()
+	if is_instance_valid(score) and not score.is_inside_tree(): score.free()
 	for player in voices:
 		if is_instance_valid(player): player.stop()
 
@@ -1253,8 +1307,12 @@ func _sound(n: String, vol := 0.0, pitch := 1.0, always := false) -> void:
 		return                                         # за меню бой идёт без звука
 	var v := voices[voice]
 	voice = (voice + 1) % voices.size()
+	if FX_VARIANTS.has(n):
+		var slot := int(fx_rotation.get(n, 0))
+		fx_rotation[n] = (slot + 1) % int(FX_VARIANTS[n])
+		if slot > 0: n += str(slot + 1)
 	v.stream = sounds[n]
-	v.volume_db = vol + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if WeightView.PC else 0.0)
+	v.volume_db = vol + (0.0 if n == "press" else FX_GAIN) + (linear_to_db(maxf(0.001,float(hud.menu.sfx_level)/100.0)) if WeightView.PC else 0.0)
 	v.pitch_scale = pitch
 	v.play()
 
@@ -1302,7 +1360,7 @@ func _react() -> void:
 		_buzz(14)
 	hud.urge = now
 	if lv > was and lv > 1:                            # новая ступень раскрутки слышна и чувствуется в руке
-		_sound("white" if lv == 3 else "grab", -7, 1.0 if lv == 3 else 1.35)
+		_sound("white" if lv == 3 else "windup", -7)
 		_buzz(8 * lv)
 	was = lv
 	var puff := 99.0                                   # до ближайшей ударившей решётки: звук один на всех
@@ -1332,7 +1390,7 @@ func _react() -> void:
 			"chest_soon":
 				_sound("press", -6, 1.2)
 				if mode > 0 and hud.active: hud.pop("Сундук в центре")
-			"chest": _sound("blast", -5, 0.75)
+			"chest": _sound("field_chest", -5)
 			"crack": _sound("clank", v - 1, 0.7)
 			"open":
 				_sound("wood", v - 2, 0.75)
@@ -1468,7 +1526,8 @@ func _react() -> void:
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Сильный удар встретил сильный: взрыв. Сносит ящики и раскидывает всех, но не ранит" if sim.rules.block else "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
 			"trick":                                   # применил способность: замах или заряд
-				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.FIRE: "flame", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle", Trick.CARRY: "creak", Trick.KICK: "yank", Trick.MARK: "ready", Trick.CHARGE: "press", Trick.HATCH: "press", Trick.TAR: "yank"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
+				var own_: bool = int(e.kind) < FX_TRICKS.size()      # у первых двенадцати свой звук, остальные берут похожий
+				_sound(FX_TRICKS[int(e.kind)] if own_ else {Trick.CARRY: "creak", Trick.KICK: "bash", Trick.MARK: "ready", Trick.CHARGE: "skill_snare", Trick.HATCH: "skill_snare", Trick.TAR: "yank"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9))
 				if e.p == ME and e.get("sham", false): hud.pop("Обманываешь", Show.VOLT)
 				elif e.p == ME and p.armed > 0: hud.pop("Бросай!", Show.VOLT)
 				elif e.p != ME and p.alive and sim.near(p, e.x, e.y, 90000) : _nudge("foe%d" % e.kind, FOE[e.kind])
@@ -1533,8 +1592,7 @@ func _react() -> void:
 					_sound("hiss", -8, 1.3)
 					hud.pop("Заряд пропал")
 			"slab":
-				_sound("quake", v - 4, 1.4)
-				_sound("clank", v - 3, 0.6)
+				_sound("wall_up", v - 4)
 			"slab_off": _sound("clank", -14, 0.75)
 			"dart_off": _sound("clank", v - 5, 1.35)
 			"caught":
@@ -1590,8 +1648,7 @@ func _react() -> void:
 					hud.pop("Заблокировал")
 					_nudge("blocked", "Лёгкий удар сбивает у щита одну пластину из трёх. Зажми ЛКМ: сильный пробьёт блок и собьёт две")
 			"bash":
-				_sound("clank", v - 1, 0.62)
-				_sound("yank", v - 6, 1.6)
+				_sound("bash", v - 1)
 				if e.p == ME:
 					_buzz(30)
 					if e.hit.is_empty(): hud.pop("Мимо")
@@ -1607,7 +1664,7 @@ func _react() -> void:
 			"feint":
 				if e.p == ME:
 					lied = sim.tick
-					_sound("yank", -9, 1.9)
+					_sound("feint", -9)
 					hud.pop("Обман")
 			"idle":                                    # щит поднимали зря
 				if e.p == ME: _nudge("idle", "Поднял щит, а удара не было: секунду ты открыт. Поднимай, когда ядро уже летит")
@@ -1617,8 +1674,7 @@ func _react() -> void:
 					hud.pop("Купился! Бей")
 					_nudge("lie", "Ложный замах сработал: соперник открыт на секунду. Сильный снимет 3, а твой замах сейчас быстрее")
 			"unshield":
-				_sound("ruin", v - 2, 1.25)
-				_sound("glass", v - 5, 0.8)
+				_sound("unshield", v - 2)
 				if e.p == ME:
 					_buzz(80)
 					hud.pop("Защита выбита!", WeightDesk.COLD)
@@ -1626,31 +1682,31 @@ func _react() -> void:
 				elif e.by == ME:
 					hud.pop("Защита выбита! Бей")
 					_nudge("unshield_foe", "Соперник открыт: его шатает, и четыре секунды он ничего не отобьёт. Самое время для сильного удара")
-			"stir": _sound("press", v - 8 if sim.near(p, e.x, e.y, 70000) else -30.0, 0.8)      # под ногами щёлкнуло: сейчас ударит
+			"stir": _sound("stir", v - 5 if sim.near(p, e.x, e.y, 70000) else -30.0)      # под ногами щёлкнуло: сейчас ударит
 			"mending": if e.p == ME: _sound("clank", -12, 1.5 + 0.1 * (p.mend / 30))
 			"mended":
-				_sound("perfect", v - 3, 0.85)
+				_sound("mend", v - 3)
 				if e.p == ME: hud.pop("Выбил: +%d" % int(e.n) if e.has("n") else "Починка: +%d" % int(sim.rules.mend[1]), WeightDesk.COLD)
 			"dash":
-				_sound("yank", v - 7, 1.35 if not e.ram else 0.9)
+				_sound("ram" if e.ram else "dash", v - 7)
 				if e.p == ME: _buzz(10)
-			"damp": _sound("hiss", v - 8, 1.5)
+			"damp": _sound("wave", v - 8)
 			"rested": if e.p == ME: _sound("ready", -6)
 			"dodge":
 				if e.p == ME:
-					_sound("grab", -5, 1.5)
+					_sound("dodge", -5)
 					hud.pop("Увернулся!")
 			"doom": if hud.active: _sound("press", -15, 1.3)
 			"sink": _sound("slam", -13, 0.7)
 			"melt":
-				_sound("heavy", -6, 0.6)
+				_sound("melt", -6)
 				if mode > 0 and hud.active: hud.shout("Броня плавится!", 1.4)
 			"edge":
 				if e.p == ME:
-					_sound("hook", -4, 0.7)
+					_sound("edge", -4)
 					_buzz(30)
 			"save":
-				_sound("perfect", v - 5, 1.15)
+				_sound("save", v - 5)
 				if e.p == ME:
 					hud.shout("Спасся!", 0.9)
 					_buzz(25)
@@ -1708,8 +1764,7 @@ func _react() -> void:
 					_nudge("recall", "Отозвал смертельный удар: ядро вернулось, но сил на новый пока нет")
 			"burst": _sound("blast", v - 3, 1.25)
 			"forge":
-				_sound("perfect", v - 2, 0.7)
-				_sound("clash", v - 5, 0.6)
+				_sound("forge", v - 2)
 				if e.p == ME:
 					_buzz(60)
 					hud.pop(FORGE[e.kind][0])
