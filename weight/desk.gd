@@ -70,7 +70,7 @@ func tried(what: Array, p: Weight.Player) -> bool:
 		match n:
 			1: late = maxi(p.dash_cd, p.open) > soon or p.tied > soon
 			2: late = maxi(p.grab_cd, p.open) > soon
-			3: late = not sim.can_pull(p) and not p.hook and p.pull == 0 and (p.pull_cd > soon or sim.cores[0].state == Weight.HOME)
+			3: late = not sim.can_pull(p) and not p.hook and p.pull == 0 and (p.pull_cd > soon or sim.cores[h.me].state == Weight.HOME)
 			4: late = p.uses <= 0 or p.trick_cd > soon or p.armed > 0 or p.trick == Trick.WALL and not Trick.can(sim, p) or p.trick == Trick.KICK and Trick.lying(sim, p) == null
 		if late and p.alive:
 			deny[n] = 1.0
@@ -84,7 +84,7 @@ func fell(by: int, who: int, how: String) -> void:
 func tick(dt: float) -> void:
 	var on := h.desk and h.pad.visible and h.sim != null and not h.clean
 	high.visible = on
-	low.visible = on and h.keys and h.active and h.sim.players[0].alive and not h.menu.visible
+	low.visible = on and h.keys and h.active and h.sim.players[h.me].alive and not h.menu.visible
 	if on:
 		var s := h.pad.size
 		var wide := 480.0 if _two() else 262.0 if h.sim.PLAYERS > 4 else 200.0
@@ -139,7 +139,7 @@ func _draw_high() -> void:
 func _draw_low() -> void:
 	if h.sim == null: return
 	on_ = low
-	_actions(h.sim.players[0], low.size)
+	_actions(h.sim.players[h.me], low.size)
 	on_ = h.pad
 
 func draw(s: Vector2) -> void:
@@ -147,7 +147,7 @@ func draw(s: Vector2) -> void:
 	if h.meter != "": _text(h.font, Vector2(s.x / 2, s.y - 118), h.meter, 14, DIM, 0, 6)
 	if h.menu.visible: return
 	_feed(s)
-	var p := h.sim.players[0]
+	var p := h.sim.players[h.me]
 	if h.active:
 		var q := h.pause_pos()
 		var near := h.mouse.distance_to(q) < 26.0 and not h.gamepad_mode
@@ -266,7 +266,7 @@ func _versus(s: Vector2) -> void:
 	_clock(Vector2(mid, 26), h.sim.tick / Weight.TPS if last else maxi(0, int(h.sim.rules.limit) - h.sim.tick / Weight.TPS))
 	if h.tip != "" and not h.tip.begins_with("Осталось"): _text(h.bold, Vector2(mid, 60 if last else 76), h.tip, 14, EMBER, 0, 6)
 	for side_ in 2:
-		var i: int = h.duo[side_] if last else side_
+		var i: int = h.duo[side_] if last else (side_ + h.me) % 2
 		var way := -1.0 if side_ == 0 else 1.0
 		var at := Vector2(mid + way * (92.0 + slide), 42)
 		face(i, at, 32.0, false)
@@ -302,7 +302,7 @@ func face(i: int, at: Vector2, r: float, pips := true) -> void:
 	_disc(at, r + 4.0, Color(INK, 0.85))
 	Heroes.face(on_, h.view.cast[i], at, r, Color.WHITE.lerp(Color(1.7, 1.35, 1.2), hit) if on else Color(0.34, 0.33, 0.37))
 	WeightView.hoop(on_, h.atlas, at, r + 1.0, h.team[i] if on else Color("544b4e"), true)
-	if i == 0 and on: WeightView.hoop(on_, h.atlas, at, r + 4.0, Color.WHITE)
+	if i == h.me and on: WeightView.hoop(on_, h.atlas, at, r + 4.0, Color.WHITE)
 	if not on:                                           # выбит: перечёркнут
 		var d := r * 0.62
 		for w: Array in [[7.0, INK], [3.5, Color("e2502c")]]:
@@ -397,20 +397,20 @@ func _shy(n: int) -> float: return sin(deny[n] * 22.0) * 6.0 * deny[n]
 
 func _actions(p: Weight.Player, s: Vector2) -> void:
 	var sim := h.sim
-	var core := sim.cores[0]
+	var core := sim.cores[h.me]
 	var hold := p.core >= 0
 	var y := s.y - 52.0
 	var step := 78.0
 	var x := s.x / 2 - step * (1.5 if p.trick < 0 else 2.0)
 	var dim := Color(0.42, 0.40, 0.44)
 	# бросок: в гнезде твоё ядро. Улетело - гнездо пустое и ждёт
-	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
+	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == h.me
 	var rest := p.recover if sim.pc else 0
 	var can := rest == 0 and (hold or core.state == Weight.HOME or away and core.stuck == 0) and p.tied == 0
 	var at := Vector2(x, y)
 	var part := 1.0 - p.tied / float(sim.rules.whiff) if p.tied > 0 else 0.0
 	_socket(at, 0, can, part, h.urge == 1, Weight.HEAT, p)
-	var ball: int = h.view.balls[0]
+	var ball: int = h.view.balls[h.me]
 	if p.heated > 0 and not (hold and sim.cores[p.core].heat > sim.rules.steps[1]):      # попал лёгким или обманул: этот замах быстрый
 		WeightView.arc(on_, at, R + 8.0, 0.0, TAU, INK, 8.0, 30)
 		WeightView.arc(on_, at, R + 8.0, -PI / 2, -PI / 2 + TAU * p.heated / float(sim.rules.heated[0]), BONE, 5.0, 30)

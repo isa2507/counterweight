@@ -2,7 +2,8 @@ extends Node2D
 ## «Противовес»: один бой, четыре бойца, каждый за себя, у каждого своё ядро на цепи. Правила в weight/sim.gd.
 ## Кадр никогда не останавливается нарочно: на телефоне это выглядит как зависание.
 
-const ME := 0
+var ME := 0                           # мой номер в бою: 0 везде, кроме гостя в дуэли по сети
+var link: WeightLink                  # дуэль с другом по одной сети
 var view := WeightView.new()
 var hud := WeightHud.new()
 var sim: Weight
@@ -264,6 +265,9 @@ func _go(what: String) -> void:
 		"play_free": start(2)
 		"play_edge": start(2, true)
 		"duel": _new_duel()
+		"lan_host", "lan_join": _lan(what == "lan_host")
+		"lan_go": if link != null and link.state == WeightLink.READY and link.host: link.call_out(randi() % WeightLadder.ARENAS.size(), randi() % 50)
+		"lan_off": _lan_off()
 		"descent": _descend()
 		"drill":
 			practice = null
@@ -325,6 +329,9 @@ func _go(what: String) -> void:
 			if mode == 1:                                   # сдался: место как у выбитого сейчас
 				_finish(maxi(2, sim.players.filter(func(q): return q.alive).size()))
 			elif mode == 3: _go("lab")
+			elif mode == 4 and link != null:
+				_lan_off()
+				_lan_back()
 			elif mode == 4:                                 # сдался в дуэли: раунд и вся дуэль за соперником
 				duel_score.y = 2
 				_duel_over()
@@ -403,6 +410,71 @@ func _room_end(passed: bool) -> void:
 	menu.open("result")
 	if opt.has("once"): _quit_cleanly()
 
+## Дуэль с другом: встреча по сети, сам бой тот же, что в лиге, но в записи лиг не идёт.
+func _lan(as_host: bool) -> void:
+	_lan_off()
+	link = WeightLink.new()
+	lan_done = 0
+	link.version = int(WeightMenu.VERSION)
+	link.address = hud.menu.lan_address
+	link.mine = {"hero": ladder.hero, "ball": ladder.ball, "trick": ladder.trick if ladder.has_trick(ladder.trick) else -1}
+	link.open(as_host)
+	hud.menu.link = link
+
+func _lan_off() -> void:
+	if link != null: link.close()
+	link = null
+	hud.menu.link = null
+
+## Дуэль кончилась или сорвалась: назад на лист встречи, связь, если жива, остаётся.
+func _lan_back() -> void:
+	paused = false
+	duel_round = 0
+	if link != null: link.end()
+	start(-1)
+	hud.menu.open("lan")
+
+## Связь проверяется каждый тик, на любом экране. Истина: этот тик занят, дальше не идти.
+func _lan_tick() -> bool:
+	link.halted = paused
+	link.poll()
+	if link.playing > 0:
+		if link.state == WeightLink.READY: return false
+		_lan_back()
+		return true
+	if hud.menu.screen != "lan":                       # ушёл с листа встречи: друг сразу это видит
+		_lan_off()
+		return false
+	if Engine.get_physics_frames() % 10 == 0: hud.menu.queue_redraw()
+	if link.state != WeightLink.READY or link.bout == lan_done: return false
+	lan_done = link.bout
+	link.begin()
+	hud.menu.lan_last = ""
+	duel_score = Vector2i.ZERO
+	duel_round = 1
+	duel_stats = {"throws":0,"hits":0,"catches":0,"precise":0,"dodges":0,"kills":0,"tries":0}
+	duel_last = ""
+	hud.menu.close()
+	start(4)
+	return true
+
+var lan_done := 0                     # последняя начатая дуэль этой встречи
+var lan_still := 0                    # тиков стоим без ходов друга
+
+func _lan_step() -> bool:
+	if link.wants(): link.push(bots[ME].think(sim) if opt.has("auto") else _human() if hud.active else [0, 0, 0, -1, 0, 0, 0, 0, 0])
+	if not link.ready():
+		lan_still += 1
+		if lan_still > 20: hud.hint = "Друг поставил паузу" if link.their_halt else "Ждём друга: связь прерывается"
+		view.prev = view.cur
+		return false
+	if lan_still > 20: hud.hint = ""
+	lan_still = 0
+	var got := link.moves()
+	sim.step(got if ME == 0 else [got[1], got[0]])
+	link.mark(sim)
+	return true
+
 func _new_duel() -> void:
 	duel_score = Vector2i.ZERO
 	duel_round = 1
@@ -421,9 +493,9 @@ func _duel_end() -> void:
 	duel_stats.dodges += p.dodges
 	duel_stats.kills += p.kills
 	duel_stats.tries += p.tries
-	if sim.winner == 0: duel_score.x += 1
-	elif sim.winner == 1: duel_score.y += 1
-	duel_last = "ВЫИГРАН РАУНД" if sim.winner == 0 else ("РАУНД ЗА СОПЕРНИКОМ" if sim.winner == 1 else "РАУНД ВНИЧЬЮ")
+	if sim.winner == ME: duel_score.x += 1
+	elif sim.winner == 1 - ME: duel_score.y += 1
+	duel_last = "ВЫИГРАН РАУНД" if sim.winner == ME else ("РАУНД ЗА СОПЕРНИКОМ" if sim.winner == 1 - ME else "РАУНД ВНИЧЬЮ")
 	if maxi(duel_score.x, duel_score.y) < 2 and duel_round < 3:
 		duel_round += 1
 		start(4)
@@ -432,6 +504,12 @@ func _duel_end() -> void:
 
 ## Дуэль сыграна или сдана: лига дуэлей получает счёт.
 func _duel_over() -> void:
+	if link != null:
+		hud.menu.lan_last = "%s %d:%d" % ["Победа" if duel_score.x > duel_score.y else "Поражение" if duel_score.x < duel_score.y else "Ничья", duel_score.x, duel_score.y]
+		_sound("win" if duel_score.x > duel_score.y else "lose", -6, 1.0, true)
+		if opt.has("lan"): print("LAN %s шагов %d след %s" % [hud.menu.lan_last, link.step, link._marks])
+		_lan_back()
+		return
 	var menu := hud.menu
 	hud.active = false
 	hud.tip = ""
@@ -468,6 +546,9 @@ func start(m: int, edge := false) -> void:
 		_new_duel()
 		return
 	mode = m
+	ME = 1 if m == 4 and link != null and not link.host else 0
+	hud.me = ME
+	view.me = ME
 	if m != 0:
 		precision_drill = false
 		practice = null
@@ -526,6 +607,7 @@ func start(m: int, edge := false) -> void:
 		rules["desktop"] = true
 		if m == 0: rules["god"] = ME # nonlethal practice: mistakes can be retried.
 		elif eight and m in [1,2]: rules["spawn_shift"] = Weight.spawn_shift(int(rules.seed))
+	if m == 4 and link != null: rules.merge({"seed": (link.deal.seed + duel_round * 7919) % 1000000, "arena": link.deal.arena, "map": link.deal.map}, true)
 	if m == 5: rules = Descent.rules(delve_room, int(rules.seed)).merged({"carry": delve_hp})
 	sim = practice.field() if practice != null else Ring.new(rules) if knock else Weight.new(rules)
 	if m == 3: _outfit(sim.players[ME], menu.lab.forge)
@@ -536,6 +618,7 @@ func start(m: int, edge := false) -> void:
 		rivals = range(WeightLadder.RIVALS.size())
 		rivals.shuffle()
 	if m == 4: rivals = [duel_rival]
+	if m == 4 and link != null: rivals = [0]
 	if m == 5: rivals = []
 	bots.clear()
 	while rivals.size() < sim.PLAYERS - 1: rivals.append(-1)      # в бою за очки трое из лестницы и четыре подмастерья
@@ -543,7 +626,11 @@ func start(m: int, edge := false) -> void:
 	view.cast = WeightLadder.cast(ladder.hero, rivals)
 	view.balls = [ladder.ball] + view.cast.slice(1)
 	hud.names = ["Ты"]
-	for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
+	if m == 4 and link != null:
+		view.cast = [link.mine.hero, link.theirs.hero] if link.host else [link.theirs.hero, link.mine.hero]
+		view.balls = [link.mine.ball, link.theirs.ball] if link.host else [link.theirs.ball, link.mine.ball]
+		hud.names = ["Ты", "Друг"] if link.host else ["Друг", "Ты"]
+	else: for n in rivals.size(): hud.names.append(WeightLadder.RIVALS[rivals[n]].name if rivals[n] >= 0 else WeightLadder.HANDS[n % 4])
 	if m == 5:                                         # рисунки всех врагов зала сразу, и тех, кто выйдет позже: иначе бой дёргался на их выходе
 		var pics: Array[Texture2D] = []
 		for k: int in Descent.cast_(delve_room): for f in Heroes.sheets(Descent.KIND[k].look): pics.append(WeightView.sheet(f))
@@ -617,7 +704,7 @@ func start(m: int, edge := false) -> void:
 		elif wait and m == 4:
 			_sound("round",-9,1.0,true)
 			wait = 100
-			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else ("БОЙ ЗА %s · ДО ДВУХ ПОБЕД" % WeightDuels.FOR[ladder.duels.shield()].to_upper() if ladder.duels.keeper() else "ПРОТИВ ТЕБЯ %s · ДО ДВУХ ПОБЕД" % WeightLadder.RIVALS[duel_rival].name.to_upper())
+			hud.round_intro = "%s   %d:%d" % [duel_last,duel_score.x,duel_score.y] if duel_last != "" else "ПРОТИВ ДРУГА · ДО ДВУХ ПОБЕД" if link != null else ("БОЙ ЗА %s · ДО ДВУХ ПОБЕД" % WeightDuels.FOR[ladder.duels.shield()].to_upper() if ladder.duels.keeper() else "ПРОТИВ ТЕБЯ %s · ДО ДВУХ ПОБЕД" % WeightLadder.RIVALS[duel_rival].name.to_upper())
 			hud.shout("РАУНД %d" % duel_round, 1.65)
 		elif wait and m == 5:
 			wait = 70
@@ -662,7 +749,10 @@ func _arm(m: int) -> void:
 	var who := range(1, sim.PLAYERS).filter(func(i: int) -> bool: return rivals[i - 1] >= 0 or m == 3 and lab.foes == 2)
 	who.shuffle()
 	for i: int in who.slice(0, many): got[i] = WeightLadder.RIVALS[rivals[i - 1]].feats.pick_random() if rivals[i - 1] >= 0 else randi() % Trick.NAMES.size()
-	if opt.has("trick"): got[ME] = int(opt.trick)
+	if m == 4 and link != null:
+		got[ME] = link.mine.trick
+		got[1 - ME] = link.theirs.trick
+	elif opt.has("trick"): got[ME] = int(opt.trick)
 	sim.rules.tricks = got
 	if m == 3 and lab.rest == 0:                       # без перерыва: пробуй сколько хочешь
 		sim.rules.trick_uses = 999
@@ -771,6 +861,7 @@ func _process(dt: float) -> void:
 	view.magic.plan = Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000)), _reach() * 2000 if _reach() > 0 else 100000) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
 
 func _physics_process(_dt: float) -> void:
+	if link != null and _lan_tick(): return
 	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
 		view.prev = view.cur
 		return
@@ -804,9 +895,11 @@ func _physics_process(_dt: float) -> void:
 			_react()
 		return
 	var inp := []
-	for i in sim.PLAYERS:
+	if mode == 4 and link != null:
+		if not _lan_step(): return
+	else: for i in sim.PLAYERS:
 		inp.append(_human() if i == ME and hud.active else sim.descent.foe(sim, i) if sim.descent != null and i != ME else practice.foe(sim) if practice != null else bots[i].think(sim))
-	sim.step(inp)
+	if mode != 4 or link == null: sim.step(inp)
 	if recording != null: recording.capture(inp,sim.events,sim)
 	if mode == 0 and sim is Ring:                      # в разминке жизни не кончаются
 		for p in sim.players: p.hp = sim.rules.hp

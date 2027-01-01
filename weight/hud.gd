@@ -83,6 +83,7 @@ var word_col := BONE
 var spot := Vector2.ZERO        # где боец на экране
 var view_mid := 360.0
 var duel_round := 0
+var me := 0                           # мой номер: в дуэли по сети гость второй
 var duel_score := Vector2i.ZERO
 var round_intro := ""
 var big_sub := ""                  # строка под объявлением
@@ -198,9 +199,9 @@ func reset() -> void:
 
 ## Способность: зажал - целится, отпустил - сработала. Зеркало и Импульс ловят миг, поэтому сразу по нажатию, как и второе нажатие метки и заряда. Правая кнопка в прицеле - ложная способность.
 func _feat(down: bool) -> void:
-	var kind := sim.players[0].trick if sim != null else -1
+	var kind := sim.players[me].trick if sim != null else -1
 	if down:
-		if kind in [Trick.MIRROR, Trick.PULSE, Trick.MARK] or kind == Trick.CHARGE and not Trick.again(sim, sim.players[0]).is_empty(): feat = 1
+		if kind in [Trick.MIRROR, Trick.PULSE, Trick.MARK] or kind == Trick.CHARGE and not Trick.again(sim, sim.players[me]).is_empty(): feat = 1
 		else: eyeing = true
 	elif eyeing:
 		eyeing = false
@@ -353,19 +354,19 @@ func _desk(e: InputEvent) -> void:
 
 ## Удар, пока щит поднят, - толчок щитом. Щит при этом остаётся в руках, отпускать его не надо.
 func _shove() -> bool:
-	if not _warding() or sim.players[0].grab == 0: return false
+	if not _warding() or sim.players[me].grab == 0: return false
 	shove = true
 	return true
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
-	if eyeing and sim != null and sim.rules.block and Trick.can(sim, sim.players[0]): feat = 2
+	if eyeing and sim != null and sim.rules.block and Trick.can(sim, sim.players[me]): feat = 2
 	eyeing = false
 	if sim != null and sim.rules.block:            # блок важнее замаха: левая кнопка отпускается сама
 		grab = true
 		if charging: _drop_fire()
 		return
-	if not charging or sim == null or sim.players[0].core < 0 and sim.pc or sim.pc and sim.players[0].core == 0 and sim.incoming(sim.players[0], 26) >= 0:
+	if not charging or sim == null or sim.players[me].core < 0 and sim.pc or sim.pc and sim.players[me].core == 0 and sim.incoming(sim.players[me], 26) >= 0:
 		grab = true
 		return
 	_drop_fire()
@@ -514,8 +515,8 @@ func _input(e: InputEvent) -> void:
 			elif _small(e.position) == "dash":
 				dash = true
 				dash_id = e.index
-			elif ring != null and sim.players[0].fall > 0:      # повис над провалом: спасает касание в любом месте справа
-				if ring.can_pull(sim.players[0]) or not ring.can_dash(sim.players[0]):
+			elif ring != null and sim.players[me].fall > 0:      # повис над провалом: спасает касание в любом месте справа
+				if ring.can_pull(sim.players[me]) or not ring.can_dash(sim.players[me]):
 					leap = true
 					leap_id = e.index
 				else:                                            # ядра на плите нет: остаётся рывок
@@ -577,7 +578,7 @@ var sting := 0.0                      # красный край экрана: п
 func struck(i: int, n: int) -> void:
 	hurt[i] = 1.0
 	lost[i] = n
-	if i == 0: sting = minf(1.0, 0.45 + 0.3 * n)
+	if i == me: sting = minf(1.0, 0.45 + 0.3 * n)
 
 func _process(dt: float) -> void:
 	if view != null: view.tactical = desk
@@ -600,12 +601,12 @@ func _process(dt: float) -> void:
 
 ## В бою курсор - прицел, а во весь экран он ещё и не убегает на второй монитор. Геймпаду курсор не нужен.
 func _cursor() -> void:
-	var fight := desk and active and sim != null and sim.players[0].alive and not menu.visible
+	var fight := desk and active and sim != null and sim.players[me].alive and not menu.visible
 	var want := Input.MOUSE_MODE_VISIBLE
 	if fight and gamepad_mode: want = Input.MOUSE_MODE_HIDDEN
 	elif fight and get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]: want = Input.MOUSE_MODE_CONFINED
 	if Input.mouse_mode != want: Input.mouse_mode = want
-	var p := sim.players[0] if sim != null else null
+	var p := sim.players[me] if sim != null else null
 	easel.point(-1 if not fight else (sim.level(sim.cores[p.core].heat) if p.core >= 0 else 0))
 
 func _disc(at: Vector2, r: float, col: Color) -> void: WeightView.disc(pad, atlas, at, r, col)
@@ -630,7 +631,7 @@ func _draw_pad() -> void:
 		if q[1]: pad.draw_string_outline(ink, s / 2, ABC, HORIZONTAL_ALIGNMENT_LEFT, -1, q[0], q[1], Color(0, 0, 0, 0.004))
 		warm += 1
 	var ache := sting
-	if easel != null and desk and active and not menu.visible and ring == null and sim.players[0].alive and sim.players[0].hp * 3 <= int(sim.rules.hp): ache = maxf(ache, 0.20 + (0.0 if menu.calm else 0.07 * sin(Time.get_ticks_msec() / 260.0)))      # последнее здоровье: край экрана тлеет
+	if easel != null and desk and active and not menu.visible and ring == null and sim.players[me].alive and sim.players[me].hp * 3 <= int(sim.rules.hp): ache = maxf(ache, 0.20 + (0.0 if menu.calm else 0.07 * sin(Time.get_ticks_msec() / 260.0)))      # последнее здоровье: край экрана тлеет
 	if ache > 0:
 		for n in 5: WeightView.frame(pad, Rect2(Vector2.ZERO, s).grow(-9.0 * n - 4), Color(0.90, 0.16, 0.08, ache * (0.34 - 0.065 * n) * (0.45 if desk and menu.calm else 1.0)), 9.5)
 	if easel != null and desk:
@@ -640,7 +641,7 @@ func _draw_pad() -> void:
 	if sim.PLAYERS > 4:
 		_edges(s)
 		_plate(0, s)
-		for i in range(1, sim.PLAYERS): _row(i, s)
+		for i in sim.PLAYERS: if i != me: _row(i, s)
 	else:
 		for i in mini(4, sim.PLAYERS): _plate(i, s)
 	var sec := sim.tick / Weight.TPS
@@ -668,9 +669,9 @@ func _draw_pad() -> void:
 	if word_t > 0 and not menu.visible:
 		_text(bold, spot - Vector2(0, 66 + 26 * (0.8 - word_t)), word, 27, Color(BONE, minf(1, word_t * 4)), 0, 8)
 	if big_t > 0 and not menu.visible: _text(bold, Vector2(s.x / 2, s.y * 0.38), big, 64, Color(BONE, minf(1, big_t * 3)), 0, 16)
-	if not active or not sim.players[0].alive:
+	if not active or not sim.players[me].alive:
 		return
-	var p := sim.players[0]
+	var p := sim.players[me]
 	var b := stick_from if stick_id != NOBODY else home()
 	_disc(b, 88, Color(INK, 0.42))
 	WeightView.hoop(pad, atlas, b, 88, Color(DIM, 0.55))
@@ -696,10 +697,10 @@ func _keys(t: String) -> String:
 ## Кнопка броска: кольцо из трёх делений, внутри число - сила удара.
 func _draw_fire(p: Weight.Player) -> void:
 	var c := fire_pos()
-	var core := sim.cores[0]
+	var core := sim.cores[me]
 	var hold := p.core >= 0
 	var caught := hold and p.core != 0
-	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == 0
+	var away := not hold and (core.state == Weight.FLY or core.state == Weight.LIE) and core.by == me
 	var ready := hold or away or core.state == Weight.HOME
 	_disc(c, 92, Color(INK, 0.55))
 	var lv := sim.level(sim.cores[p.core].heat) if hold else 0
@@ -756,8 +757,8 @@ func _flare(c: Vector2, r: float) -> void:
 
 ## Стрелки у края экрана: красная - оттуда в тебя летит ядро, цветная - где ближайший враг, если рядом никого не видно.
 func _edges(s: Vector2) -> void:
-	if view == null or not view.roams() or not active or not sim.players[0].alive or menu.visible: return
-	var p := sim.players[0]
+	if view == null or not view.roams() or not active or not sim.players[me].alive or menu.visible: return
+	var p := sim.players[me]
 	var seen_ := (view._combat_box() if desk else Rect2(Vector2.ZERO,s)).grow(-6)
 	var i := view.offscreen_threat(p,seen_) if desk and sim.rules.get("desktop",false) else sim.incoming(p,110)
 	if i >= 0:
@@ -781,7 +782,7 @@ func _edges(s: Vector2) -> void:
 	var best := -1
 	var gap := 1e18
 	for q in sim.players:
-		if q.id == 0 or not q.alive: continue
+		if q.id == me or not q.alive: continue
 		if desk and q.core == q.id and sim.cores[q.id].heat > int(sim.rules.steps[1]) + 600 and sim.rules.block and not seen_.has_point(view.on_screen(view.pos(q.id))) and absi(Weight.turn(Weight.angle(p.x - q.x, p.y - q.y) - q.way())) < 200 and sim.near(p, q.x, q.y, 90000):
 			_arrow(view.on_screen(view.pos(q.id)), s, WeightView.FATAL, 20.0 + 4.0 * sin(Time.get_ticks_msec() / 60.0))      # из-за края экрана целятся насмерть
 			return

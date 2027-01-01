@@ -208,6 +208,7 @@ func end_match() -> void:
 func start(s: Weight) -> void:
 	sim = s
 	for i in TEAM.size(): TEAM[i] = FOE if s.descent != null and i > 0 else CREW[i]
+	if me == 1: TEAM.assign([CREW[1], CREW[0]] + CREW.slice(2))      # гость в дуэли по сети: свой всё равно синий
 	if s.descent != null: for i in range(1, s.PLAYERS): _dress(i)
 	for l in layers.values(): l.paint_enabled = true
 	while cast.size() < s.PLAYERS: cast.append(cast.size() % Heroes.SOLD)

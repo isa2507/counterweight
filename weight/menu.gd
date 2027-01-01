@@ -307,6 +307,7 @@ func _primary_index(targets: Array) -> int:
 		"home": wanted=_fight()
 		"modes": wanted="mode_%d" % pick
 		"campaign": wanted="descent"
+		"lan": wanted="lan_go" if link != null else "lan_host"
 		"settings": wanted="settings_tab_"+settings_tab
 		"looks": wanted="part_%d" % part
 		"league": wanted="page_%d" % page_
@@ -376,6 +377,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed: return
 	menu_joypad=false
 	var key: Key = e.physical_keycode if e.physical_keycode != 0 else e.keycode
+	if screen == "lan" and _lan_type(key): return
 	_nav_key(key,e.echo,e.shift_pressed)
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -597,6 +599,13 @@ func _tap(what: String) -> void:
 		open("shop")
 	elif what == "play": open("home")
 	elif what == "modes": open("modes")
+	elif what == "lan":
+		lan_last = ""
+		open("lan")
+	elif what == "lan_wait": pass
+	elif what == "back" and screen == "lan":
+		go.emit("lan_off")
+		open("modes")
 	elif what == "campaign": open("campaign")
 	elif what == "school": open("school")
 	elif what == "back":
@@ -922,6 +931,7 @@ func _draw() -> void:
 	match screen:
 		"home": _home()
 		"modes": _modes()
+		"lan": _lan()
 		"campaign": _campaign()
 		"looks": _looks()
 		"shop": _shop()
@@ -1095,13 +1105,62 @@ func _things(y0: float, y1: float, arena: int) -> void:
 		_text(SOFIA, Vector2(c.x, y0 + z + 10), ["Стена", "Ящик", "Кованый ящик", "Котёл", "Ловушка"][n], 19, ink, 0, cell - 6)
 
 # ---------- режимы ----------
+# ---------- дуэль с другом по одной сети ----------
+var link: WeightLink                  # даёт main.gd
+var lan_last := ""                    # чем кончилась прошлая дуэль
+var lan_address := ""
+const LAN_KEYS := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]
+
+func _lan_type(key: Key) -> bool:
+	if link != null and link.state != WeightLink.SEEK and link.state != WeightLink.LOST: return false
+	var n: int = LAN_KEYS.find(key) if key in LAN_KEYS else key - KEY_KP_0 if key >= KEY_KP_0 and key <= KEY_KP_9 else -1
+	if key == KEY_BACKSPACE: lan_address = lan_address.left(-1)
+	elif lan_address.length() > 14: return false
+	elif n >= 0: lan_address += str(n)
+	elif key in [KEY_PERIOD, KEY_KP_PERIOD, KEY_COMMA, KEY_SLASH]: lan_address += "."
+	else: return false
+	if link != null: link.address = lan_address
+	queue_redraw()
+	return true
+
+func _lan() -> void:
+	_lay(NIGHTLY[0])
+	_sections("play")
+	var s: int = link.state if link != null else WeightLink.OFF
+	var y: float = _big_lines(["ДУЭЛЬ", "С ДРУГОМ"], 88.0, 104.0, pal.big)[0]
+	var say := "Два компьютера в одной сети Wi-Fi, у обоих эта игра одной версии. Один создаёт бой, второй подключается. В лиги такая дуэль не идёт."
+	match s:
+		WeightLink.HOST: say = "Ждём друга. Пусть он нажмёт «Подключиться».\nЕсли не находит, пусть наберёт адрес: %s\nСпросит система про доступ к сети, разреши." % (", ".join(WeightLink.places().slice(0, 2)) if not WeightLink.places().is_empty() else "сети нет, включи Wi-Fi")
+		WeightLink.SEEK: say = "Ищем бой друга в этой сети. Если долго не находит, набери цифрами адрес с его экрана.\nСпросит система про доступ к сети, разреши."
+		WeightLink.READY: say = "Друг на связи. " + ("Начинай, когда оба готовы." if link.host else "Бой начнёт он.")
+	_note(y, say, 27)
+	var row := BY - 104.0
+	if s == WeightLink.READY:
+		_face(link.mine.hero, Vector2(X0 + 70, row - 20), 130.0)
+		_face(link.theirs.hero, Vector2(X0 + 390, row - 20), 130.0)
+		_text(DELA, Vector2(X0 + 230, row - 20), "ПРОТИВ", 26, ink)
+	elif s == WeightLink.SEEK or s == WeightLink.LOST: _text(DELA, Vector2(X0, row), "АДРЕС: " + (lan_address if lan_address != "" else "НАЙДЁМ САМИ"), 30, ink, 1, X1 - X0)
+	var news: String = link.why if link != null and link.why != "" else lan_last
+	if news != "": _text(DELA, Vector2(X1, BY - 30.0), news, 26, pal.big, 2, X1 - X0)
+	match s:
+		WeightLink.READY: _buttons(["В БОЙ", "lan_go"] if link.host else ["ЖДЁМ ДРУГА", "lan_wait"], ["ОТКЛЮЧИТЬСЯ", "lan_off"])
+		WeightLink.HOST, WeightLink.SEEK: _buttons(["ИЩЕМ..." if s == WeightLink.SEEK else "ЖДЁМ ДРУГА", "lan_wait"], ["ОТМЕНА", "lan_off"])
+		_: _buttons(["СОЗДАТЬ БОЙ", "lan_host"], ["ПОДКЛЮЧИТЬСЯ", "lan_join"])
+
 const MODE_SAY := ["8 бойцов, бой за очки лиги", "Один на один, до двух побед", "Четверо на рушащемся полу", "Без очков: выбираешь арену и соперников", "Приёмы по одному"]
 
 func _modes() -> void:
 	_sections("play")
 	_text(DELA, Vector2(X0, BAR + 34), "ВЫБЕРИ РЕЖИМ", 30, pal.big, 1)
 	var y := BAR + 64.0
-	var h := (size.y - y - 14.0) / MODES.size()
+	var near := WeightView.PC and not OS.has_feature("web")      # в браузере такой сети нет
+	var h := (size.y - y - 14.0) / (MODES.size() + int(near))
+	if near:
+		var q := Rect2(X0, y + MODES.size() * h, X1 - X0, h - 10.0)
+		var tone := _frame(q, "lan")
+		_text(DELA, Vector2(X0 + 24, q.get_center().y - 14), "ДУЭЛЬ С ДРУГОМ", 32, tone, 1, q.size.x * 0.66)
+		_text(SOFIA, Vector2(X0 + 24, q.get_center().y + 24), "Два компьютера в одной сети Wi-Fi", 22, tone, 1, q.size.x * 0.66)
+		for i in 2: _face([ladder.hero, (ladder.hero + 1) % Heroes.SOLD][i], Vector2(q.end.x - 64.0 - i * 62.0, q.get_center().y), 82.0)
 	for n in MODES.size():
 		var r := Rect2(X0, y + n * h, X1 - X0, h - 10.0)
 		var c := _frame(r, "mode_%d" % n, n == pick)
@@ -1648,6 +1707,9 @@ func _pause() -> void:
 		4:
 			items.append(["Сдаться", "quit"])
 			note = "Дуэль будет проиграна"
+			if link != null:
+				items[-1][0] = "Выйти из дуэли"
+				note = "Бой кончится у обоих"
 		_: items.append(["В меню", "quit"])
 	var lit: String = items[0][1] if not items.any(func(it: Array) -> bool: return _focus() == it[1]) else _focus()
 	for n in items.size():
