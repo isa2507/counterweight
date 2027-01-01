@@ -142,7 +142,7 @@ func _due(n: int) -> bool:
 static func _down(key: String, i: Array) -> bool:
 	match key:
 		"ЛКМ": return i[2] > 0 or i[4] == 2
-		"ПКМ": return i[4] > 0
+		"ПКМ": return i[4] > 0 or i[7] == 2
 		"ПРОБЕЛ": return i[6] > 0
 		"E": return i[5] > 0
 		"F": return i[7] > 0

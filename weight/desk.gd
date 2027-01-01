@@ -71,7 +71,7 @@ func tried(what: Array, p: Weight.Player) -> bool:
 			1: late = maxi(p.dash_cd, p.open) > soon or p.tied > soon
 			2: late = maxi(p.grab_cd, p.open) > soon
 			3: late = not sim.can_pull(p) and not p.hook and p.pull == 0 and (p.pull_cd > soon or sim.cores[0].state == Weight.HOME)
-			4: late = p.uses <= 0 or p.trick_cd > soon or p.armed > 0 or p.trick == Trick.WALL and not Trick.can(sim, p)
+			4: late = p.uses <= 0 or p.trick_cd > soon or p.armed > 0 or p.trick == Trick.WALL and not Trick.can(sim, p) or p.trick == Trick.KICK and Trick.lying(sim, p) == null
 		if late and p.alive:
 			deny[n] = 1.0
 			out = true
@@ -336,18 +336,24 @@ func _socket(at: Vector2, n: int, ready: bool, part: float, alert: bool, kind: i
 func _feat(at: Vector2, p: Weight.Player) -> void:
 	var sim := h.sim
 	var can := Trick.can(sim, p)
-	var live := p.armed > 0 or p.casting > 0 or p.mirror > 0
+	var mine := Trick.again(sim, p)                    # лежит и ждёт второго нажатия
+	var live := p.armed > 0 or p.casting > 0 or p.mirror > 0 or not mine.is_empty()
 	_socket(at, 4, can or live, 1.0 - p.trick_cd / float(sim.rules.trick_wait) if p.uses > 0 else 0.0, false, -1, p)
 	h.view.magic.icon(on_, p.trick, at, R - 1.0, Color.WHITE if can or live else Color(0.42, 0.40, 0.44))
 	if p.armed > 0:                                    # заряжен: сколько ещё ждёт
 		WeightView.arc(on_, at, R + 6.0, 0.0, TAU, INK, 7.0, 30)
 		WeightView.arc(on_, at, R + 6.0, -PI / 2, -PI / 2 + TAU * p.armed / float(Trick.ARMED), Show.VOLT, 5.0, 30)
+	elif not mine.is_empty():
+		var whole: int = {Trick.MARK: Trick.MARK_T, Trick.CHARGE: Trick.CHARGE_T, Trick.HATCH: Trick.HATCH_WAIT}[p.trick]
+		WeightView.arc(on_, at, R + 6.0, 0.0, TAU, INK, 7.0, 30)
+		WeightView.arc(on_, at, R + 6.0, -PI / 2, -PI / 2 + TAU * clampf(1.0 - int(mine.t) / float(whole), 0.0, 1.0), Show.VOLT, 5.0, 30)
+		_text(h.bold, at + Vector2(0, -R - 25), {Trick.MARK: "F: ВЕРНУТЬСЯ", Trick.CHARGE: "F: ХЛОПОК", Trick.HATCH: "F: ВТОРОЙ"}[p.trick], 14, BONE, 0, 6)
 	var most := int(sim.rules.trick_uses)
 	if most <= 5: for k in most:
 		var q := at + Vector2.from_angle(-PI / 2 + (k - (most - 1) / 2.0) * 0.40) * (R + 11.0)
 		_disc(q, 5.5, INK)
 		_disc(q, 3.8, Show.VOLT if k < p.uses else Color(DIM, 0.45))
-	if sim.tick < 600 or h.novice: _text(h.bold, at + Vector2(0, -R - 25), Trick.NAMES[p.trick], 13, BONE, 0, 6)
+	if mine.is_empty() and (sim.tick < 600 or h.novice): _text(h.bold, at + Vector2(0, -R - 25), Trick.NAMES[p.trick], 13, BONE, 0, 6)
 
 func _shy(n: int) -> float: return sin(deny[n] * 22.0) * 6.0 * deny[n]
 

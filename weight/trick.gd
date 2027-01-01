@@ -161,12 +161,12 @@ static func spot(s: Weight, p: Weight.Player, a: int, d: int) -> Vector2i:
 			best = m
 	return best
 
-## Ядро на полу рядом, по которому можно ударить.
+## Ядро на полу рядом, по которому можно ударить: лежит или само катится назад к хозяину.
 static func lying(s: Weight, p: Weight.Player) -> Weight.Core:
 	var out: Weight.Core = null
 	var best := KICK_R * KICK_R
 	for c in s.cores:
-		if c.state != Weight.LIE or not s.players[c.id].alive: continue
+		if c.state != Weight.LIE and (c.state != Weight.DRAG or c.snap) or not s.players[c.id].alive: continue
 		var d := (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y)
 		if d < best:
 			best = d

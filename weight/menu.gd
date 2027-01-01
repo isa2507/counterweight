@@ -1760,21 +1760,26 @@ func _school() -> void:
 	var passed := all.filter(func(l: Dictionary) -> bool: return ladder.taught.has(l.id)).size()
 	_text(SOFIA, Vector2(from + 18, 101), "Отработано %d из %d" % [passed, all.size()], 23, ink, 1)
 	var many := all.filter(func(l: Dictionary) -> bool: return l.part == on.part).size()
-	var step_ := minf(54.0, (size.y - 130.0 - 16.0) / many)
+	var cols := 2 if many > 12 else 1               # способностей много: в два столбца
+	var step_ := minf(54.0, (size.y - 130.0 - 16.0) / ceili(many / float(cols)))
 	var y := 130.0
+	var nth := 0
 	for n in all.size():
 		if all[n].part != on.part: continue
 		var action := "topic_%d" % n
-		var r := Rect2(from, y, to - from, step_ - 4.0)
+		var w := (to - from) / cols
+		var r := Rect2(from + w * (nth % cols), y, w - 4.0 * (cols - 1), step_ - 4.0)
 		areas.append([r, action])
 		var k := _hover_amount(action)
 		var c := (BONE if ink == INK else INK) if n == topic else ink
 		if n == topic: draw_rect(r, INK if ink == INK else BONE)
 		elif k > 0.0: draw_rect(Rect2(r.position.x + 18, r.end.y - 7, (r.size.x - 36) * k, 3), ink)
 		var learnt: bool = ladder.taught.has(all[n].id)
-		_text(DELA, Vector2(from + 18, r.get_center().y), all[n].name, 22, c, 1, r.size.x - (74.0 if learnt else 36.0))
-		if learnt: page.sign_(self, WeightPoster.TICK, Vector2(r.end.x - 26, r.get_center().y), 30, c)
-		y += step_
+		var pad := 18.0 if cols == 1 else 9.0
+		_text(DELA if cols == 1 else BLACK, Vector2(r.position.x + pad, r.get_center().y), all[n].name, 22 if cols == 1 else 19, c, 1, r.size.x - pad * 2.0 - ((38.0 if cols == 1 else 18.0) if learnt else 0.0))
+		if learnt: page.sign_(self, WeightPoster.TICK, Vector2(r.end.x - (26.0 if cols == 1 else 13.0), r.get_center().y), 30.0 if cols == 1 else 20.0, c)
+		nth += 1
+		if nth % cols == 0: y += step_
 	# окно, под ним подпись и плашка «Попробовать» до края листа
 	var wide := X1 - X0
 	var win := Rect2(X0, 130, size.x - X0, roundf(minf(wide * WeightSchool.HALF.y / WeightSchool.HALF.x, (size.y - 130.0) * 0.555)))
