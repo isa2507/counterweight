@@ -368,6 +368,27 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		if not layout("league"): return
 	await reach()
 	await tap("play")
+	# кампания: до первого спуска, после победы, оба итога
+	await tap("campaign")
+	if not layout("campaign"): return
+	await reach()
+	var was := [game.ladder.deep, game.ladder.sunk]
+	game.ladder.deep = 4
+	game.ladder.sunk = 27
+	await redraw()
+	layout("campaign")
+	menu.mode = 5
+	menu.match_stats = {"kills": 12, "hits": 131, "throws": 270, "dodges": 3, "time": 1260}
+	for d: Dictionary in [{"rooms": 2, "won": false, "first": false, "coins": 0, "best": true}, {"rooms": 4, "won": true, "first": true, "coins": 150, "best": true}]:
+		menu.delve = d
+		menu.open("result")
+		await redraw()
+		layout("result")
+		check(has("descent") and has("campaign") and has("home"), "из итога спуска некуда идти")
+	game.ladder.deep = was[0]
+	game.ladder.sunk = was[1]
+	menu.open("home")
+	await redraw()
 	# настройки
 	await tap("settings")
 	for tab: String in ["audio", "display", "play", "controls"]:
@@ -376,7 +397,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "play", "exit_game", "lab", "school", "looks", "shop", "league", "settings"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "play", "exit_game", "lab", "school", "campaign", "looks", "shop", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
 	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")

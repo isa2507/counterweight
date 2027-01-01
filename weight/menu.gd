@@ -361,7 +361,8 @@ func _nav_key(key: Key, repeated := false, reverse := false) -> void:
 				var delta: Vector2 = targets[i][0].get_center()-origin
 				var forward := delta.dot(dir)
 				if forward <= 1.0: continue
-				var score := forward+absf(delta.cross(dir))*2.4
+				var side := absf(delta.cross(dir))
+				var score := forward+side*2.4+(0.0 if side < forward else 400.0)      # то, что прямо по стрелке, важнее того, что ближе, но сбоку
 				if score<best: best=score; next=i
 			current=next
 	else: return
@@ -1278,14 +1279,16 @@ func _card(i: int, r: Rect2, action: String, on: bool, shot := false) -> void:
 	if shot: Heroes.shot(self, i, c, side * 0.42, fade)
 	else: Heroes.bust(self, i, c, side * (0.50 + 0.02 * k), fade)
 	var s: String = Heroes.title(i)
+	var tight := r.size.x < 190.0                    # узкая карточка: цена и «есть» уходят в верхний угол, имени вся строка
+	var low := r.position.y + 20.0 if tight else r.end.y - 20.0
 	var w := 0.0
-	if on: w = _text(SOFIA, Vector2(r.end.x - 12, r.end.y - 20), "надето" if screen == "looks" else "выбран", 20, BONE, 2)
-	elif own: w = _text(SOFIA, Vector2(r.end.x - 12, r.end.y - 20), "есть", 20, Color(BONE, 0.7), 2)
-	elif i >= Heroes.SOLD: w = _text(SOFIA, Vector2(r.end.x - 12, r.end.y - 20), "в кампании", 20, BONE, 2)
+	if on: w = _text(SOFIA, Vector2(r.end.x - 12, low), "надето" if screen == "looks" else "выбран", 20, BONE, 2)
+	elif own: w = _text(SOFIA, Vector2(r.end.x - 12, low), "есть", 20, Color(BONE, 0.7), 2)
+	elif i >= Heroes.SOLD: w = _text(SOFIA, Vector2(r.end.x - 12, low), "в кампании", 20, BONE, 2)
 	else:
-		w = _text(BLACK, Vector2(r.end.x - 12, r.end.y - 20), str(Heroes.price(i)), 25, BONE if ladder.coins >= Heroes.price(i) else Color(BONE, 0.6), 2) + 24.0
-		_coin(Vector2(r.end.x - 12 - w, r.end.y - 22), 25)
-	_text(BLACK, Vector2(r.position.x + 12, r.end.y - 20), s.to_upper(), 23, BONE, 1, r.size.x - w - 34)
+		w = _text(BLACK, Vector2(r.end.x - 12, low), str(Heroes.price(i)), 25, BONE if ladder.coins >= Heroes.price(i) else Color(BONE, 0.6), 2) + 24.0
+		_coin(Vector2(r.end.x - 12 - w, low - 2), 25)
+	_text(BLACK, Vector2(r.position.x + 12, r.end.y - 20), s.to_upper(), 23, BONE, 1, r.size.x - (0.0 if tight else w) - 24.0 - (0.0 if tight else 10.0))
 
 ## Способности: сверху, что делает выбранная, ниже все карточками. В бой берут одну.
 func _feats(action: String, worn: int, seen: int, y0: float, y1: float) -> void:
