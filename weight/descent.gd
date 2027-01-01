@@ -22,6 +22,7 @@ const ROOMS := [
 	{"name": "Кузнечный ряд", "say": "Молотобоец копит смертельный. Сбей лёгким или уйди рывком", "map": 2, "foes": [SMITH, STOKER, SMITH], "late": [STOKER]},
 	{"name": "Литейщик", "say": "Броня держит всё. Бей, когда вокруг него жёлтые клинья", "map": 1, "foes": [FOUNDER], "late": []},
 ]
+const PLANT := [[0, 9, 0], [1, 8, 11]]      # печь у верхнего борта, паровая машина у нижнего; то же в art/weight/look/bake.py (CAMP)
 const HEAL := 2                # столько делений возвращается перед следующим залом
 const POOL_R := 11500          # лужа расплава
 const POOL_WARN := 90          # сколько видно, куда выльется
@@ -53,6 +54,7 @@ func _init(s: Weight = null) -> void:
 		if p.id > 0: p.hp = 0
 	if room == ROOMS.size() - 1:                    # перед боссом пол чистый: прятаться не за чем, и ему тоже
 		for i in s.cells.size(): if s.cells[i] in [Weight.CRATE, Weight.IRON]: _free(s, i)
+	for q: Array in PLANT: s.stand(q.duplicate())
 	var me := s.players[0]
 	me.hp = clampi(int(s.rules.get("carry", s.rules.hp)), 1, s.rules.hp)
 	_stand(s, me, Vector2i(3, 6))

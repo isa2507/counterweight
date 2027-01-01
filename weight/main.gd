@@ -1754,6 +1754,7 @@ func _react() -> void:
 				if e.by == ME and e.p != ME and not e.kill:
 					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "zap": "Разряд: -%d" % e.dmg, "burn": "Огонь: -%d" % e.dmg, "guard": "Щит разбит: -%d" % e.dmg if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "По открытому: -%d" % e.dmg if e.pay or int(e.get("power", 0)) == 3 and e.dmg > 3 else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
 				elif e.p == ME and not e.kill: hud.pop("Огонь: -%d" % e.dmg if e.how == "burn" else "Разряд: -%d" % e.dmg if e.how == "zap" else ("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
+				if e.p == ME and e.how == "steam": _nudge("trap", "Это ударила ловушка. Полосатая рамка на полу: наступил, покраснела - сразу сходи")
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)

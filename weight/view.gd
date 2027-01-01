@@ -217,6 +217,7 @@ func start(s: Weight) -> void:
 	_shore()
 	epic.start()
 	magic.start()
+	plant.start()
 	litter.clear(); layers.litter.queue_redraw()
 	bits.clear(); scars.clear(); cracks.clear(); spills.clear(); rings.clear(); gone.clear(); boing.clear(); jets.clear();
 	ebb.clear(); parry.clear(); burnt.clear()
@@ -877,6 +878,7 @@ func _process(dt: float) -> void:
 	stand = area.get_center() + (pos(me) - f.get_center()) * zoom
 	if lens.size.x == 0 and not follow and not desktop: world.position.x -= minf(26.0 if ring == null else 34.0, (box.size.x - f.size.x * zoom) * 0.10)
 	if lens.size.x == 0 and not follow and not desktop: world.position.y -= minf(56.0, maxf(0.0, box.size.y - f.size.y * zoom - 90.0) * 0.35)
+	plant.tick()
 	for n: String in layers:                       # ящики перерисовываются, только когда меняются
 		if n != "blocks" and n != "frost" and n != "deck" and n != "litter": layers[n].queue_redraw()
 	if drawn != sim.changed:
@@ -939,6 +941,7 @@ func offscreen_threat(p:Weight.Player,visible:Rect2,soon:=110)->int:
 ## Где точка поля на экране.
 func on_screen(at: Vector2) -> Vector2: return world.position + at * world.scale
 
+var plant := WeightPlant.new(self)    # станки цеха и свет арены
 var epic := Epic.new(self)            # великан и события арен
 var magic := Show.new(self)           # способности
 func _paint_epic(l: Node2D) -> void: epic.over(l)
@@ -1366,7 +1369,7 @@ func _paint_light(l: Node2D) -> void:
 		put(l, GLOW, Vector2(it.x, it.y) / Weight.U, 0, 1.1, Color(TINT[it.kind].darkened(0.25), 0.28))
 	for i: int in sim.grates:
 		var v := sim.vent(i)
-		if v.x == 1 and sim.cells[i] == Weight.FREE: put(l, GLOW, at_cell(i), 0, 1.5, Color(1.0, 0.30, 0.10, 0.30 * v.y))
+		if v.x == 1 and sim.cells[i] == Weight.FREE: put(l, GLOW, at_cell(i), 0, 2.1, Color(1.0, 0.30, 0.10, 0.30 + 0.45 * v.y))
 	if sim.chest_hp > 0: put(l, GLOW, at_cell(sim.HUB), 0, 2.4, Color(1.0, 0.78, 0.36, 0.34 + 0.08 * sin(clock * 4.0)))
 	for i: int in sim.lit:
 		put(l, GLOW, at_cell(i), 0, 2.0, Color(1.0, 0.36, 0.12, 0.35 + 0.1 * pulse(12.0)))
@@ -1389,6 +1392,7 @@ func _paint_blocks(l: Node2D) -> void:
 	for i in sim.cells.size():
 		var k := sim.cells[i]
 		if k == Weight.FREE or k == Weight.HOLE: continue
+		if k == Weight.PILLAR and not sim.plant.is_empty() and plant.covers(i): continue
 		if k == Weight.PILLAR and not sim.boxes.is_empty() and epic.boxed(i): continue
 		if k == Weight.PILLAR and not sim.tricks.is_empty() and magic.slab(l, i): continue
 		var at := at_cell(i)
@@ -1405,7 +1409,8 @@ func _paint_blocks(l: Node2D) -> void:
 		elif k == Weight.BOILER or k == Weight.LIT: thing(l, TANK_, at, 0, up)
 		else:
 			var kind := B_ if (i * 7 + i / 15 * 3) % 5 < 2 else A_
-			thing(l, kind, at, PI / 2 * ((i * 5 + i / 15) % 4), up, Color.WHITE.darkened(((i * 13) % 7) * 0.022))
+			thing(l, kind, at, 0, up, Color.WHITE.darkened(((i * 13) % 7) * 0.022))
+	if not sim.plant.is_empty(): plant.blocks(l)
 	epic.blocks(l)
 	if sim.chest_hp > 0:                             # чем меньше держит, тем больше трещин
 		var hurt: float = 1.0 - sim.chest_hp / float(sim.rules.chest_hp)
@@ -1414,6 +1419,7 @@ func _paint_blocks(l: Node2D) -> void:
 	l.draw_set_transform(Vector2.ZERO)
 
 func _paint_actors(l: Node2D) -> void:
+	if not sim.plant.is_empty(): plant.moving(l)
 	for i in sim.PLAYERS:
 		var c := sim.cores[i]
 		if _shown(c):
@@ -1986,7 +1992,16 @@ func _paint_walls(l: Node2D) -> void:
 				var fly := fposmod(v.y * 1.6 + n * 0.13, 1.0)
 				put(l, SHARD, at_cell(i) + way * (0.2 + 0.75 * fly), n * 1.7 + fly * 4.0, 0.34 * (1.0 - 0.5 * fly), Color(2.4, 1.15, 0.35, a * (1.0 - fly * fly)))
 				continue
+			if PC: continue
 			put(l, SMOKE, at_cell(i) + Vector2.from_angle(n * 2.4 + i) * (0.52 if PC else 0.16) * grow, n * 2.1 + clock * 1.5, 0.40 + (0.95 if PC else 0.62) * grow, Color(0.90, 0.93, 0.95, a * (0.72 * pow(1.0 - grow, 0.6) if PC else 1.0 - grow)))
+		if PC and int(sim.rules.arena) in [1, 2, 3]:     # клубы печатные, с контуром: пар ни с чем не спутать
+			for pass_ in 3: for n in 7:
+				var grow := fposmod(clock * 1.9 + n / 7.0, 1.0)
+				var on := minf(1.0, a * 1.6) * (1.0 - pow(grow, 3.0))
+				var q := at_cell(i) + Vector2.from_angle(n * 2.4 + i) * 0.62 * sqrt(grow)
+				var r := (0.13 + 0.20 * sin(PI * minf(1.0, grow + 0.15))) * (0.8 + 0.1 * (n % 4))
+				disc(l, atlas, q if pass_ < 2 else q - Vector2(0.04, 0.05), (r + 0.045) * on if pass_ == 0 else r * on if pass_ == 1 else r * 0.80 * on, [INK_, Color("93a0ad"), Color("e9edf0")][pass_])
+			l.draw_set_transform(Vector2.ZERO)
 	for q: Dictionary in junk:                      # летящий кусок брони ближе к зрителю
 		if q.t < 0.55: put(l, q.k, q.p, q.r, 0.93 + 0.5 * sin(PI * q.t / 0.55), q.c)
 	for b: Dictionary in bits:

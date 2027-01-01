@@ -4,12 +4,13 @@ import sys, os, math, random
 OUT=os.path.abspath(sys.argv[1]); HERE=os.path.dirname(os.path.abspath(__file__))
 src=open(HERE+'/../heroes/make/model.py',encoding='utf-8').read().split('\n')
 cut=lambda a:next(i for i,s in enumerate(src) if s.startswith(a))
-PX=int(os.environ.get('PX','220')); CW,CH=18,11
+SHEET=os.environ.get('SHEET')=='1'      # 1: лист станков для игры, иначе показной цех
+PX=int(os.environ.get('PX','220')); CW,CH=(12,9) if SHEET else (18,11); MX,MY=(6,4.5) if SHEET else (25,14.5)
 os.environ.update(W=str(CW*2),EL='82',ZM='0',SPP=os.environ.get('SPP','12'),RES='64')
 sys.argv=['x','x',OUT,'6']
 exec('\n'.join(src[:cut('# ---- общее')]))
 random.seed(7)
-def P(x,y,z=0): return V(((x-25)*2,-(y-14.5)*2,z))
+def P(x,y,z=0): return V(((x-MX)*2,-(y-MY)*2,z))
 def at(c,x,y,z): return c+V((x,y,z))
 def bolts(c,w,h,z,nx,ny,r=.09,m='brass'):
     for i in range(nx):
@@ -59,7 +60,7 @@ def engine(c):                                     # паровая машина
     cyl(at(c,-3.7,.75,1.1),at(c,.1,.75,1.1),.98,'paint',n=56); ball(at(c,-3.7,.75,1.1),.96,'paint',(.45,1,1)); ball(at(c,.1,.75,1.1),.96,'paint',(.45,1,1))
     for x in(-3.3,-2.1,-.9,-.1): tor(at(c,x,.75,1.1),.99,.085,'brass',(0,math.pi/2,0))
     cyl(at(c,-2.7,.75,1.9),at(c,-2.7,.75,2.5),.34,'copper',.30); tor(at(c,-2.7,.75,2.5),.30,.08,'brass'); cyl(at(c,-2.7,.75,2.5),at(c,-2.7,.75,2.54),.2,'dark'); wheel(at(c,-1.5,.75,2.3),.42,'valve',5)
-    cog(at(c,2.35,.05,.55),1.62,16,'steel_','copper',.08); cog(at(c,.25,-1.35,.55),.62,7,'copper','cast',.2)
+    cyl(at(c,2.35,.05,.44),at(c,2.35,.05,.60),.5,'dark') if SHEET else cog(at(c,2.35,.05,.55),1.62,16,'steel_','copper',.08); cog(at(c,.25,-1.35,.55),.62,7,'copper','cast',.2)
     box(at(c,-2.3,-1.35,.85),(2.2,.95,.8),'cast',bev=.12); cyl(at(c,-1.2,-1.35,.95),at(c,.25,-1.35,1.05),.13,'steel_'); bolts(at(c,-2.3,-1.35,0),1.8,.6,1.28,4,2,.07); gauge(at(c,-3.75,-1.5,.44),.36)
 def crate(c,a=0,k=.92,z=0):                        # дощатый ящик в железных углах
     R=lambda x,y:at(c,x*math.cos(a)-y*math.sin(a),x*math.sin(a)+y*math.cos(a),z); s=2*k
@@ -83,12 +84,35 @@ def pipe(pts,r=.19,m='copper'):
         cyl(a,b,r,m); n=max(1,int((b-a).length/2.2)); d=(b-a).normalized(); rot=V((0,0,1)).rotation_difference(d).to_euler()
         for i in range(1,n+1): q=a.lerp(b,(i-.5)/n); cyl(q-d*.12,q+d*.12,r*1.45,'cast')
     for p in pts[1:-1]: ball(p,r*1.35,'cast')
-furnace(P(19,11.0)); belt(P(20.75,10.9),P(28.75,10.9)); press(P(30.3,11.25)); engine(P(19.35,17.45))
-for x in(21.6,23.3,25.1,26.9): ingot(P(x,10.9),'glow' if x<24 else 'ember')
-vent(P(25.5,16.5)); vent(P(22.5,13.5)); vent(P(32.5,14.5))
-pipe([P(20.9,18.3,.66),P(21.9,18.3,.2),P(21.9,17.9,.2),P(25.5,17.9,.2),P(25.5,17.05,.2)]); pipe([P(20.3,11.9,.66),P(20.95,11.9,.2),P(20.95,13.5,.2),P(21.95,13.5,.2)]); pipe([P(31.3,12.2,.66),P(31.9,12.4,.2),P(32.5,12.4,.2),P(32.5,13.95,.2)])
-crate(P(28.5,15.5)); crate(P(28.5,16.5),math.pi/2); crate(P(29.5,16.5)); crate(P(16.9,14.5)); crate(P(23.5,18.9),math.pi/2); barrel(P(31.5,17.5)); barrel(P(32.5,17.55),.84,'rustb'); barrel(P(32.0,18.45),.84)
-barrel(P(24.5,12.5),.84,'rustb'); crate(P(33.3,10.5)); crate(P(27.5,18.9))
+def cargo(c):                                      # груз: два рифлёных контейнера и бочка на поддоне
+    box(at(c,0,0,.1),(5.8,3.8,.2),'plank2',bev=.04)
+    for y,m,x,w in((.95,'paint',-.0,5.5),(-.95,'rustb',-.85,3.8)):
+        box(at(c,x,y,.95),(w,1.74,1.6),m,bev=.06)
+        for i in range(int(w/.42)): box(at(c,x-w/2+.3+i*(w-.6)/(int(w/.42)-1),y,1.78),(.17,1.5,.10),m,bev=.03)
+        for q in(-1,1): box(at(c,x+q*(w/2-.08),y,1.80),(.2,1.8,.16),'cast',bev=.03)
+    barrel(at(c,1.95,-.95,.2),.80,'copper')
+def pump(c):                                       # насос: бак в обручах, вентиль, датчик
+    box(at(c,0,0,.18),(3.9,1.9,.36),'cast',bev=.10); bolts(c,3.6,1.6,.38,5,2,.08)
+    cyl(at(c,-1.25,0,.95),at(c,.85,0,.95),.72,'paint',n=56); ball(at(c,-1.25,0,.95),.70,'paint',(.45,1,1)); ball(at(c,.85,0,.95),.70,'paint',(.45,1,1))
+    for x in(-1.0,-.2,.6): tor(at(c,x,0,.95),.73,.07,'brass',(0,math.pi/2,0))
+    wheel(at(c,-.6,0,1.9),.42,'valve',5); gauge(at(c,1.55,.45,.36),.30); tube([at(c,.9,0,1.5),at(c,1.5,-.1,1.5),at(c,1.55,-.55,1.0),at(c,1.55,-.6,.3)],.15,'copper')
+def warnframe(c):
+    for s in(-1,1):
+        box(at(c,0,s*.86,.14),(1.96,.24,.10),'warn',bev=.03); box(at(c,s*.86,0,.14),(.24,1.5,.10),'warn',bev=.03)
+        for i in range(5): box(at(c,(i-2)*.38,s*.86,.20),(.16,.24,.03),'dark',(0,0,-.6),0); box(at(c,s*.86,(i-2)*.38,.20),(.24,.16,.03),'dark',(0,0,-.6),0)
+def safe(c):                                       # кованый ящик: сплошное железо, латунный замок
+    box(at(c,0,0,.6),(1.84,1.84,1.2),'cast',bev=.10); box(at(c,0,0,1.24),(1.3,1.3,.12),'steel_',bev=.05); bolts(c,1.6,1.6,1.24,3,3,.10)
+    box(at(c,0,0,1.38),(.62,.50,.16),'brass',bev=.06); box(at(c,0,-.04,1.48),(.12,.24,.03),'dark',bev=.0)
+if SHEET:                                          # место на листе в клетках, середина вещи; те же числа в weight/plant.gd
+    furnace(P(1.85,1.60)); engine(P(5.95,1.45)); cargo(P(10.2,1.3)); press(P(1.85,5.0)); pump(P(4.9,4.1))
+    cog(P(7.5,4.3,.55),1.62,16,'steel_','copper',.08); crate(P(9.5,3.6)); crate(P(11.0,3.6),math.pi/2); barrel(P(9.5,5.1)); safe(P(11.0,5.1)); warnframe(P(4.4,6.0))
+else:
+    furnace(P(19,11.0)); belt(P(20.75,10.9),P(28.75,10.9)); press(P(30.3,11.25)); engine(P(19.35,17.45))
+    for x in(21.6,23.3,25.1,26.9): ingot(P(x,10.9),'glow' if x<24 else 'ember')
+    vent(P(25.5,16.5)); vent(P(22.5,13.5)); vent(P(32.5,14.5))
+    pipe([P(20.9,18.3,.66),P(21.9,18.3,.2),P(21.9,17.9,.2),P(25.5,17.9,.2),P(25.5,17.05,.2)]); pipe([P(20.3,11.9,.66),P(20.95,11.9,.2),P(20.95,13.5,.2),P(21.95,13.5,.2)]); pipe([P(31.3,12.2,.66),P(31.9,12.4,.2),P(32.5,12.4,.2),P(32.5,13.95,.2)])
+    crate(P(28.5,15.5)); crate(P(28.5,16.5),math.pi/2); crate(P(29.5,16.5)); crate(P(16.9,14.5)); crate(P(23.5,18.9),math.pi/2); barrel(P(31.5,17.5)); barrel(P(32.5,17.55),.84,'rustb'); barrel(P(32.0,18.45),.84)
+    barrel(P(24.5,12.5),.84,'rustb'); crate(P(33.3,10.5)); crate(P(27.5,18.9))
 WHO='scene'; FAM='scene'
 tail='\n'.join(src[cut('root=bpy'):]).replace("r.resolution_x=r.resolution_y=int(os.environ.get('RES','704'))","r.resolution_x=CW*PX; r.resolution_y=CH*PX")
 exec(tail)

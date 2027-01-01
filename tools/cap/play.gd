@@ -2,6 +2,7 @@ extends SceneTree
 ## play.gd папка имя арена кто тики(через запятую) : настоящий бой ботов, кадры
 func _initialize() -> void:
 	var u := OS.get_cmdline_user_args()
+	WeightView.PC = true
 	var g: Node = load("res://weight/main.tscn").instantiate()
 	g.opt = {"arena": u[2], "seed": "40"}
 	root.add_child(g)

@@ -199,7 +199,19 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	check(menu.size == size, "неверный размер")
 	if not layout("home"): return
 	await reach()
-	check(has("drill") == (book.is_empty()), "строка про разминку только новичку")
+	if book.is_empty():                   # новичок: сперва урок, потом первый зал кампании, и только потом бои за очки
+		check(game.ladder.raw() and not game.ladder.ranked(), "новичка не ведут в первый урок")
+		game.ladder.drill = true
+		await redraw()
+		if not layout("home"): return
+		await reach()
+		await tap("fight")
+		if not layout("campaign"): return
+		await reach()
+		menu.open("home")
+		game.ladder.deep = 1
+		await redraw()
+		if not layout("home"): return
 	# режимы: выбранный сразу печатается на главном листе
 	for n in WeightMenu.MODES.size():
 		await tap("modes")

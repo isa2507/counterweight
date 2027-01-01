@@ -1121,13 +1121,13 @@ func _campaign() -> void:
 	page.wear = {"hero": Heroes.LADLE, "ball": Heroes.LADLE}
 	_sections("campaign")
 	_text(DELA, Vector2(X0, BAR + 46), "КОТЕЛЬНАЯ", 58, pal.big, 1, X1 - X0)
-	_text(SOFIA, Vector2(X0, BAR + 92), ("" if ladder.ranked() else "Первый зал откроет бои за очки. ") + "Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL, 23, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, BAR + 92), "Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL, 23, ink, 1, X1 - X0)
 	_rooms(BAR + 116.0, BY - 74.0, ladder.deep, -1)
 	_rule(BY - 64.0, 2.0)
 	var won := ladder.sunk > 0
 	_text(SOFIA, Vector2(X0, BY - 34), "Побед: %d. За каждую %s" % [ladder.sunk, WeightSkins.coins(WeightLadder.SUNK_NEXT)] if won else "За первую победу ядро «Ковш» и %s" % WeightSkins.coins(WeightLadder.SUNK_FIRST), 24, ink, 1, X1 - X0 - 90)
 	Heroes.shot(self, Heroes.LADLE, Vector2(X1 - 34, BY - 34), 29.0)
-	_buttons(["ПЕРВЫЙ УРОК" if ladder.raw() else "СПУСТИТЬСЯ", "descent"])
+	_buttons(["ПЕРВЫЙ УРОК" if ladder.raw() else "СПУСТИТЬСЯ" if ladder.ranked() else "Пройди первый зал - откроются бои за очки. Всего залов четыре, жизнь одна", "descent"])
 
 func _rooms(y0: float, y1: float, passed: int, fell: int) -> void:
 	var h := (y1 - y0) / 4.0

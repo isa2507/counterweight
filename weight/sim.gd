@@ -212,6 +212,7 @@ const HUGE := {
 const HUGE_ARENAS: Array = preload("res://weight/fields.gd").HUGE
 const HUGE_STARTS: Array[Vector2i] = [Vector2i(13, 1), Vector2i(2, 5)]      # по борту между соседями всюду по 12 клеток
 const LARGE_STARTS: Array[Vector2i] = [Vector2i(6, 0), Vector2i(0, 2)]      # в четверти; по борту между соседями всюду по 8 клеток
+const PLANT_SIZE := [Vector2i(3, 3), Vector2i(4, 2), Vector2i(3, 2), Vector2i(3, 3), Vector2i(2, 1)]      # печь, паровая машина, груз, молот, насос
 const LARGE_ARENAS := [
 	[
 		[
@@ -554,6 +555,7 @@ var grates := {}              # клетка -> 0 или 1: половина р�
 var ice := {}                 # клетка -> true: здесь скользят
 var woken := {}               # ловушка -> тик, когда на неё наступили (правило trap)
 var forges := {}              # ремонтная плита -> тик, с которого она снова горячая
+var plant := []               # станки цеха: [вид, x, y] левой верхней клетки; каждая их клетка - колонна
 var plate := -1               # какая из них горит сейчас (правило plates)
 var plate_at := 0             # и когда загорится следующая
 const NEVER := 1 << 30
@@ -806,6 +808,18 @@ func _build_large() -> void:
 				if sign_ == "~": ice[i] = true
 				if sign_ == "R" and int(rules.reap) == 0: forges[i] = 0 if rules.plates.is_empty() else NEVER
 	if not rules.plates.is_empty(): plate_at = rules.plates[0]
+	if huge and pc:
+		for q: Array in preload("res://weight/fields.gd").PLANT[int(rules.arena)][map]:
+			var z: Vector2i = PLANT_SIZE[q[0]]
+			for x: int in [q[1], W - q[1] - z.x]:
+				for y: int in [q[2], H - q[2] - z.y]: stand([q[0], x, y])
+		for q: Array in plant:                      # вокруг станка проход: станки стоят вместо ящиков, а не вдобавок
+			var near := Rect2i(Vector2i(q[1], q[2]), PLANT_SIZE[q[0]]).grow(1).intersection(Rect2i(0, 0, W, H))
+			for y in range(near.position.y, near.end.y): for x in range(near.position.x, near.end.x):
+				if cells[y * W + x] == IRON or cells[y * W + x] == CRATE: cells[y * W + x] = FREE
+		var still := func(v: Vector2i) -> bool: return cells[v.y * W + v.x] == IRON or cells[v.y * W + v.x] == CRATE
+		hard = hard.filter(still)
+		soft = soft.filter(still)
 	_shuffle(hard)
 	_shuffle(soft)
 	if not rules.items: return
@@ -813,6 +827,17 @@ func _build_large() -> void:
 	var spots := hard.slice(0, 5) + soft
 	for i in mini(mini(what.size(), int(rules.riches)), spots.size()):
 		for q: Vector2i in mirrors(spots[i]): loot[q.y * W + q.x] = what[i]
+
+## Ставит станок: под ним колонны, ящиков и ловушек больше нет.
+func stand(q: Array) -> void:
+	if plant.has(q): return
+	plant.append(q)
+	var z: Vector2i = PLANT_SIZE[q[0]]
+	for y in range(q[2], q[2] + z.y): for x in range(q[1], q[1] + z.x):
+		var i := y * W + x
+		cells[i] = PILLAR
+		for d: Dictionary in [loot, grates, forges, ice]: d.erase(i)
+	changed += 1
 
 # ---------- числа ----------
 static func co(a: int) -> int: return SIN[(a + Q) & (N - 1)]
