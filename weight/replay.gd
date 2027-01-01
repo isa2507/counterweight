@@ -2,8 +2,8 @@ class_name WeightReplay
 extends RefCounted
 ## Local single-match review. Only actual per-tick commands enter this tape;
 ## replay never re-runs bots, saves progress or modifies the live simulation.
-## 5 bytes per player per simulation tick; at 330s and 8 players ≈790 KB.
-const STRIDE := 5
+## 6 bytes per player per simulation tick; at 330s and 8 players ≈950 KB.
+const STRIDE := 6
 const LIMIT := 60*420
 # In-memory exact states every six seconds. Playback still uses original input;
 # checkpointing prevents a long match from taking seconds to jump near its end.
@@ -59,9 +59,10 @@ func capture(inp:Array,events:Array,sim:Weight=null)->void:
 			invalid=true;return
 		data.append(x+127)
 		data.append(y+127)
-		data.append(int(bool(f[2])) | (int(bool(f[4]))<<1) | (int(bool(f[5]))<<2) | (int(bool(f[6]))<<3) | (int(f.size()>7 and f[7]>0)<<4) | (int(int(f[4])==2)<<5))      # пятый бит - толчок щитом
+		data.append(int(bool(f[2])) | (int(bool(f[4]))<<1) | (int(bool(f[5]))<<2) | (int(bool(f[6]))<<3) | (int(f.size()>7 and f[7]>0)<<4) | (int(int(f[4])==2)<<5) | (int(f.size()>7 and int(f[7])==2)<<6))      # пятый бит - толчок щитом, шестой - ложная способность
 		data.append(a & 255)
 		data.append(a>>8)
+		data.append(clampi(int(f[8]),0,255) if f.size()>8 else 0)
 	var tick:=count()
 	if sim!=null and tick%CHECKPOINT==0 and sim.tick==tick:
 		checkpoints.append({"at":tick,"sim":_dump(sim,sim_fields),"players":sim.players.map(func(p):return _dump(p,player_fields)),"cores":sim.cores.map(func(c):return _dump(c,core_fields))})
@@ -82,7 +83,7 @@ func commands(at:int)->Array:
 	for n in players:
 		var flags:=int(data[i+2])
 		var a:=int(data[i+3])+(int(data[i+4])<<8)-2
-		out.append([int(data[i])-127,int(data[i+1])-127,flags&1,a,((flags>>1)&1)*(1+((flags>>5)&1)),(flags>>2)&1,(flags>>3)&1,(flags>>4)&1])
+		out.append([int(data[i])-127,int(data[i+1])-127,flags&1,a,((flags>>1)&1)*(1+((flags>>5)&1)),(flags>>2)&1,(flags>>3)&1,((flags>>4)&1)*(1+((flags>>6)&1)),int(data[i+5])])
 		i+=STRIDE
 	return out
 

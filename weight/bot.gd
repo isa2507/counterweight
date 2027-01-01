@@ -228,7 +228,7 @@ func think(sim: Weight) -> Array:
 	var eyes := aim
 	if pc and p.core < 0 and not press and grab == 0 and p.grab == 0: eyes = _look(sim, p, foe, go)
 	if trick and (not Trick.loads(p.trick) or sim.cores[me].state == Weight.HOME) or p.casting > 0: eyes = trick_aim
-	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash, int(trick)]
+	return [int(go.x * 100), int(go.y * 100), int(press), eyes, grab, int(jump), dash, int(trick) * (2 if trick_lie else 1), trick_far]
 
 # ---------- щит: толчок и обман ----------
 var lie_till := 0             # показывает ложный замах
@@ -278,6 +278,8 @@ func _crate_shot(sim: Weight, p: Weight.Player, foe: Weight.Player) -> bool:
 # ---------- способности ----------
 var trick_at := 0             # раньше этого о своей способности не думает
 var trick_aim := 0
+var trick_far := 0           # и как далеко бросает под курсор, в полклетках по 2000
+var trick_lie := false       # нажал понарошку
 var _said := {}               # решения, принятые один раз: поймёт ли двойника, заметит ли капкан, успеет ли от крюка
 var _slip_way := Vector2.ZERO
 
@@ -303,6 +305,16 @@ func _slip(sim: Weight, p: Weight.Player) -> int:
 		var w := Vector2(c.x - o.x, c.y - o.y).normalized()
 		_slip_way = w.orthogonal() * (1.0 if w.cross(Vector2(p.x - o.x, p.y - o.y)) >= 0 else -1.0)
 		return 1
+	for o in sim.players:                          # бежит схватить; ложный замах от настоящего не отличить
+		if o.id == me or not o.alive or o.load_ >= 0 or not (o.rush > 0 or o.casting > 0 and o.casting < 5 and o.trick in [Trick.CARRY, Trick.HOOK, Trick.LINK]): continue
+		var v := Vector2.from_angle(o.cast_a * TAU / Weight.N)
+		var d := Vector2(p.x - o.x, p.y - o.y)
+		if d.dot(v) < 0 or d.dot(v) > (26000 if o.trick == Trick.CARRY else 56000) or absf(d.cross(v)) > 8000: continue
+		if not _once("c%d:%d:%d" % [o.id, o.uses, int(o.sham)], (0.15 + 0.55 * skill) if o.rush > 0 else 0.05 + 0.25 * skill): continue
+		trick_aim = Weight.angle(o.x - p.x, o.y - p.y)
+		_slip_way = v.orthogonal() * (1.0 if v.cross(d) < 0 else -1.0)
+		if sim.can_dash(p): return 1
+		if p.core < 0 and p.grab_cd == 0 and p.open == 0 and p.pull == 0: return 2
 	for q: Dictionary in sim.tricks:
 		if not int(q.k) in [Trick.HOOK, Trick.LINK, Trick.TRIPLE] or int(q.by) == me or q.has("to"): continue
 		if int(q.t) + int(Trick.CAST.get(int(q.k), 0)) < react: continue
@@ -322,7 +334,7 @@ func _hook_aim(sim: Weight, p: Weight.Player, foe: Weight.Player) -> int:
 	var state := _state(sim, foe)
 	var to := _position(sim, foe)
 	var v := Vector2(state[SVX], state[SVY]) * clampf(skill * 1.1, 0, 1)
-	var speed_ := float(Weight.per(Trick.DART[p.trick] if Trick.DART.has(p.trick) else Trick.FLY_[p.trick]))
+	var speed_ := float(Weight.per(Trick.DART[p.trick]) if Trick.DART.has(p.trick) else Trick.RUSH_V if p.trick == Trick.CARRY else 3000 if Trick.TOSS.has(p.trick) else Weight.per(Trick.FLY_[p.trick]))
 	var t := p.casting + to.distance_to(Vector2(p.x, p.y)) / speed_
 	var d := _project(sim, to, v, t) - Vector2(p.x, p.y)
 	return (Weight.angle(int(d.x), int(d.y)) + int(miss * 0.6)) & (Weight.N - 1)
@@ -330,11 +342,37 @@ func _hook_aim(sim: Weight, p: Weight.Player, foe: Weight.Player) -> int:
 func _clear(sim: Weight, p: Weight.Player, to: Vector2) -> bool:
 	return sim.cast(p.x, p.y, int(to.x) - p.x, int(to.y) - p.y).x > Weight.T1
 
+## Метка, заряд и первый люк ждут второго нажатия.
+func _second(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core, q: Dictionary) -> bool:
+	if sim.tick < trick_at: return false
+	trick_at = sim.tick + 4
+	match p.trick:
+		Trick.CHARGE:
+			for o in sim.players:
+				var at := _position(sim, o)
+				if o.alive and o.id != me and o.safe == 0 and at.distance_to(Vector2(q.x, q.y)) < Trick.CHARGE_R - 3000: return rng.randf() < 0.12 + 0.5 * skill
+		Trick.MARK:
+			trick_aim = p.face
+			var eta := _impact(p, c, Weight.CR + Weight.PR) if c != null and c.hits() else -1.0
+			if hot.has(sim.cell(q.x, q.y)) or Vector2(p.x - q.x, p.y - q.y).length() < 12000: return false
+			if eta >= 0.0 and eta < 14.0: return rng.randf() < 0.15 + 0.5 * skill
+			return sim.cores[me].state != Weight.HOME and sim.cores[me].state != Weight.HOLD and q.t > 40 and rng.randf() < 0.10
+		Trick.HATCH:
+			if foe == null: return false
+			var to := _position(sim, foe)
+			trick_aim = Weight.angle(int(to.x) - p.x, int(to.y) - p.y)
+			trick_far = int(to.distance_to(Vector2(p.x, p.y)) / 2000)
+			return rng.randf() < 0.2
+	return false
+
 ## Пора ли нажать. Смотрит только на то, что видно на экране; думает несколько раз в секунду.
 func _ability(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core) -> bool:
+	trick_lie = false
 	if p.casting > 0:
-		if foe != null and (Trick.DART.has(p.trick) or Trick.loads(p.trick)): trick_aim = _hook_aim(sim, p, foe)
+		if foe != null and (Trick.DART.has(p.trick) or Trick.loads(p.trick) or p.trick == Trick.CARRY): trick_aim = _hook_aim(sim, p, foe)
 		return false
+	var mark: Dictionary = Trick.again(sim, p)
+	if not mark.is_empty(): return _second(sim, p, foe, c, mark)
 	if not Trick.can(sim, p): return false
 	if p.trick == Trick.MIRROR:                    # решает один раз на бросок, а нажимает с ошибкой по времени
 		if c == null or not c.hits(): return false
@@ -401,6 +439,55 @@ func _ability(sim: Weight, p: Weight.Player, foe: Weight.Player, c: Weight.Core)
 					if q.id != me and q.alive and q.safe <= soon and q.dash == 0 and Trick._gap(p.x, p.y, own.x + own.vx * go_, own.y + own.vy * go_, q.x + q.vx * soon, q.y + q.vy * soon) < Trick.ZAP_R + 1500: on += 1
 			if on > 0: luck = 0.15 + 0.75 * skill
 			trick_aim = p.face
+		Trick.DRILL:                                    # враг спрятался за ящиком или колонной
+			if ready and d < 46000: luck = 0.04 if _clear(sim, p, to) else 0.30
+		Trick.MAGNET:
+			if not full and d < 42000:
+				luck = 0.35 if stuck else 0.14 if d > 18000 else 0.04
+				trick_aim = Weight.angle(int(to.x) - p.x, int(to.y) - p.y)
+				trick_far = int(d / 2000)
+		Trick.TAR:
+			if not full and d < 45000:
+				luck = 0.30 if stuck else 0.12
+				trick_aim = _hook_aim(sim, p, foe)
+				trick_far = int(d / 2000)
+		Trick.CHARGE:
+			if not full and d < 45000 and d > 12000:
+				luck = 0.14
+				var past := at + (to - at) * (1.0 + 9000.0 / d)      # за спину: толкнёт к себе под удар
+				trick_aim = Weight.angle(int(past.x) - p.x, int(past.y) - p.y)
+				trick_far = int((d + 9000.0) / 2000)
+		Trick.VEIL:
+			if c != null and heavy_ and not full and Vector2(c.x, c.y).distance_to(at) > 25000 and (eta < 0.0 or eta > 10.0):
+				luck = 0.15 + 0.35 * skill
+				trick_aim = Weight.angle(c.x - p.x, c.y - p.y)
+		Trick.MARK:
+			if d < 46000 and p.hp > 1 and (eta < 0.0 or eta > 25.0): luck = 0.10
+			trick_aim = p.face
+		Trick.CARRY:
+			if not full and d < 27000 and _clear(sim, p, to):
+				var w := (to - at) / d * 42000.0         # за спиной у врага стена
+				var wall := sim.cast(int(to.x), int(to.y), int(w.x), int(w.y)).x <= Weight.T1
+				luck = (0.55 if stuck or foe.bare > 0 else 0.10) * (1.0 if wall else 0.3)
+				trick_aim = _hook_aim(sim, p, foe)
+		Trick.KICK:
+			var ball_ := Trick.lying(sim, p)
+			if ball_ != null and not full and d < 60000:
+				var v := to - Vector2(ball_.x, ball_.y)
+				if sim.cast(ball_.x, ball_.y, int(v.x), int(v.y)).x > Weight.T1: luck = 0.55 if stuck else 0.22
+				trick_aim = (Weight.angle(int(v.x + state[SVX] * v.length() / 1000.0 * skill), int(v.y + state[SVY] * v.length() / 1000.0 * skill)) + int(miss * 0.6)) & (Weight.N - 1)
+		Trick.ICE:
+			if not full and d < 46000:
+				var w := (to - at) / maxf(1.0, d) * 60000.0
+				luck = 0.16 if ready and sim.cast(int(to.x), int(to.y), int(w.x), int(w.y)).x <= Weight.T1 else 0.02
+				trick_aim = Weight.angle(int(to.x) - p.x, int(to.y) - p.y)
+		Trick.HATCH:
+			if not full and d < 60000:
+				luck = 0.08
+				trick_aim = (Weight.angle(int(to.x) - p.x, int(to.y) - p.y) + Weight.N / 2) & (Weight.N - 1)
+				trick_far = 8
+	if luck > 0.0 and skill >= 0.6 and foe != null and d < 45000 and p.uses > 0 and not full and rng.randf() < 0.01: trick_lie = true      # опытный иногда только пугает
+	if trick_lie: return true
 	if rng.randf() >= luck: return false
 	if Trick.loads(p.trick):
 		sleep = 0
@@ -722,7 +809,8 @@ func _danger(sim: Weight) -> void:
 	for e: Dictionary in sim.drops: hot[e.c] = true
 	for q: Dictionary in sim.tricks:                # чужой капкан чуть заметен: опытный обходит
 		if int(q.k) == Trick.SNARE and int(q.by) != me and _once(_name(sim, q), 0.15 + 0.55 * skill): hot[sim.cell(q.x, q.y)] = true
-		elif int(q.k) == Trick.FLAME and int(q.by) != me and _once(_name(sim, q), 0.45 + 0.5 * skill): _spread(sim, Vector2(q.x, q.y), 11000.0)
+		elif int(q.k) == Trick.FLAME and int(q.by) != me and _once(_name(sim, q), 0.45 + 0.5 * skill): _spread(sim, Vector2(q.x, q.y), float(q.get("r", 6500)) + 4500.0)
+		elif int(q.k) in [Trick.TAR, Trick.CHARGE, Trick.MAGNET] and int(q.by) != me and _once(_name(sim, q), 0.20 + 0.6 * skill): _spread(sim, Vector2(q.x, q.y), {Trick.TAR: 15000.0, Trick.CHARGE: 22000.0, Trick.MAGNET: 12000.0}[int(q.k)])
 	if sim.omen != null: _beware(sim)
 	if sim.giant != null: _shun(sim)
 	elif sim.coming() >= 0 and sim.coming() < 200: _spread(sim, Vector2(sim.mid(sim.HUB)), 34000)

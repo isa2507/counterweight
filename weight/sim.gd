@@ -447,6 +447,13 @@ class Player:
 	var cast_a := 0
 	var armed := 0            # следующий бросок особый, столько ещё ждёт
 	var mirror := 0           # столько ещё держится зеркало
+	var cast_d := 0           # как далеко бросает под курсор
+	var lie := false          # нажатие было ложным
+	var sham := false         # и этот замах тоже
+	var rush := 0             # захват: столько ещё бежит
+	var load_ := -1           # кого несёт
+	var borne := 0            # несут меня
+	var trick_slow := false   # вязнет в смоле
 	var tug := 0              # крюк тянет
 	var tugger := -1          # сам себя - цепь гарпуна за стену
 	var tug_x := 0
@@ -515,13 +522,15 @@ class Core:
 	var cast := 1             # с какой силой брошено
 	var big := false          # ядро великана: крупнее, тяжелее, медленнее
 	var trick := -1           # брошено способностью
+	var hang := 0             # висит в завесе: столько ещё не летит и не бьёт
+	var hop := false          # этим броском уже прошло сквозь люк
 	var pace := 0             # своя скорость полёта: у особых бросков и отражённых зеркалом; 0 - по силе
 	var scored := false       # уже во что-то попало
 	var hurt := []            # кого уже задел этим возвратом
 	var broke := 0
 
 	func live() -> bool: return state == HOLD or state == FLY or state == BACK      # раскалено
-	func hits() -> bool: return state == FLY or state == BACK
+	func hits() -> bool: return state == FLY and hang == 0 or state == BACK
 	func weight() -> int: return power + int(big)
 
 var rules := RULES.duplicate(true)
@@ -543,6 +552,7 @@ const GIANT := 1 << 30        # его бит в Core.watched
 var giant: Giant = null       # железный великан, пока он на поле
 var tricks: Array = []        # способности на поле, см. Trick
 const BANKER := 9             # черта ядра: рикошет, отскакивает от всего
+const DRILLER := 10            # пробойник: летит сквозь всё, кроме борта
 var blasts: Array = []        # {cells, t, by}
 var items: Array = []         # {x, y, kind, t}
 var drops: Array = []         # подвоз в воздухе: {c, kind, loot, t}
@@ -898,7 +908,7 @@ func reach(p: Player, power := 0) -> int:
 	return int(rules.range[p.up[CHAIN]]) * int(rules.far[power - 1]) / 100
 
 ## Как перековка меняет бросок этой силы. Быстрый тап её не тратит.
-func mark(p: Player, power: int) -> int: return BANKER if p.armed > 0 and p.trick == Trick.BANK else -1 if p.armed > 0 else p.forge if power > 1 and (p.forge == HEAT or p.forge == CHAIN) else -1
+func mark(p: Player, power: int) -> int: return BANKER if p.armed > 0 and p.trick == Trick.BANK else DRILLER if p.armed > 0 and p.trick == Trick.DRILL else -1 if p.armed > 0 else p.forge if power > 1 and (p.forge == HEAT or p.forge == CHAIN) else -1
 
 ## Прицел бойца: путь ядра с его цепью и перековкой.
 func lane(p: Player, a: int, power: int) -> Dictionary: return path(p.x, p.y, a, 1 if p.armed > 0 else power, reach(p, power), 0, 0, mark(p, power), p.titan > 0 and p.armed == 0)
@@ -914,13 +924,17 @@ func heat_rate() -> int:
 ## Горячее не бывает.
 func cap() -> int: return maxi(FULL, int(rules.steps[2]))
 
-func _bounces(trait_: int) -> int: return Trick.BANKS if trait_ == BANKER else 0 if trait_ == HEAT else int(rules.bounces) + int(trait_ == CHAIN)
+func _bounces(trait_: int) -> int: return Trick.BANKS if trait_ == BANKER else 0 if trait_ == HEAT or trait_ == DRILLER else int(rules.bounces) + int(trait_ == CHAIN)
 
 ## Куда улетит ядро: {pts, crates}. Тот же расчёт, что и в полёте. Каждый ящик забирает единицу силы.
 func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts := 0, trait_ := -1, big := false) -> Dictionary:
+	var from_ := a
+	var power0 := power
+	var bounced0 := bounced
+	var posts0 := posts
 	var pts := PackedVector2Array([Vector2(x, y)])
 	var springs: Array[int] = []
-	var skip := {}
+	var skip := whole().duplicate() if trait_ == DRILLER else {}
 	var dent := -1
 	var dx := co(a) * length / ONE
 	var dy := si(a) * length / ONE
@@ -958,7 +972,22 @@ func path(x: int, y: int, a: int, power: int, length: int, bounced := 0, posts :
 		elif h.y == 0: dx = -dx
 		else: dy = -dy
 	pts.append(Vector2(x, y))
-	return {"pts": pts, "springs": springs, "crates": skip.keys(), "power": power, "dent": dent}
+	var out := {"pts": pts, "springs": springs, "crates": [] if trait_ == DRILLER else skip.keys(), "power": power, "dent": dent}
+	if threading or tricks.is_empty(): return out
+	var door := Trick.through(self, pts, length)
+	if door.is_empty(): return out
+	threading = true                                # дорожка кончается в люке, дальше идёт из другого
+	out = path(int(pts[0].x), int(pts[0].y), from_, power0, int(door.gone), bounced0, posts0, trait_, big)
+	out["then"] = path(door.to.x, door.to.y, door.a, maxi(1, int(out.power)), int(door.left), 0, 0, trait_, big).pts
+	threading = false
+	return out
+
+var threading := false
+var all_ := {}
+## Все клетки: пробойнику ни одна не помеха.
+func whole() -> Dictionary:
+	if all_.is_empty(): for i in cells.size(): all_[i] = true
+	return all_
 
 # ---------- ход матча ----------
 func step(inp: Array) -> void:
@@ -1175,6 +1204,7 @@ func _fighter(p: Player, inp: Array) -> void:
 		p.titan -= 1
 		if p.titan == 0: events.append({"e": "titan_off", "p": p.id, "x": p.x, "y": p.y})
 	Trick.tick(self, p, inp)
+	p.trick_slow = not tricks.is_empty() and Trick.sticky(self, p)
 	var own := cores[p.id]
 	var held: bool = inp[2] > 0
 	var loose: bool = p.down and not held
@@ -1249,6 +1279,7 @@ func _fighter(p: Player, inp: Array) -> void:
 	if p.open > 0: pace = mini(pace, int(rules.open_walk))
 	if p.tired > 0: pace = mini(pace, int(rules.tire_walk))
 	if p.casting > 0: pace = mini(pace, 40)
+	if p.trick_slow: pace = mini(pace, Trick.TAR_WALK)
 	if p.snared > 0: pace = 0
 	if p.titan > 0: pace = pace * int(rules.titan[2]) / 100
 	v = v * pace / 100
@@ -1287,7 +1318,7 @@ func _run(p: Player, dx: int, dy: int, led: bool) -> void:
 	if p.ix != 0 or p.iy != 0: _walk(p, p.ix / 16, p.iy / 16)
 
 # ---------- рывок ----------
-func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0 and p.snared == 0 and p.tug == 0 and p.casting == 0
+func can_dash(p: Player) -> bool: return p.alive and p.dash_cd == 0 and p.dash == 0 and p.open == 0 and p.pull == 0 and p.tied == 0 and p.grab == 0 and p.fall == 0 and p.snared == 0 and p.tug == 0 and p.casting == 0 and p.borne == 0 and p.rush == 0
 
 ## Короткий бросок телом: пока летишь, ядра проходят сквозь, и гасит то, что несёт после удара.
 func _dash(p: Player, a: int) -> void:
@@ -1317,7 +1348,7 @@ func _rush(p: Player) -> void:
 	var gone := Vector2i(p.x, p.y)
 	for s in 2:
 		if p.ramming: _smash(p, p.x + p.dx / 2, p.y + p.dy / 2)
-		_walk(p, p.dx / 2, p.dy / 2)
+		_walk(p, p.dx / (4 if p.trick_slow else 2), p.dy / (4 if p.trick_slow else 2))
 	if p.ramming: _barge(p)
 	_trip(p, gone.x, gone.y)
 	if p.dash == 0: p.ramming = false
@@ -1634,6 +1665,7 @@ func _yank(p: Player, c: Core) -> void:
 		events.append({"e": "tire", "p": p.id, "x": p.x, "y": p.y})
 	c.trick = -1
 	c.pace = 0
+	c.hang = 0
 	c.state = BACK
 	c.power = 1
 	c.watched = 0
@@ -1784,6 +1816,8 @@ func _throw(p: Player, slip: bool) -> void:
 	c.watched = 0
 	c.born = tick
 	c.trick = -1
+	c.hang = 0
+	c.hop = false
 	if p.armed > 0 and c.id == p.id: Trick.load_(self, p, c)
 	c.pace = int(Trick.FLY_.get(c.trick, 0))
 	_speed(c, int(c.pace if c.pace > 0 else rules.fly[c.power - 1]) * heft(c) / 100)
@@ -1795,7 +1829,7 @@ func _throw(p: Player, slip: bool) -> void:
 	p.throws += 1
 	p.top = maxi(p.top, c.power)
 	events.append({"e": "throw", "p": p.id, "c": c.id, "x": c.x, "y": c.y, "a": c.ang, "power": c.power, "slip": slip, "counter": counter_})
-	if c.trait_ >= 0 and c.trait_ != BANKER and c.id == p.id: _spend(p)
+	if c.trait_ >= 0 and c.trait_ != BANKER and c.trait_ != DRILLER and c.id == p.id: _spend(p)
 
 func _speed(c: Core, v: int) -> void:
 	c.vx = co(c.ang) * per(v) / ONE
@@ -2085,13 +2119,19 @@ func _light(i: int, fuse: int, by: int) -> void:
 
 ## Удар о ящик съедает единицу силы, о колонну или борт - один отскок, котёл поджигается.
 func _fly(c: Core) -> void:
+	if c.hang > 0:                                 # завеса держит
+		c.hang -= 1
+		c.vx = 0
+		c.vy = 0
+		return
 	var v: int = per(speed_of(c)) * (rules.kick if c.posts > 0 else 100) / 100 * heft(c) / 100
 	var d := mini(v, c.left)
 	var dx := co(c.ang) * d / ONE
 	var dy := si(c.ang) * d / ONE
 	c.left -= d
+	var skip := whole() if c.trait_ == DRILLER else {}
 	for n in 6:
-		var h := cast(c.x, c.y, dx, dy)
+		var h := cast(c.x, c.y, dx, dy, skip)
 		if h.x > T1:
 			c.x += dx
 			c.y += dy
@@ -2192,6 +2232,8 @@ func _burst(c: Core) -> void:
 func _land(c: Core, stuck := 0) -> void:
 	if c.trick == Trick.SWAP: Trick.miss(self, players[c.id], Trick.SWAP)      # рокировка ни в кого не попала
 	c.trick = -1
+	c.hang = 0
+	c.pace = 0
 	c.counter = false
 	events.append({"e": "land", "c": c.id, "x": c.x, "y": c.y})
 	c.state = LIE
@@ -2204,6 +2246,7 @@ func _land(c: Core, stuck := 0) -> void:
 
 ## Цепь рвёт ядро назад, быстро и безвредно.
 func _snap(c: Core) -> void:
+	c.hang = 0
 	c.state = DRAG
 	c.trick = -1
 	c.snap = true
@@ -2363,6 +2406,10 @@ func _hit(p: Player, by: int, dmg: int, how: String, dx: int, dy: int, x: int, y
 	if rules.block: p.grab = 0
 	p.hook = false
 	p.casting = 0
+	p.sham = false
+	p.rush = 0
+	p.load_ = -1
+	p.borne = 0
 	p.recover = 0
 	var pay: bool = p.tied > 0 and how in ["fly", "back", "burst", "ram"]
 	p.tied = 0
