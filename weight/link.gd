@@ -12,7 +12,10 @@ const WIRE := 6                       # байт на ход
 const MARK := 30                      # раз в столько шагов сверяется след
 const QUIET := 9000                   # мс тишины: связь потеряна
 enum { OFF, HOST, SEEK, READY, LOST }
-enum { ASK = 1, INFO, MOVES, BYE }
+enum { ASK = 1, INFO, MOVES, BYE, JIG }
+var their_jig := -1                   # друг начал танец: бой его не знает, это только вид
+var _jigs := 0                        # который мой танец и последний услышанный
+var _jig_heard := 0
 
 var state := OFF
 var why := ""                         # почему не вышло, словами для экрана
@@ -153,13 +156,25 @@ func _take(b: PackedByteArray, from: String, port: int) -> void:
 			deal = {"seed": clampi(a[6], 0, 999999), "arena": clampi(a[7], 0, WeightLadder.ARENAS.size() - 1), "map": clampi(a[8], 0, 9999)}
 			theirs = _who(a)
 			bout = a[9]
+	elif a[0] == JIG and a.size() == 4 and state == READY and a[1] == _key and from == _to and port == _port:
+		if a[2] <= _jig_heard: return
+		_jig_heard = a[2]
+		their_jig = clampi(a[3], 0, Dance.NAMES.size() - 1)
 	elif a[0] == BYE and state == READY and a[1] == _key and from == _to and port == _port: _fail("Друг вышел")
+
+## Пакет может потеряться, поэтому три подряд: повтор узнают по номеру.
+func jig(kind: int) -> void:
+	_jigs += 1
+	for n in 3: _send(_pack([JIG, _key, _jigs, kind]))
 
 func _meet(from: String, port: int, a: PackedInt64Array) -> void:
 	_to = from
 	_port = port
 	theirs = _who(a)
 	_heard = Time.get_ticks_msec()
+	_jigs = 0
+	_jig_heard = 0
+	their_jig = -1
 	state = READY
 	why = ""
 

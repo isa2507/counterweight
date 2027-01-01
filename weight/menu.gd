@@ -18,7 +18,7 @@ const SPIN := 3.4                # столько бежит лотерея по
 static var DELA := Assets.typeface("res://assets/weight/menu/Dela.ttf")              # большие слова
 static var SOFIA := Assets.typeface("res://assets/weight/menu/SofiaBold.ttf")        # строки
 static var BLACK := Assets.typeface("res://assets/weight/menu/SofiaBlack.ttf")       # вкладки и выбор
-const VERSION := "38"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
+const VERSION := "39"            # и в project.godot, config/version: приложение сравнивает его с выложенной версией
 const POWER := ["Обычные", "Сильные", "Чемпионские"]
 static var TOUR := ["По очереди"] + WeightLadder.ARENAS
 enum { ALL, DUEL, EDGE, FREE, DRILL }                # что выбрано на главном экране
@@ -514,10 +514,12 @@ func _tap(what: String) -> void:
 		hand = n
 		trial = -1
 	elif what.begins_with("card_"): trial = clampi(n, 0, Heroes.SOLD - 1)
+	elif what.begins_with("jig_"): trial = clampi(n, 0, Dance.NAMES.size() - 1)
 	elif what.begins_with("feat_"): trial = clampi(n, 0, Trick.NAMES.size() - 1)
 	elif what == "buy":
-		if ladder.buy_trick(_shown()) if shelf == 1 else ladder.buy(_shown()):
-			trial = _shown()
+		var want := _shown()
+		if ladder.buy_dance(want) if shelf == 3 else ladder.buy_trick(want) if shelf == 1 else ladder.buy(want):
+			trial = want
 			bell.call("smash", -7.0, 1.1)
 			bell.call("win", -9.0, 1.1)
 			page.print_()
@@ -931,6 +933,7 @@ func _draw() -> void:
 	page.calm = calm
 	page.wear = {"hero": ladder.hero, "ball": ladder.ball}
 	page.hero = not paused
+	page.jig = -1
 	page.flood = Rect2()
 	page.show_behind_parent = true
 	_lay(_own_paper())
@@ -1228,7 +1231,7 @@ func _result_delve() -> void:
 const PART := ["hero", "ball", "trick"]
 const PART_SAY := ["ПЕРСОНАЖ", "ЯДРО", "СПОСОБНОСТИ"]
 var hand := 0                         # на какую клавишу кладём способность: 0 - F, 1 - Q
-const SHELF := ["БОЙЦЫ", "СПОСОБНОСТИ", "СУНДУКИ"]
+const SHELF := ["БОЙЦЫ", "СПОСОБНОСТИ", "СУНДУКИ", "ТАНЦЫ"]
 
 func _name(kind: int, i: int) -> String: return [Heroes.WHO[i].name, Heroes.WHO[i].ball][kind] if kind < 2 else Trick.NAMES[i]
 func _size(kind: int) -> int: return Heroes.SOLD + kind if kind < 2 else Trick.NAMES.size()
@@ -1311,6 +1314,10 @@ func _stash() -> void:
 
 # ---------- магазин ----------
 func _shown() -> int:
+	if shelf == 3:
+		if trial >= 0: return trial
+		for i in Dance.NAMES.size(): if not ladder.has_dance(i): return i
+		return ladder.jig
 	if shelf != 1: return trial if trial >= 0 else ladder.hero
 	if trial >= 0: return trial
 	for i in Trick.NAMES.size(): if not ladder.has_trick(i): return i      # сразу то, чего ещё нет
@@ -1324,6 +1331,9 @@ func _shop() -> void:
 	_sections("shop")
 	if shelf == 2:
 		_stash()
+		return
+	if shelf == 3:
+		_jigs()
 		return
 	var at := _shown()                               # выбор только нажатием: кнопка внизу всегда про того, кто на листе
 	var cost: int = WeightSkins.CRAFT if shelf == 1 else Heroes.price(at)
@@ -1344,6 +1354,38 @@ func _shop() -> void:
 	if not own: first = ["КУПИТЬ ЗА %d" % cost, "buy"] if ladder.coins >= cost else ["НЕ ХВАТАЕТ %d" % (cost - ladder.coins), "shop_none"]
 	elif on: first = ["УЖЕ С ТОБОЙ" if shelf == 1 else "НАДЕТО", "shop_none"]
 	_buttons(first)
+
+## Танцы: слева боец пляшет выбранный, на карточках он же застыл в позе. Клавиша у каждого своя.
+func _jigs() -> void:
+	var at := _shown()
+	page.jig = at
+	page.wear = {"hero": ladder.hero, "ball": ladder.ball}
+	_text(DELA, Vector2(X0, HEAD + 36), Dance.NAMES[at].to_upper(), 42, pal.big, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, HEAD + 75), Dance.SAY[at], 23, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, HEAD + 104), "Встань и нажми цифру: над тобой вырастет круг, его видят все. Силы не прибавляет", 21, ink, 1, X1 - X0)
+	var y0 := HEAD + 130.0
+	var cw := (X1 - X0 + 8.0) / 4.0
+	var ch := minf((BY - 6.0 - y0) / 2.0, 260.0)
+	for i in Dance.NAMES.size():
+		var r := Rect2(X0 + (i % 4) * cw, y0 + (i / 4) * ch, cw - 8, ch - 8)
+		var what := "jig_%d" % i
+		areas.append([r, what])
+		var have := ladder.has_dance(i)
+		var k := _hover_amount(what)
+		draw_rect(r, Color("2c2426") if page.paper != WeightPoster.NIGHT else Color("3b353a"))
+		if i == at: draw_rect(r.grow(1.0), pal.mark if pal.mark != INK else BONE, false, 6.0)
+		elif k > 0.0: draw_rect(r.grow(-1.0), Color(BONE, k), false, 3.0)
+		var z := minf(r.size.y - 62.0, r.size.x * 0.62)
+		var box := Rect2(r.get_center().x - z / 2.0, r.end.y - 38.0 - z, z, z)
+		Dance.front(self, WeightView.sheet("poster/busts"), Rect2(ladder.hero % 4 * 400 + 1, ladder.hero / 4 * 400 + 1, 398, 398), box, i, [0.45, 1.0, 1.5, 0.28, 0.4, 0.6, 0.5, 0.5][i], Color(1, 1, 1, 1.0 if have else 0.6))
+		_text(SOFIA, Vector2(r.position.x + 12, r.end.y - 19), Dance.NAMES[i], 21, Color(BONE, 1.0 if have else 0.75), 1, r.size.x - 24)
+		if have: _text(BLACK, Vector2(r.end.x - 14, r.position.y + 20), str(i + 1), 26, BONE, 2)
+		else:
+			var w := _text(BLACK, Vector2(r.end.x - 12, r.position.y + 20), str(Dance.PRICE[i]), 23, BONE if ladder.coins >= Dance.PRICE[i] else Color(BONE, 0.6), 2) + 24.0
+			_coin(Vector2(r.end.x - 12 - w, r.position.y + 18), 23)
+	if ladder.has_dance(at): _buttons(["КЛАВИША %d" % (at + 1), "shop_none"])
+	elif ladder.coins >= Dance.PRICE[at]: _buttons(["КУПИТЬ ЗА %d" % Dance.PRICE[at], "buy"])
+	else: _buttons(["НЕ ХВАТАЕТ %d" % (Dance.PRICE[at] - ladder.coins), "shop_none"])
 
 ## Тёмная карточка: бойца видно так же, как на арене. Одна и та же у бойца и в магазине.
 func _card(i: int, r: Rect2, action: String, on: bool, shot := false) -> void:
@@ -1690,9 +1732,9 @@ func _settings() -> void:
 
 func _controls() -> void:
 	_options(172, "Чем играешь", [["КЛАВИАТУРА И МЫШЬ", "keys_0", not controls_pad], ["ГЕЙМПАД", "keys_1", controls_pad]])
-	var keys := [["W A S D", "Движение"], ["ЛКМ", "Щёлкнуть: лёгкий удар. Зажать: сильный. Держать дольше: смертельный"], ["ПКМ, R", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["ЛКМ ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["ПКМ + ЛКМ", "Толчок щитом вплотную: сбивает замах"], ["ЛКМ, ПКМ", "Замахнуться и щёлкнуть ПКМ: обман, враг зря поднимет щит"], ["ПРОБЕЛ, SHIFT", "Рывок по ходу движения"], ["E", "Подтянуться к своему ядру"], ["F, Q", "Способности, заряды общие: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["F, ПКМ", "Держа F, щёлкнуть ПКМ: ложная способность, заряд цел"], ["V", "Камера ближе или вся арена"], ["ESC", "Пауза"]]
+	var keys := [["W A S D", "Движение"], ["ЛКМ", "Щёлкнуть: лёгкий удар. Зажать: сильный. Держать дольше: смертельный"], ["ПКМ, R", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["ЛКМ ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["ПКМ + ЛКМ", "Толчок щитом вплотную: сбивает замах"], ["ЛКМ, ПКМ", "Замахнуться и щёлкнуть ПКМ: обман, враг зря поднимет щит"], ["ПРОБЕЛ, SHIFT", "Рывок по ходу движения"], ["E", "Подтянуться к своему ядру"], ["F, Q", "Способности, заряды общие: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["F, ПКМ", "Держа F, щёлкнуть ПКМ: ложная способность, заряд цел"], ["1-8", "Танцы, пока стоишь. Новые в магазине"], ["V", "Камера ближе или вся арена"], ["ESC", "Пауза"]]
 	if _own_window(): keys.append(["F11", "Весь экран"])
-	var pads := [["LS", "Движение"], ["RS", "Прицел"], ["RT", "Нажать: лёгкий удар. Держать: сильный. Дольше: смертельный"], ["RB", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["RT ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["RB + RT", "Толчок щитом вплотную: сбивает замах"], ["RT, RB", "Замахнуться и щёлкнуть RB: обман, враг зря поднимет щит"], ["A", "Рывок по ходу движения"], ["LB", "Подтянуться к своему ядру"], ["X", "Способность: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["X, RB", "Держа X, нажать RB: ложная способность, заряд цел"], ["Y", "Камера ближе или вся арена"], ["START", "Пауза"]]
+	var pads := [["LS", "Движение"], ["RS", "Прицел"], ["RT", "Нажать: лёгкий удар. Держать: сильный. Дольше: смертельный"], ["RB", "Держать: блок. Пластин три, удар сбивает 1, 2 или 3. В последний миг: перехват"], ["RT ЕЩЁ РАЗ", "Рвануть своё ядро назад: бьёт всех на пути, лучше в спину"], ["RB + RT", "Толчок щитом вплотную: сбивает замах"], ["RT, RB", "Замахнуться и щёлкнуть RB: обман, враг зря поднимет щит"], ["A", "Рывок по ходу движения"], ["LB", "Подтянуться к своему ядру"], ["X", "Способность: зажми и целься, отпусти. Зеркало и Импульс сразу"], ["X, RB", "Держа X, нажать RB: ложная способность, заряд цел"], ["КРЕСТОВИНА ВВЕРХ", "Последний танец, пока стоишь"], ["R3", "Камера ближе или вся арена"], ["START", "Пауза"]]
 	var list: Array = pads if controls_pad else keys
 	var h := minf(56.0, (size.y - 226.0) / list.size())
 	for n in list.size():

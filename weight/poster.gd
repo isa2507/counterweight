@@ -27,6 +27,7 @@ const SWING := [-1.0, -0.5, 0.5, 1.0, 1.0, 0.5, -0.5, -1.0]
 var paper := 0
 var wear := {}                        # кто стоит на листе: hero и ball
 var calm := false
+var jig := -1                         # какой танец пляшет боец на листе
 var hero := true                      # стоит ли боец на листе
 var strip := 0.0                      # больше нуля: лист закрывает только полосу слева такой ширины, дальше виден бой
 var place := Vector3(0, 0, 0.5)       # левый верхний угол кадра бойца и масштаб
@@ -68,7 +69,7 @@ func _process(dt: float) -> void:
 	t += dt
 	var was := beat
 	beat = 0 if calm else int(t * 7.0) % BREATH.size()
-	if slip > 0.0 or was != beat:
+	if slip > 0.0 or was != beat or jig >= 0 and not calm:
 		slip = maxf(0.0, slip - dt)
 		queue_redraw()
 
@@ -79,7 +80,7 @@ func _draw() -> void:
 	draw_texture_rect_region(WeightView.sheet("poster/paper"), Rect2(Vector2.ZERO, s), Rect2(Vector2.ZERO, s * 1.5), pal().paper)
 	if hero:
 		texture_filter = TEXTURE_FILTER_LINEAR if place.z * get_viewport_transform().get_scale().x > 0.62 else TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		fighter(self, wear, Vector2(place.x, place.y), place.z, beat, off(2) - off(0))
+		fighter(self, wear, Vector2(place.x, place.y), place.z, beat, off(2) - off(0), true, 1.0, jig, 0.5 if calm else t * Dance.BEAT)
 	top.queue_redraw()
 
 func _draw_top() -> void:
@@ -93,23 +94,32 @@ const STAND := Rect2(28, 126, 938, 938)
 const HOLD := Vector2(764, 799)       # кулак
 const LIES := Vector2(660, 1205)      # середина ядра
 ## step - шаг дыхания, slide - сдвиг красной краски.
-static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step := 0, slide := Vector2.ZERO, with_ball := true, fade := 1.0) -> void:
+static func fighter(on: CanvasItem, kit: Dictionary, at: Vector2, z: float, step := 0, slide := Vector2.ZERO, with_ball := true, fade := 1.0, dance := -1, b := 0.0) -> void:
 	var tex := WeightView.sheet("poster/hero_" + Heroes.WHO[kit.hero].file)
 	var c := Color(1, 1, 1, fade)
 	var up := Vector2(0, -BREATH[step]) * z
+	if dance >= 0:                                   # на портрете пляшет во весь рост, груз тянется за кулаком
+		var go := Dance.drift(dance, b, 0.569, 0.565) * STAND.size.x / 2.0
+		var late := Dance.drift(dance, b - 0.25, 0.569, 0.565) * STAND.size.x / 2.0
+		_chain(on, at + (HOLD + go) * z, at + (LIES + Vector2(late.x * 0.45, minf(0.0, late.y * 0.5))) * z, z, kit.ball, slide, c)
+		Dance.front(on, tex, Rect2(Vector2.ZERO, tex.get_size()), Rect2(at + STAND.position * z, STAND.size * z), dance, b, c)
+		return
 	if with_ball:
 		var a := at + HOLD * z + up
-		var b := at + (LIES + Vector2(SWING[step] * 1.6, 0)) * z
+		var b_ := at + (LIES + Vector2(SWING[step] * 1.6, 0)) * z
 		on.draw_texture_rect(tex, Rect2(at + STAND.position * z + up, STAND.size * z), false, c)
-		var n := 6
-		for i in n:                                  # звенья через одно красные, как в бою цвет игрока
-			var p := a.lerp(b, (i + 0.1) / n) + slide * float(i % 2)
-			var q := a.lerp(b, (i + 0.9) / n) + slide * float(i % 2)
-			on.draw_line(p, q, Color(INK, fade), (50.0 if i % 2 == 0 else 34.0) * z, true)
-			on.draw_line(p.lerp(q, 0.12), p.lerp(q, 0.88), Color(RED if i % 2 == 0 else BONE, fade), (30.0 if i % 2 == 0 else 14.0) * z, true)
-			if i % 2 == 0: on.draw_line(p.lerp(q, 0.36), p.lerp(q, 0.64), Color(INK, fade), 10.0 * z, true)
-		Heroes.shot(on, kit.ball, b, 205.0 * z, c)
+		_chain(on, a, b_, z, kit.ball, slide, c)
 	else: on.draw_texture_rect(tex, Rect2(at + STAND.position * z + up, STAND.size * z), false, c)
+
+static func _chain(on: CanvasItem, a: Vector2, b: Vector2, z: float, ball_: int, slide: Vector2, c: Color) -> void:
+	var n := 6
+	for i in n:                                  # звенья через одно красные, как в бою цвет игрока
+		var p := a.lerp(b, (i + 0.1) / n) + slide * float(i % 2)
+		var q := a.lerp(b, (i + 0.9) / n) + slide * float(i % 2)
+		on.draw_line(p, q, Color(INK, c.a), (50.0 if i % 2 == 0 else 34.0) * z, true)
+		on.draw_line(p.lerp(q, 0.12), p.lerp(q, 0.88), Color(RED if i % 2 == 0 else BONE, c.a), (30.0 if i % 2 == 0 else 14.0) * z, true)
+		if i % 2 == 0: on.draw_line(p.lerp(q, 0.36), p.lerp(q, 0.64), Color(INK, c.a), 10.0 * z, true)
+	Heroes.shot(on, ball_, b, 205.0 * z, c)
 
 ## Сундук закрытый 0, открытый 1 или гиря 2, вписанные в рамку.
 static func chest(on: CanvasItem, i: int, box: Rect2, col := Color.WHITE) -> void:

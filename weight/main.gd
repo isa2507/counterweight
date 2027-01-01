@@ -125,6 +125,7 @@ func _ready() -> void:
 			UPDATE.ask(self, int(WeightMenu.VERSION), _fresh)
 	hud.pause.connect(_pause)
 	hud.other.connect(_swap_trick)
+	hud.jig.connect(_jig)
 	hud.menu.go.connect(_go)
 	hud.menu.preferences_changed.connect(_preferences_changed)
 	_preferences_changed("startup")
@@ -789,6 +790,28 @@ func _arm(m: int) -> void:
 		p.spare = more[p.id]
 		p.uses = sim.rules.trick_uses if p.trick >= 0 else 0
 
+## Танец: только вид. Друг по сети видит его, соперник-бот радуется своей победе.
+func _jig(n: int) -> void:
+	if mode < 0 or sim == null or paused or hud.menu.visible or n >= Dance.NAMES.size(): return
+	if n < 0: n = ladder.jig
+	if not ladder.has_dance(n):
+		hud.pop("Танец «%s» в магазине" % Dance.NAMES[n])
+		return
+	if not view.dance(ME, n): return
+	ladder.jig = n
+	if link != null: link.jig(n)
+
+## Такт под ногами у своего танца: тихие удары по дереву и железу.
+var jig_beat := -1
+func _jig_sound() -> void:
+	if link != null and link.their_jig >= 0:
+		view.dance(1 - ME, link.their_jig)
+		link.their_jig = -1
+	var now := -1
+	for i: int in view.jigs: if now < 0 or i == ME: now = int((view.clock - view.jigs[i][1]) * Dance.BEAT * 2.0)
+	if now != jig_beat and now >= 0: _sound("clank" if now % 4 == 2 else "wood", -17.0 if now % 2 == 0 else -25.0, 0.8 if now % 4 == 0 else 1.5)
+	jig_beat = now
+
 ## Мастерская: сменить свою способность прямо в бою.
 func _swap_trick(step: int) -> void:
 	if mode != 3 or not sim.pc or paused: return
@@ -911,6 +934,7 @@ func _physics_process(_dt: float) -> void:
 		return
 	streak_t = maxi(0, streak_t - 1)
 	_mix()
+	_jig_sound()
 	if practice != null and _rehearse(): return
 	if after > 0 and practice == null:
 		after -= 1
@@ -941,7 +965,16 @@ func _physics_process(_dt: float) -> void:
 	_react()
 	_teach()
 	if mode == 3 and hud.menu.lab.god and sim.players[ME].safe == 1: sim.players[ME].hp = sim.rules.hp
-	if _done() and after == 0 and not hud.menu.visible and practice == null: after = 70
+	if _done() and after == 0 and not hud.menu.visible and practice == null:
+		after = 70
+		if sim.pc and sim.winner >= 0 and sim.descent == null and _cheer(sim.winner): after = 125      # победитель пляшет
+
+func _cheer(who: int) -> bool:
+	if who == ME:
+		_jig(-1)
+		return view.jigs.has(ME)
+	if link != null: return true                      # его танец придёт сам
+	return view.dance(who, randi() % Dance.NAMES.size())
 
 ## Проба: площадку собирают заново, когда на ней больше нечего делать, а отработанный приём ведёт к выбору, что дальше.
 func _rehearse() -> bool:

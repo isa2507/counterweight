@@ -74,20 +74,20 @@ func legs() -> void:
 	var top: int = Weight.per(s.rules.walk)
 	go(s, 1, Vector2i(100, 0))
 	ok("первый же тик двигает бойца", p.vx > 0, p.vx)
-	go(s, 3, Vector2i(100, 0))
-	ok("трогается резко: за 4 тика больше половины хода", p.vx >= top * 0.5 and p.vx < top * 0.8, [p.vx, top])
+	go(s, 1, Vector2i(100, 0))
+	ok("трогается резко: за 2 тика половина хода", p.vx >= top * 0.45 and p.vx < top * 0.9, [p.vx, top])
 	go(s, 8, Vector2i(100, 0))
-	ok("вес: полный ход за 12 тиков", p.vx >= top - 2, [p.vx, top])
+	ok("вес: полный ход за 10 тиков", p.vx >= top - 2, [p.vx, top])
 	go(s, 1, Vector2i(-100, 0))
 	var turned := 1
 	while p.vx > -top + 2 and turned < 30:
 		go(s, 1, Vector2i(-100, 0))
 		turned += 1
-	ok("разворот заносит, но не дольше 18 тиков", turned >= 10 and turned <= 18, turned)
+	ok("разворот слушается: не дольше 8 тиков", turned >= 5 and turned <= 8, turned)
 	var from := p.x
 	go(s, 9)
-	ok("тормозит не дольше четверти клетки", absi(p.x - from) <= Weight.U / 4 and p.x != from, p.x - from)
-	ok("отпустил - встал за 9 тиков", p.vx == 0 and p.vy == 0, [p.vx, p.vy])
+	ok("тормозит не дольше восьмой клетки", absi(p.x - from) <= Weight.U / 8 and p.x != from, p.x - from)
+	ok("отпустил - встал сразу", p.vx == 0 and p.vy == 0, [p.vx, p.vy])
 	go(s, 10, Vector2i(100, 100))
 	ok("по диагонали не быстрее, чем прямо", Weight.root(p.vx * p.vx + p.vy * p.vy) <= top + 2, [p.vx, p.vy, top])
 	s = make()

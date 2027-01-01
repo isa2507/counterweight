@@ -74,6 +74,7 @@ var count := 0                        # растёт с каждым сохра�
 var next := [0, 1, 2]                 # кто выйдет в следующем бою
 var arena := 1                        # всегда арена своей лиги
 var trick := -1                       # способность на F, -1 нет
+var jig := 0                          # последний станцованный танец: им и празднуют победу
 var spare := -1                       # и на Q
 var skins := []                       # что куплено и что выпало, строками: WeightSkins
 var chests := 0                       # неоткрытые сундуки: копятся, сколько угодно
@@ -123,6 +124,15 @@ func has_ball(i: int) -> bool: return (sunk > 0 or full or all) if i == Heroes.L
 func bought(i: int) -> bool: return Heroes.price(i) == 0 or skins.has(WeightSkins.id("hero", i))
 ## Вторая способность, если она есть и не та же самая.
 func second() -> int: return spare if has_trick(spare) and spare != trick else -1
+
+func has_dance(i: int) -> bool: return i == 0 or i > 0 and i < Dance.NAMES.size() and has_skin("dance", i)
+func buy_dance(i: int) -> bool:
+	if i < 1 or i >= Dance.NAMES.size() or has_dance(i) or coins < Dance.PRICE[i]: return false
+	coins -= Dance.PRICE[i]
+	skins.append(Dance.id(i))
+	jig = i
+	save()
+	return true
 
 ## Положить способность на клавишу: 0 - F, 1 - Q. Лежала на другой - меняются местами.
 func put(i: int, n: int) -> void:
@@ -321,7 +331,7 @@ func jump(n: int) -> void:                       # сразу в эту лигу
 	draw_next()
 
 # ---------- сохранение ----------
-const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "taken", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "spare", "full", "taught", "deep", "sunk"]
+const KEYS := ["points", "rank", "road", "peak", "fights", "wins", "streak", "best_streak", "taken", "hero", "ball", "coins", "drill", "dash", "edge", "eight", "count", "next", "arena", "shop", "duel_book", "skins", "chests", "hearth", "trick", "spare", "jig", "full", "taught", "deep", "sunk"]
 
 func pack() -> String:
 	var d := {}
@@ -394,6 +404,7 @@ func unpack(t: String) -> bool:
 	if not d.has("spare"):                          # запись до второй способности: берём первую из своих
 		for i in Trick.NAMES.size(): if spare < 0 and trick >= 0 and i != trick and has_trick(i): spare = i
 	spare = second()
+	if not has_dance(jig): jig = 0
 	chests = clampi(chests, 0, 9999)
 	for i in 3: next[i] = clampi(next[i], 0, RIVALS.size() - 1)
 	fights=maxi(0,fights);wins=clampi(wins,0,fights)

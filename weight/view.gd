@@ -214,6 +214,7 @@ func start(s: Weight) -> void:
 	while cast.size() < s.PLAYERS: cast.append(cast.size() % Heroes.SOLD)
 	while balls.size() < s.PLAYERS: balls.append(cast[balls.size()])
 	poses.clear()
+	jigs.clear()
 	for i in s.PLAYERS: poses.append([Heroes.STAND, 99, 99])
 	ring = s as Ring
 	slabs.clear(); lost.clear(); ghosts.clear()
@@ -283,6 +284,7 @@ func _where() -> Array:
 	for c in sim.cores: a.append(Vector2(c.x, c.y) / Weight.U)
 	return a
 
+var jigs := {}                        # кто танцует: [какой танец, когда начал, здоровье тогда]
 var gait := []                        # прошлый шаг каждого и наклон тела
 var lean := []
 var slip := []                        # бой по сети: поправка догадки сглаживается, а не прыгает
@@ -325,6 +327,7 @@ func sync() -> void:
 	epic.tick()
 	magic.tick()
 	for p in sim.players: _pose(p)
+	for i: int in jigs.keys(): if not _idle(i) or sim.players[i].hp < jigs[i][2]: jigs.erase(i)
 	_react()
 
 var blend := -1.0                 # доля шага, если показ идёт не со скоростью боя (туториал)
@@ -789,6 +792,7 @@ func _process(dt: float) -> void:
 	if sim == null:
 		return
 	clock += dt
+	_jigging()
 	epic.pass_time(dt)
 	magic.age(dt)
 	shake = maxf(0, shake - dt * (0.25 + shake * 3.0))
@@ -1830,6 +1834,45 @@ func _pose(p: Weight.Player) -> void:
 	q[1] = q[1] + 1 if now == q[0] else 0
 	q[0] = now
 
+## Танцует тот, кто ничем не занят: шаг, замах, блок или удар обрывают танец сразу.
+func _idle(i: int) -> bool:
+	var p := sim.players[i]
+	return p.alive and p.core < 0 and p.grab == 0 and p.dash == 0 and p.pull == 0 and p.fall == 0 and p.casting == 0 and (sim.over or cur[i].distance_to(prev[i]) < 0.012)
+
+func dance(i: int, kind: int) -> bool:
+	if jigs.has(i) and jigs[i][0] == kind and clock - jigs[i][1] < 0.5 or not _idle(i): return false
+	jigs[i] = [kind, clock, sim.players[i].hp]
+	return true
+
+func _jigging() -> void:
+	for i: int in jigs.keys():
+		if clock - jigs[i][1] > Dance.LAST:
+			jigs.erase(i)
+			continue
+		poses[i][0] = Dance.above(jigs[i][0], (clock - jigs[i][1]) * Dance.BEAT)[0]
+		poses[i][1] = 99
+
+## Над танцором круг его цвета, и в нём он же крупно, лицом к зрителю.
+func _paint_jigs(l: Node2D) -> void:
+	for i: int in jigs:
+		var b: float = (clock - jigs[i][1]) * Dance.BEAT
+		var k := minf(1.0, b * 3.0)
+		k *= 1.0 + 0.35 * sin(PI * k)
+		var r := 1.06 * k * (1.0 + 0.05 * exp(-fposmod(b, 1.0) * 5.0))      # круг толкается в такт
+		var at := pos(i)
+		var side := 1.0 if at.y - 3.5 < sim.y0 / float(Weight.U) - 0.9 else -1.0
+		var c := at + Vector2(0, 2.45 * side)
+		c.x = clampf(c.x, sim.x0 / float(Weight.U) + 0.9, sim.x1 / float(Weight.U) - 0.9)
+		l.draw_set_transform(Vector2.ZERO)
+		for n in 2: disc(l, atlas, at.lerp(c, 0.42 + 0.12 * n), (0.10 + 0.07 * n) * k, INK_)
+		disc(l, atlas, c, r + 0.10, INK_)
+		disc(l, atlas, c, r, TEAM[i])
+		hoop(l, atlas, c, r * (0.45 + 0.5 * fposmod(b, 1.0)), Color(1, 1, 1, 0.45 * (1.0 - fposmod(b, 1.0))), true)
+		hoop(l, atlas, c, r, BONE, true)
+		var z := 1.02 * k
+		var who: int = cast[i]
+		Dance.front(l, sheet("poster/busts"), Rect2(who % 4 * 400 + 1, who / 4 * 400 + 1, 398, 398), Rect2(c.x - z, c.y + 0.92 * k - 2.0 * z, 2.0 * z, 2.0 * z), jigs[i][0], b)
+
 ## Куда повёрнут боец на экране.
 func facing(i: int) -> float:
 	var p := sim.players[i]
@@ -1845,6 +1888,7 @@ func facing(i: int) -> float:
 ## Корпус работает вместе с рукой: в замахе закручен назад, в броске раскручивается вперёд и плавно возвращается.
 ## Только рисунок. Куда полетит ядро, показывает полоса, а не плечи.
 func twist(i: int) -> float:
+	if jigs.has(i): return Dance.above(jigs[i][0], (clock - jigs[i][1]) * Dance.BEAT)[1]
 	var q: Array = poses[i]
 	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
 	match q[0]:
@@ -1935,7 +1979,8 @@ func _man(l: Node2D, p: Weight.Player) -> void:
 	var q: Array = poses[p.id]
 	var t: float = (q[1] + Engine.get_physics_interpolation_fraction()) / 60.0
 	man *= 1.0 + 0.055 * exp(-t * 16.0) * float(q[0] in [Heroes.HOLD, Heroes.STRIKE, Heroes.GUARD])      # смена позы: короткий толчок размера вместо рывка
-	if q[0] <= Heroes.RUN_B: rot += sin(step_[p.id] * 5.5) * 0.05
+	if jigs.has(p.id): man *= Dance.above(jigs[p.id][0], (clock - jigs[p.id][1]) * Dance.BEAT)[2]
+	elif q[0] <= Heroes.RUN_B: rot += sin(step_[p.id] * 5.5) * 0.05
 	if q[0] == Heroes.STAND: man *= 1.0 + 0.008 * sin(clock * 2.6 + p.id * 1.7)      # дышит
 	Heroes.man(l, cast[p.id], q[0], at, rot, man, tint, TEAM[p.id], _bend(p.id))
 	if p.shield:
@@ -2174,6 +2219,7 @@ func _paint_marks(l: Node2D) -> void:
 	var p := sim.players[me]
 	if sim.rules.block and not clean:
 		_bars(l)
+		_paint_jigs(l)
 		_belt(l)
 	if clean or not p.alive:
 		l.draw_set_transform(Vector2.ZERO)
