@@ -1534,12 +1534,12 @@ func _react() -> void:
 					_sound("yank", -9, 1.9)
 					hud.pop("Обман")
 			"idle":                                    # щит поднимали зря
-				if e.p == ME: _nudge("idle", "Поднял щит, а удара не было: секунду без блока. Поднимай, когда ядро уже летит")
+				if e.p == ME: _nudge("idle", "Поднял щит, а удара не было: секунду ты открыт. Поднимай, когда ядро уже летит")
 				elif sim.tick - lied < 80 and sim.near(p, sim.players[e.p].x, sim.players[e.p].y, 60000):
 					lied = -999
 					_sound("perfect", -8, 1.2)
 					hud.pop("Купился! Бей")
-					_nudge("lie", "Ложный замах сработал: соперник поднял щит зря и секунду не сможет блокировать")
+					_nudge("lie", "Ложный замах сработал: соперник открыт на секунду. Сильный снимет 3, а твой замах сейчас быстрее")
 			"unshield":
 				_sound("ruin", v - 2, 1.25)
 				_sound("glass", v - 5, 0.8)
@@ -1652,15 +1652,15 @@ func _react() -> void:
 				hud.struck(e.p, e.dmg)
 				if e.p == ME and not e.kill and not sim.forges.is_empty() and p.hp * 2 <= int(sim.rules.hp): _nudge("mend", "Броня на исходе. Изредка загорается плита с крестом, одна на всю арену: успей на неё первым")
 				if e.p == ME and e.how == "guard" and not e.kill:
-					if e.power == 3: _nudge("saved", "Блок спас от смертельного удара, но осталось одно деление. От следующего уходи рывком")
+					if e.power == 3: _nudge("saved", "Сквозь блок смертельный снял 2 и разбил щит. От следующего уходи рывком")
 					else: _nudge("broken", "Сильный удар проходит сквозь блок и снимает 1. Увидел красную дорожку: уходи")
 				if e.kill and hud.easel != null: hud.easel.fell(e.by, e.p, e.how)
 				if mine:
 					_buzz(35 * mini(e.dmg, 3))
 					duck = 0.9 if e.kill else (0.5 if e.dmg >= 2 else 0.2)      # музыка на миг приседает, удар слышно целиком
 				if e.by == ME and e.p != ME and not e.kill:
-					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "zap": "Разряд: -%d" % e.dmg, "burn": "Огонь: -%d" % e.dmg, "guard": "Удержал смертельный" if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "Расплата: -%d" % e.dmg if e.pay else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
-				elif e.p == ME and not e.kill: hud.pop("Огонь: -%d" % e.dmg if e.how == "burn" else "Разряд: -%d" % e.dmg if e.how == "zap" else ("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок спас!" if e.power == 3 else "Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
+					hud.pop({"back": "В спину!", "blast": "Котлом!", "steam": "Загнал в пар!", "fall": "Столкнул!", "burst": "Взрывом: -%d" % e.dmg, "ram": "Протаранил!", "zap": "Разряд: -%d" % e.dmg, "burn": "Огонь: -%d" % e.dmg, "guard": "Щит разбит: -%d" % e.dmg if e.power == 3 else "Пробил блок: -%d" % e.dmg}.get(e.how, "По открытому: -%d" % e.dmg if e.pay or int(e.get("power", 0)) == 3 and e.dmg > 3 else ("Рикошет!" if e.bank > 0 else "Попал: -%d" % e.dmg)))
+				elif e.p == ME and not e.kill: hud.pop("Огонь: -%d" % e.dmg if e.how == "burn" else "Разряд: -%d" % e.dmg if e.how == "zap" else ("Ловушка: -%d" % e.dmg if sim.rules.block else "Паром: -1") if e.how == "steam" else "Провалился: -%d" % e.dmg if e.how == "fall" else "Великан: -%d" % e.dmg if e.how == "giant" else "%s: -%d" % [["Лава", "Пар", "Поезд", "Груз", "Лёд"][int(sim.rules.arena)], e.dmg] if e.how == "event" else ("Блок пробит: -%d" % e.dmg) if e.how == "guard" else ("Расплата: -%d" % e.dmg if e.pay else "-%d" % e.dmg))
 			"slam": _sound("slam", (0.0 if e.p == ME else -8.0) - (0.0 if e.v > 1800 else 6.0), randf_range(0.9, 1.08))
 			"wreck":
 				_sound("out", -2 if e.p == ME or felled.has(e.p) else -8)

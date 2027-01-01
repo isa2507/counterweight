@@ -1476,7 +1476,7 @@ func _pin(p: Player) -> void:
 
 ## Можно ли сейчас ранить: передышка кончилась или впечатан.
 ## Открыт: поверил финту, потерял щит, промахнулся, или его шатает. Сильный по нему бьёт на одно больше, смертельный - в полную силу.
-func exposed(p: Player) -> bool: return p.gap > 0 or p.tied > 0 or p.open > 0
+func exposed(p: Player) -> bool: return p.gap > 0 or p.tied > 0 or p.open > 0 or p.snared > 0
 ## Сколько снимет бросок такой силы.
 func bite(power: int, open_: bool) -> int:
 	var n: int = rules.hurt[power - 1]

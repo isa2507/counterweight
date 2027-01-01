@@ -373,6 +373,9 @@ func _actions(p: Weight.Player, s: Vector2) -> void:
 	var part := 1.0 - p.tied / float(sim.rules.whiff) if p.tied > 0 else 0.0
 	_socket(at, 0, can, part, h.urge == 1, Weight.HEAT, p)
 	var ball: int = h.view.balls[0]
+	if p.heated > 0 and not (hold and sim.cores[p.core].heat > sim.rules.steps[1]):      # попал лёгким или обманул: этот замах быстрый
+		WeightView.arc(on_, at, R + 8.0, 0.0, TAU, INK, 8.0, 30)
+		WeightView.arc(on_, at, R + 8.0, -PI / 2, -PI / 2 + TAU * p.heated / float(sim.rules.heated[0]), BONE, 5.0, 30)
 	if hold:
 		var heat: float = sim.cores[p.core].heat
 		var lv := sim.level(sim.cores[p.core].heat)
