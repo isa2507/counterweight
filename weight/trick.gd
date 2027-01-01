@@ -13,7 +13,7 @@ const SAY := [
 	"Крюк притягивает врага и шатает его, ящики ломает. Попал в стену: цепь несёт тебя к ней",
 	"Бросок летит тремя лёгкими ядрами, веером",
 	"Попал броском: снял 1 и поменялся с врагом местами. Промах: полсекунды открыт",
-	"Четверть секунды любое ядро летит обратно во врага. Не вовремя: секунду открыт",
+	"Пятую долю секунды любое ядро летит обратно во врага. Не вовремя: секунду открыт",
 	"Три клетки железа перед тобой на 4 секунды. Ядра отскакивают, и твои тоже",
 	"Кольцо тока отталкивает бойцов и летящие ядра, сбивает замах. У стены враг впечатается",
 	"Чуть заметен на полу. Кто наступит, застрянет на секунду",
@@ -46,7 +46,7 @@ const TUG_V := 1150
 const FLY_ := {BANK: 700, TRIPLE: 600, SWAP: 780, FIRE: 780, DRILL: 640, KICK: 620}      # скорость особого броска; смертельный летит 640
 const FAN := 140               # угол между ядрами веера, 4096 на круг
 const BANKS := 3
-const MIRROR_T := 15            # четверть секунды: с третью зеркало выигрывало у равного 60 % дуэлей
+const MIRROR_T := 13            # чуть больше пятой доли секунды: с четвертью выигрывало у равного 65 % дуэлей
 const WALL_T := 4 * 60
 const PULSE_R := 36000
 const PULSE_V := 3300
@@ -72,7 +72,7 @@ const TOSS := {MAGNET: 45000, TAR: 45000, CHARGE: 45000, HATCH: 60000}      # б
 const TOSS_T := 12             # столько летит и ещё не действует
 const MAGNET_T := 3 * 60
 const MAGNET_R := 30000
-const MAGNET_V := 165          # треть обычного шага
+const MAGNET_V := 215          # две пятых обычного шага
 const MAGNET_A := 14           # и настолько за тик сворачивает лёгкое ядро
 const VEIL_T := 3 * 60
 const VEIL_AT := 18000
@@ -382,7 +382,7 @@ static func _charge(s: Weight, p: Weight.Player) -> bool:
 	nose.vy = nose.y - oy
 	var gone := (nose.vx * dx + nose.vy * dy) / RUSH_V      # сколько прошёл туда, куда бежал
 	if p.load_ >= 0:
-		nose.borne = 2
+		nose.borne = 3
 		var hx := nose.x - Weight.co(p.cast_a) * 2 * Weight.PR / Weight.ONE - p.x
 		var hy := nose.y - Weight.si(p.cast_a) * 2 * Weight.PR / Weight.ONE - p.y
 		s._walk(p, clampi(hx, -RUSH_V * 2, RUSH_V * 2), clampi(hy, -RUSH_V * 2, RUSH_V * 2))
@@ -414,7 +414,7 @@ static func _charge(s: Weight, p: Weight.Player) -> bool:
 			return true
 		p.rush = CARRY_T
 		p.load_ = q.id
-		q.borne = 2
+		q.borne = 3
 		q.grab = 0
 		q.casting = 0
 		q.hook = false

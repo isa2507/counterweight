@@ -149,7 +149,7 @@ static func spare() -> bool:
 ## Всё для арены заранее, под экраном загрузки: первый бой начинается без заминки.
 static func prepare(arena: int) -> Array[Texture2D]:
 	var out: Array[Texture2D] = [sheet("rich/pol_%d" % arena), sheet("rich/ab_%d" % arena), sheet("rich/kit_%d" % arena)]
-	if PC: for n: String in ["rich/trick", "poster/tricks", "rich/fire"]: out.append(sheet(n))      # способности: первая не должна ждать диска
+	if PC: for n: String in ["rich/trick", "rich/trick2", "poster/tricks", "rich/fire"]: out.append(sheet(n))      # способности: первая не должна ждать диска
 	return out
 
 func _ready() -> void:
@@ -1010,7 +1010,7 @@ func _paint_below(l: Node2D) -> void:
 
 func _slick(l: Node2D, i: int) -> void:
 	l.draw_set_transform(at_cell(i), PI / 2 * ((i * 7 + i / 15) % 4))
-	l.draw_texture_rect_region(kit, Rect2(-0.505, -0.505, 1.01, 1.01), Rect2(320 + 160 - 103, 640 + 160 - 103, 206, 206), Color(0.98, 1.0, 1.04))
+	l.draw_texture_rect_region(kit if int(sim.rules.arena) == 4 or int(sim.rules.arena) < 0 else sheet("rich/kit_4"), Rect2(-0.505, -0.505, 1.01, 1.01), Rect2(320 + 160 - 103, 640 + 160 - 103, 206, 206), Color(0.98, 1.0, 1.04))
 func _paint_frost(l: Node2D) -> void:
 	if int(sim.rules.arena) == 4 and sim.omens > 0: epic.holes(l)
 	for i: int in sim.ice:                           # лёд: светлые плиты, по краю кромка
@@ -1194,7 +1194,7 @@ func _lanes(l: Node2D) -> void:
 			if Geometry2D.get_closest_point_to_segment(here, line[0], line[1]).distance_to(here) < Weight.U:
 				_lane(l, line, Color("ff3b20"), 0.31, false)
 		if c.state != Weight.FLY: continue
-		var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, c.trait_)
+		var way := sim.path(c.x, c.y, c.ang, c.power, c.left, c.bounces, c.posts, Weight.DRILLER if c.trick == Trick.DRILL else c.trait_)
 		if c.trait_ == Weight.HEAT:
 			var speed := Weight.per(sim.speed_of(c))
 			if c.posts > 0: speed = speed * int(sim.rules.kick) / 100
@@ -1210,6 +1210,7 @@ func _lanes(l: Node2D) -> void:
 		if sim.rules.block and not important: continue      # чужие стычки полос на пол не кладут
 		_blow(l, way.pts, c.trait_, trace(c.power), 0.20 if important else 0.10)
 		_lane(l, way.pts, trace(c.power), 0.36 if important else 0.095, false)
+		if way.has("then") and not c.hop: _lane(l, way.then, trace(c.power), 0.36, false)      # нырнёт в люк и выйдет из другого
 	for p in sim.players:
 		if clean or p.core < 0 or not p.alive or (p.core != p.id and not p.down): continue
 		if p.id == me and p.aim < 0 and p.core == me: continue
@@ -1230,9 +1231,11 @@ func _lanes(l: Node2D) -> void:
 					more_[0] = pos(p.id) * Weight.U
 					_lane(l, more_, Show.VOLT, 0.34, true)
 				_lane(l, way.pts, Show.VOLT, 0.60 if on >= 0 else 0.45, true)
+				if way.has("then"): _lane(l, way.then, Show.VOLT, 0.45, true)
 				continue
 			_blow(l, way.pts, sim.mark(p, power), trace(power), 0.24)
 			_lane(l, way.pts, trace(power), 0.54 if on >= 0 else 0.40, true)
+			if way.has("then"): _lane(l, way.then, trace(power), 0.40, true)
 			for i: int in way.crates:
 				if on < 0 or _along(way.pts, i): marks.append([i, trace(power), true])
 			if way.dent >= 0 and on < 0: marks.append([way.dent, trace(power), false])

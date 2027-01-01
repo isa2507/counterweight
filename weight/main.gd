@@ -601,7 +601,11 @@ func _human() -> Array:
 		var way := (sim as Ring).shore(p)
 		if s.normalized().dot(way) < 0.5: s = way
 	leap_hold = 18 if h[4] else maxi(0, leap_hold - 1)      # нажал чуть раньше, чем вылетел за край: засчитать
-	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(h[5]), int(h.size() > 6 and h[6])]
+	return [int(s.x * 100), int(s.y * 100), h[0], a, int(h[3]), int(h[4] or knock and p.fall > 0 and leap_hold > 0), int(h[5]), int(h[6]) if h.size() > 6 else 0, _reach()]
+
+## Как далеко курсор от бойца, по 2000 на единицу: способности под курсор падают туда. 0 - до упора (геймпад).
+func _reach() -> int:
+	return clampi(int(view.gaze.length() * Weight.U / 2000.0), 1, 255) if view.gaze.is_finite() and not hud.gamepad_mode else 0
 
 func _process(_dt: float) -> void:
 	_beat()
@@ -619,7 +623,7 @@ func _process(_dt: float) -> void:
 	view.gaze = to / maxf(1.0, view.zoom) if hud.desk and hud.active and sim.pc and to.length() > 6.0 else Vector2.INF
 	hud.view_mid = view.box.get_center().y
 	var own := sim.players[ME]
-	view.magic.plan = Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000))) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
+	view.magic.plan = Trick.plan(sim, own, own.way() if not view.gaze.is_finite() else Weight.angle(int(view.gaze.x * 1000), int(view.gaze.y * 1000)), _reach() * 2000 if _reach() > 0 else 100000) if hud.eyeing and hud.active and own.alive and own.trick >= 0 and not sim.over else {}
 
 func _physics_process(_dt: float) -> void:
 	if hud.turn.visible:                               # телефон держат вертикально: бой ждёт
@@ -1066,7 +1070,17 @@ const FOE := [
 	"Обманка: один из двух ненастоящий, у него нет ядра",
 	"Связка: 4 секунды не разойтись. Дерись или тяни врага в ловушку",
 	"Огненный шар: попадёт - загоришься и потеряешь ещё 1. Блок держит, огня не будет",
-	"Разряд: сейчас по его цепи побежит ток. Отойди от цепи или пройди рывком, щит не спасёт"]
+	"Разряд: сейчас по его цепи побежит ток. Отойди от цепи или пройди рывком, щит не спасёт",
+	"Магнит три секунды тянет к себе. Уйди рывком и не бросай мимо него слабо",
+	"Завеса: твоё ядро в ней повиснет. Обойди или дождись, пока погаснет",
+	"Метка: враг может в любой миг вернуться туда, где она лежит",
+	"Захват: сейчас побежит на тебя и понесёт к стене. Подними щит или уйди рывком",
+	"Пинок: бьёт по любому ядру на полу, и по твоему тоже. Не оставляй его рядом с врагом",
+	"Смола: в ней ходят медленно, а от огня она горит",
+	"Лёд под ногами: от удара улетишь вдвое дальше",
+	"Заряд на полу: хлопнет, когда враг захочет. Отойди или уйди рывком",
+	"Два люка: ядро войдёт в один и вылетит из другого. Смотри на оба",
+	"Пробойник летит сквозь ящики и колонны. Не прячься, подними щит"]
 
 func _far(e: Dictionary, vol: float) -> float:
 	var p := sim.players[ME]
@@ -1367,14 +1381,62 @@ func _react() -> void:
 					hud.shout("Взрыв!", 0.9)
 					_nudge("boom", "Сильный удар встретил сильный: взрыв. Сносит ящики и раскидывает всех, но не ранит" if sim.rules.block else "Третья сила в третью: взрыв. Сносит ящики и раскидывает всех, но не ранит")
 			"trick":                                   # применил способность: замах или заряд
-				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.FIRE: "flame", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
-				if e.p == ME and p.armed > 0: hud.pop("Бросай!", Show.VOLT)
+				_sound({Trick.MIRROR: "glass", Trick.SNARE: "press", Trick.FIRE: "flame", Trick.DECOY: "yank", Trick.WALL: "clank", Trick.HOOK: "rattle", Trick.LINK: "rattle", Trick.CARRY: "creak", Trick.KICK: "yank", Trick.MARK: "ready", Trick.CHARGE: "press", Trick.HATCH: "press", Trick.TAR: "yank"}.get(int(e.kind), "charge"), v - 5 if mine else _far(e, -9), 0.8 if e.kind == Trick.MIRROR else 1.0)
+				if e.p == ME and e.get("sham", false): hud.pop("Обманываешь", Show.VOLT)
+				elif e.p == ME and p.armed > 0: hud.pop("Бросай!", Show.VOLT)
 				elif e.p != ME and p.alive and sim.near(p, e.x, e.y, 90000) : _nudge("foe%d" % e.kind, FOE[e.kind])
 			"trick_go":
 				match int(e.kind):
 					Trick.PULSE: _sound("zap", v if mine else _far(e, -5))
 					Trick.HOOK, Trick.LINK: _sound("throw", v - 3 if mine else _far(e, -9), 1.3)
 					Trick.SNARE: _sound("clank", v - 8 if mine else _far(e, -16), 1.3)
+					Trick.MAGNET, Trick.CHARGE: _sound("throw", v - 6 if mine else _far(e, -12), 0.9)
+					Trick.TAR: _sound("lava", v - 3 if mine else _far(e, -10), 1.2)
+					Trick.ICE: _sound("split", v - 3 if mine else _far(e, -9), 1.3)
+					Trick.VEIL: _sound("wave", v - 2 if mine else _far(e, -9), 1.2)
+					Trick.HATCH: _sound("clank", v - 3 if mine else _far(e, -10), 0.8)
+			"sham":
+				_sound("hiss", v - 9 if mine else _far(e, -16), 1.5)
+			"recall":
+				_sound("swap", v if mine else _far(e, -6), 1.15)
+			"seized":
+				_sound("heavy", v - 2 if mine else _far(e, -8), 0.85)
+				if e.p == ME:
+					_buzz(50)
+					hud.pop("Схватили!")
+					_nudge("seized", "Захват держит поднятый щит. И не стой спиной к стене")
+				elif e.by == ME: hud.pop("Несёшь!", Show.VOLT)
+			"kicked": _sound("throw", v if mine else _far(e, -5), 0.75)
+			"hung":
+				_sound("wave", v - 3 if mine or e.q == ME else _far(e, -10), 1.5)
+				if e.q == ME: hud.pop("Ядро повисло")
+				elif e.p == ME: hud.pop("Завеса держит!", Show.VOLT)
+			"clap":
+				_sound("blast", v - 2 if mine else _far(e, -5), 1.15)
+				if e.p == ME and e.n > 1: hud.shout("Двоих!" if e.n == 2 else "Всех!", 0.9)
+			"hop": _sound("swap", -4 if e.p == ME else _far(e, -11), 1.35 if e.p < 0 else 1.0)
+			"faded": _sound("hiss", v - 12 if mine else _far(e, -18), 1.3)
+			"flame":
+				_sound("flame", v - 3 if mine else _far(e, -7), 0.75 if e.has("big") else 1.15)
+				if e.p == ME and e.has("big"): hud.shout("Смола горит!", 0.9)
+			"grapple":
+				_sound("hook", v - 2 if mine else _far(e, -9), 1.1)
+				if e.p == ME: hud.pop("Зацепился!", Show.VOLT)
+			"pin":
+				_sound("slam", v if mine or e.by == ME else _far(e, -6), 0.72)
+				if e.by == ME and e.p != ME:
+					hud.pop("Об стену! Добавь", Show.VOLT)
+					_nudge("pin", "Впечатал врага в стену: почти секунду по нему проходит ещё один лёгкий удар")
+				elif e.p == ME:
+					_buzz(60)
+					hud.pop("Об стену!")
+			"trip":
+				_sound("rattle", v if mine or e.by == ME else _far(e, -9), 1.2)
+				if e.p == ME:
+					hud.pop("Споткнулся о цепь")
+					_nudge("trip", "Чужая натянутая цепь - подножка: рывком через неё не пройти")
+				elif e.by == ME: hud.pop("Подножка!", Show.VOLT)
+			"sled": _sound("yank", v - 2 if mine else _far(e, -9), 0.6)
 			"trick_miss":
 				_sound("snap", v - 3 if mine else _far(e, -12), 0.8)
 				if e.p == ME: hud.pop("Мимо! Открыт")

@@ -49,6 +49,7 @@ func _run() -> void:
 ## Особый бросок и отражённое ядро летят ровно с той скоростью, по которой целятся боты.
 func speeds() -> void:
 	for kind: int in Trick.FLY_:
+		if kind == Trick.KICK: continue             # это не бросок, он в trick_new
 		var s := field(kind)
 		run(s, 30, {0: shot()})
 		var was := s.cores[0].x
@@ -103,8 +104,8 @@ func hook() -> void:
 	var d := (s.players[1].x - s.players[0].x) / float(U)
 	ok("гарпун притянул вплотную, урона нет", has(ev, "caught") == 1 and d < 1.6 and s.players[1].hp == 5 and s.players[0].open == 0, [d, s.players[1].hp])
 	s = field(Trick.HOOK)
-	ev = run(s, 70, {0: press()})
-	ok("промах: секунду открыт", has(ev, "trick_miss") == 1 and s.players[0].open > 20, s.players[0].open)
+	ev = run(s, 46, {0: press()})
+	ok("промах: полсекунды открыт", has(ev, "trick_miss") == 1 and s.players[0].open > 20, s.players[0].open)
 	s = field(Trick.HOOK)
 	put(s, 1, 6, 0, Weight.N / 2)
 	ev = run(s, 50, {0: press(), 1: func(_t: int) -> Array: return [0, 0, 0, 2048, 1, 0, 0, 0]})
@@ -114,7 +115,7 @@ func hook() -> void:
 	s.changed += 1
 	put(s, 1, 6, 0)
 	ev = run(s, 60, {0: press()})
-	ok("сквозь ящик не достаёт", has(ev, "caught") == 0 and s.players[0].open > 0)
+	ok("ящик крюку не помеха: разбил и достал", has(ev, "caught") == 1 and has(ev, "break") == 1)
 	s = field(Trick.HOOK)
 	put(s, 1, 5, 0)
 	ev = run(s, 60, {0: press(), 1: func(t: int) -> Array: return [0, 100, 0, -1, 0, 0, int(t == 26), 0]})
@@ -249,7 +250,7 @@ func zap() -> void:
 		put(s, 1, 2.5, w[1], 2048)
 		var c := s.cores[0]
 		c.state = Weight.LIE; c.t = 200; c.x = s.players[0].x + 5 * U
-		var ev := run(s, 40, {0: press(), 1: func(t: int) -> Array: return [0, 100 * int(w[3]), 0, 2048, int(w[3] == 0), 0, int(w[3] == 1 and t == 8), 0]} if w[1] == 0.0 else {0: press()})
+		var ev := run(s, 60, {0: press(), 1: func(t: int) -> Array: return [0, 100 * int(w[3]), 0, 2048, int(w[3] == 0), 0, int(w[3] == 1 and t == 8), 0]} if w[1] == 0.0 else {0: press()})
 		ok("разряд, " + w[0], has(ev, "zap") == 1 and s.players[1].hp == 5 - w[2] and (s.players[0].open > 0) == (w[2] == 0), [has(ev, "zap"), s.players[1].hp, s.players[0].open])
 	var s := field(Trick.ZAP)
 	put(s, 1, 2.5, 0)
@@ -287,15 +288,20 @@ func plans() -> void:
 	for k in Trick.NAMES.size():
 		for near_: bool in [true, false]:
 			var s := field(k)
-			put(s, 1, 3 if near_ else 3, 0 if near_ else 5)
+			put(s, 1, 2.5 if k == Trick.CARRY else 3.0, 0 if near_ else 5)
+			if k in [Trick.MAGNET, Trick.TAR, Trick.CHARGE]: # показывает, кого накроет круг
+				var w := Trick.plan(s, s.players[0], 0, 30000)
+				ok("%s: круг не врёт, враг %s" % [Trick.NAMES[k], "в нём" if near_ else "в стороне"], w.hit.has(1) == near_, w.hit)
+				continue
 			if k == Trick.ZAP: s.cores[0].state = Weight.LIE; s.cores[0].t = 200; s.cores[0].x = s.players[0].x + 5 * U
 			var q := Trick.plan(s, s.players[0], 0)
-			if k in [Trick.MIRROR, Trick.WALL, Trick.SNARE, Trick.DECOY]:
+			if k == Trick.KICK: continue                # прицел пинка проверен в trick_new
+			if k in [Trick.MIRROR, Trick.WALL, Trick.SNARE, Trick.DECOY, Trick.VEIL, Trick.MARK, Trick.ICE, Trick.HATCH]:
 				ok("%s: прицел никого не обещает" % Trick.NAMES[k], q.hit.is_empty(), q.hit)
 				continue
 			var want: bool = near_ or false
 			var ev := run(s, 60, {0: press()})
-			var hurt: bool = ev.any(func(e: Dictionary) -> bool: return e.e in ["hit", "caught", "shoved"] and e.p == 1)
+			var hurt: bool = ev.any(func(e: Dictionary) -> bool: return e.e in ["hit", "caught", "shoved", "seized"] and e.p == 1)
 			ok("%s: прицел не врёт, враг %s" % [Trick.NAMES[k], "на пути" if near_ else "в стороне"], q.hit.has(1) == want and hurt == want, [q.hit, hurt])
 
 ## Случайный ввод восьмерых со всеми способностями: повтор совпадает, все живы на поле, стены не остаются.

@@ -1467,7 +1467,7 @@ func _pin(p: Player) -> void:
 	events.append({"e": "pin", "p": p.id, "by": p.shover, "x": p.x, "y": p.y})
 
 ## Можно ли сейчас ранить: передышка кончилась или впечатан.
-func soft(p: Player) -> bool: return p.safe == 0 or p.pinned > 0
+func bare(p: Player) -> bool: return p.safe == 0 or p.pinned > 0
 
 ## Подножка: рывок через чужую цепь, которая уже лежит натянутой. Свежий след летящего ядра не считается, иначе уйти рывком от броска было бы нельзя.
 func _trip(p: Player, ox: int, oy: int) -> void:
@@ -2367,7 +2367,7 @@ func _touch(c: Core) -> void:
 				else: _catch(p, c)
 				return
 			p.side = true
-		if not soft(p) or not near(p, c.x, c.y, girth(c) + PR):
+		if not bare(p) or not near(p, c.x, c.y, girth(c) + PR):
 			continue
 		if c.state == BACK:
 			if c.hurt.has(p.id): continue

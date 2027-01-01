@@ -59,7 +59,7 @@ var shove := false                     # толчок щитом: нажат у�
 var ward := false                      # блок держат зажатым
 var leap := false                # нажал «К ядру»
 var leap_id := NOBODY
-var feat := false                # нажал способность
+var feat := 0                    # 1 - способность, 2 - ложная
 var eyeing := false              # держит F: на полу видно, куда попадёт
 signal other(step: int)          # мастерская: другая способность
 var page = JavaScriptBridge.get_interface("window") if OS.has_feature("web") else null      # страница: без разбора строки на каждое касание
@@ -187,7 +187,7 @@ func reset() -> void:
 	joy_trigger_held=gamepad_mode and joy_id in Input.get_connected_joypads() and Input.get_joy_axis(joy_id,JOY_AXIS_TRIGGER_RIGHT)>0.35
 	grab = false
 	leap = false
-	feat = false
+	feat = 0
 	eyeing = false
 	leap_id = NOBODY
 	dash = false
@@ -195,15 +195,15 @@ func reset() -> void:
 	big_t = 0.0
 	ring = sim as Ring
 
-## Способность: зажал - целится, отпустил - сработала. Зеркало и Импульс ловят миг, поэтому сразу по нажатию. Правая кнопка отменяет прицел.
+## Способность: зажал - целится, отпустил - сработала. Зеркало и Импульс ловят миг, поэтому сразу по нажатию, как и второе нажатие метки и заряда. Правая кнопка в прицеле - ложная способность.
 func _feat(down: bool) -> void:
 	var kind := sim.players[0].trick if sim != null else -1
 	if down:
-		if kind in [Trick.MIRROR, Trick.PULSE]: feat = true
+		if kind in [Trick.MIRROR, Trick.PULSE, Trick.MARK] or kind == Trick.CHARGE and not Trick.again(sim, sim.players[0]).is_empty(): feat = 1
 		else: eyeing = true
 	elif eyeing:
 		eyeing = false
-		feat = true
+		feat = 1
 
 ## Что делают руки: [держит бросок, куда тянет, отменил, нажал отбор, нажал «К ядру», нажал рывок]
 func hands() -> Array:
@@ -220,22 +220,22 @@ func hands() -> Array:
 		var releasing := desk_release_pending and far
 		if releasing: h = false
 		pull = desk_release_dir if desk_release_pending and (releasing or not fire_down) else (joy_dir if gamepad_mode else _desk_direction(mouse))
-		var way := [int(h), pull, false, _guarding(), int(leap), int(dash), int(feat)]
+		var way := [int(h), pull, false, _guarding(), int(leap), int(dash), feat]
 		if not h: desk_release_pending = false
 		far = h
 		tap = releasing and fire_down
 		grab = false
 		leap = false
 		dash = false
-		feat = false
+		feat = 0
 		if not h: pull = Vector2.ZERO
 		return way
-	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, _guarding(), int(leap), int(dash), int(feat)]
+	var out := [int(h), _steady(h), far and pull == Vector2.ZERO, _guarding(), int(leap), int(dash), feat]
 	tap = false
 	grab = false
 	leap = false
 	dash = false
-	feat = false
+	feat = 0
 	if fire_id == NOBODY and not h:
 		pull = Vector2.ZERO
 		far = false
@@ -358,6 +358,7 @@ func _shove() -> bool:
 
 ## Отбор. Если в руках раскрученное ядро и в тебя ничего не летит, та же кнопка просто гасит замах, без расплаты за промах.
 func _ward(charging: bool) -> void:
+	if eyeing and sim != null and sim.rules.block and Trick.can(sim, sim.players[0]): feat = 2
 	eyeing = false
 	if sim != null and sim.rules.block:            # блок важнее замаха: левая кнопка отпускается сама
 		grab = true
@@ -390,7 +391,7 @@ func _switch_gamepad(on:bool,id:int=-1) -> void:
 	tap=false
 	far=false
 	desk_release_pending=false
-	grab=false;dash=false;leap=false;feat=false;eyeing=false;ward=false
+	grab=false;dash=false;leap=false;feat=0;eyeing=false;ward=false
 	stick=Vector2.ZERO
 	trail.clear()
 	if on:
