@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 command -v godot > /dev/null || { echo "нужен godot 4.8 в PATH"; exit 1; }
 LOG=$(mktemp -d); export LOG
 # имя:аргумент,аргумент - числа означают «с какого боя по какой», с 500-го идёт большое поле
-ALL="weight_rules ring_rules large_rules giant_rules omen_rules trick_rules pc_engine pc_replay weight_same weight_home:--part=0 weight_home:--part=1 weight_home:--part=2
+ALL="weight_rules ring_rules large_rules giant_rules omen_rules trick_rules trick_new pc_engine pc_replay weight_same weight_home:--part=0 weight_home:--part=1 weight_home:--part=2
 weight_drill:0,3 ring_drill:0,3 weight_hold:0,6 weight_hold:500,502 weight_hold:1000,1004 weight_hold:1500,1503 weight_hold:2000,2010 weight_hold:3000,3006 weight_hold:3500,3503
 weight_monkey:0,6 weight_monkey:500,502 weight_monkey:1000,1005 weight_monkey:1500,1504 weight_monkey:2000,2030 weight_monkey:3000,3006 weight_monkey:3006,3011 weight_monkey:3500,3504
 pc_input pc_view pc_bots pc_saves school practice weight_duels weight_ladder weight_touch weight_mouse"

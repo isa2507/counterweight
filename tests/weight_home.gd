@@ -126,6 +126,9 @@ func play(action: String, mode: int, how := 0) -> void:
 		if layout("result"):
 			await reach()
 			await tap("home")
+			if menu.screen == "rise" and layout("rise"):      # ушёл раньше полосы: новую ступень показали всё равно
+				await tap("risen")
+				await tap("home")
 	layout("home")
 
 ## Туториал: каждый урок открывается и помещается, «Попробовать» уводит в пробу и возвращает к тому же уроку.
@@ -177,7 +180,7 @@ func lessons(full: bool) -> void:
 	await tap("next_school")
 	if not layout("school"): return
 	check(menu.topic == mini(n + 1, all.size() - 1), "следующий урок не открылся")
-	await tap("back")
+	await tap("play")
 
 func walk(size: Vector2, book: Dictionary) -> void:
 	game = load("res://weight/main.tscn").instantiate()
@@ -215,7 +218,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 				check(menu.tour == 0 or game.ladder.has_arena(menu.tour - 1), "выбрана закрытая арена")
 		check((steps > 0) == (n >= 2), "режим %d: переключателей нажато %d" % [n, steps])
 	await tap("modes")
-	await tap("back")
+	await tap("play")
 	if not layout("home"): return
 	await tap("modes")
 	await tap("mode_0")
@@ -227,23 +230,23 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await tap("part_%d" % p)
 		if not layout("looks"): return
 		await reach()
-		for i in [8, 8, 12][p]:
+		for i in [8, 8, 22][p]:
 			var had: int = game.ladder.get(WeightMenu.PART[p])
 			await tap("wear_%d" % i, i % 2)
-			layout("looks" if p == 2 or game.ladder.has_hero(i) else "shop")
+			layout("looks" if (game.ladder.has_trick(i) if p == 2 else game.ladder.has_hero(i)) else "shop")
 			var now: int = game.ladder.get(WeightMenu.PART[p])
 			check(now == (i if game.ladder.call("has_" + WeightMenu.PART[p], i) else had), "наделось не то: %d" % i)
-			if p < 2 and not game.ladder.has_hero(i):
-				check(menu._shown() == i and layout("shop"), "за закрытым не открылся магазин")
-				await tap("back")
+			if not game.ladder.call("has_" + WeightMenu.PART[p], i):
+				check(menu._shown() == i and menu.shelf == int(p == 2) and layout("shop"), "за закрытым не открылся магазин")
 				await tap("looks")
 				await tap("part_%d" % p)
-	await tap("back")
+	await tap("play")
 	# магазин: не хватает, покупка, надеть
 	var purse: int = game.ladder.coins
 	var own_: Array = game.ladder.skins.duplicate()
 	var put_ := [game.ladder.hero, game.ladder.ball]
 	await tap("shop")
+	await tap("shelf_0")
 	if not layout("shop"): return
 	await reach()
 	game.ladder.coins = 410
@@ -260,7 +263,20 @@ func walk(size: Vector2, book: Dictionary) -> void:
 			check(game.ladder.hero == i and game.ladder.ball == i and game.ladder.coins == had, "не наделось купленное: %d" % i)
 		else: check(has("shop_none"), "в магазине нет кнопки")
 		layout("shop")
-	await tap("back")
+	await tap("shelf_1")
+	layout("shop")
+	await reach()
+	for i in Trick.NAMES.size():
+		await tap("feat_%d" % i)
+		layout("shop")
+		var had_: bool = game.ladder.has_trick(i)
+		game.ladder.coins = WeightSkins.CRAFT if i % 3 else 12
+		await redraw()
+		layout("shop")
+		if has("buy"): await tap("buy")
+		elif has("put_on"): await tap("put_on")
+		check(game.ladder.has_trick(i) == (had_ or i % 3 > 0) and (not game.ladder.has_trick(i) or game.ladder.trick == i), "способность купилась не так: %d" % i)
+	await tap("play")
 	game.ladder.coins = purse
 	game.ladder.skins = own_
 	game.ladder.hero = put_[0]
@@ -277,7 +293,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 			await tap("lot_spin")
 			layout("lot")
 			check(game.ladder.trick >= 0 and game.ladder.has_trick(game.ladder.trick) and not game.ladder.owed(), "лотерея не отдала способность")
-			for n in 12:
+			for n in Trick.NAMES.size():
 				menu.loot = "trick_%d" % n
 				menu.lot_t = WeightMenu.SPIN * 0.999
 				check(menu._lot_cell() == n, "огонёк остановился не на той: %d" % n)
@@ -296,10 +312,10 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	game.ladder.chests = 3
 	await redraw()
 	layout("home")
-	await tap("looks")
-	for p in 4:
-		await tap("part_%d" % p)
-		layout("looks")
+	await tap("shop")
+	for p in 3:
+		await tap("shelf_%d" % p)
+		layout("shop")
 	for n in 3:
 		var had_coins: int = game.ladder.coins
 		await tap("chest")
@@ -321,13 +337,13 @@ func walk(size: Vector2, book: Dictionary) -> void:
 			layout("chest")
 			check(game.ladder.trick == WeightSkins.number(what), "из сундука не взялась: " + what)
 		if n == 0: await tap("back")                 # копить можно: вышли и вернулись
-		layout("looks" if n == 0 else "chest")
+		layout("shop" if n == 0 else "chest")
 	check(not has("chest"), "сундуков нет, а кнопка есть")
 	await tap("back")
-	if not layout("looks"): return
+	if not layout("shop"): return
 	game.ladder.chests = 57
 	await redraw()
-	layout("looks")
+	layout("shop")
 	var lump: int = game.ladder.coins
 	await tap("chest_all")
 	menu.loot_t = 3.0
@@ -335,7 +351,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	layout("chest")
 	check(game.ladder.chests == 0 and menu.haul[0] == 57 and game.ladder.coins == lump + menu.haul[1], "все сундуки разом отдали не то")
 	await tap("back")
-	await tap("back")
+	await tap("play")
 	for what: String in ["coins_1", "coins_15", "coins_100"] + (WeightSkins.crafts() if book == TOP else ([] as Array[String])):      # самые длинные названия
 		menu.loot = what
 		menu.loot_t = 3.0
@@ -351,7 +367,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await tap("page_%d" % p)
 		if not layout("league"): return
 	await reach()
-	await tap("back")
+	await tap("play")
 	# настройки
 	await tap("settings")
 	for tab: String in ["audio", "display", "play", "controls"]:
@@ -360,7 +376,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "modes", "school", "looks", "shop", "league", "settings"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "play", "exit_game", "lab", "school", "looks", "shop", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
 	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")
@@ -368,7 +384,7 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	await tap("settings_tab_controls")
 	await tap("keys_1")
 	layout("settings")
-	await tap("back")
+	await tap("play")
 	if not layout("home"): return
 	# бои
 	await play("fight", 1)
@@ -391,6 +407,14 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		menu.open("result")
 		await redraw()
 		layout("result")
+		if menu.won.rank_to > menu.won.rank_from:        # новая ступень: свой лист, с него обратно в итог
+			for i in 20: await process_frame
+			menu._rise_open()
+			await redraw()
+			if layout("rise"):
+				await reach()
+				await tap("risen")
+			layout("result")
 		await tap("looks")
 		if layout("looks"): await tap("back")
 		await tap("league")
@@ -474,6 +498,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "school", "looks", "shop", "chest", "lot", "league", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "modes", "school", "looks", "shop", "chest", "lot", "league", "rise", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

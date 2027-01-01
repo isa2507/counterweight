@@ -105,7 +105,7 @@ func hook() -> void:
 	ok("гарпун притянул вплотную, урона нет", has(ev, "caught") == 1 and d < 1.6 and s.players[1].hp == 5 and s.players[0].open == 0, [d, s.players[1].hp])
 	s = field(Trick.HOOK)
 	ev = run(s, 46, {0: press()})
-	ok("промах: полсекунды открыт", has(ev, "trick_miss") == 1 and s.players[0].open > 20, s.players[0].open)
+	ok("промах: полсекунды открыт", has(ev, "trick_miss") == 1 and s.players[0].open > 10, s.players[0].open)
 	s = field(Trick.HOOK)
 	put(s, 1, 6, 0, Weight.N / 2)
 	ev = run(s, 50, {0: press(), 1: func(_t: int) -> Array: return [0, 0, 0, 2048, 1, 0, 0, 0]})

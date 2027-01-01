@@ -792,7 +792,7 @@ func _button(r: Rect2, it: Array, fill: Color) -> void:
 func _stepper(y: float, label: String, value: String, key: String, h := 62.0, z := 26) -> void:
 	var from := X0 + (X1 - X0) * 0.34
 	_text(SOFIA, Vector2(X0, y + h / 2.0 + 1), label, 25, ink, 1, from - X0 - 10)
-	var box := Rect2(from, y + 3, X1 - from, h - 8)
+	var box := Rect2(from, y + 3, X1 - from, h - 7)
 	var back := Rect2(box.position, Vector2(54, box.size.y))
 	var fore := Rect2(from + 54, box.position.y, box.size.x - 54, box.size.y)
 	_frame(back, key + "_2")
@@ -1810,11 +1810,11 @@ func _lab() -> void:
 	_lay(_paper_of(lab.arena))
 	_nav([["МЕНЮ ЛИГИ", "home"], ["БОЕЦ", "looks"]], "", ["ВЫЙТИ", "lab_out"])
 	_text(DELA, Vector2(X0, 104), "МАСТЕРСКАЯ", 44, pal.big, 1)
-	_text(SOFIA, Vector2(X0, 142), "Здесь открыто всё. Первая строка открывает всех бойцов и способности и в обычной игре", 22, ink, 1, X1 - X0)
+	_text(SOFIA, Vector2(X0, 138), "Здесь открыто всё. Первая строка открывает всех бойцов и способности и в обычной игре", 22, ink, 1, X1 - X0)
 	var rows := [["Лига", WeightLadder.LEAGUES[lab.league], "league"], ["Арена", WeightLadder.ARENAS[lab.arena], "arena"], ["Боец на старте", BUILD[lab.forge], "forge"],
 		["Бой", ["8 бойцов", "Выбей с арены", "4 бойца и стены"][lab.ring], "ring"], ["Бессмертие", "Включено" if lab.god else "Выключено", "god"], ["Счётчик кадров", "Включён" if lab.meter else "Выключен", "meter"]]
 	if WeightView.PC: rows.append_array([["Твоя способность", "Нет" if lab.trick == 0 else Trick.NAMES[lab.trick - 1], "trick"], ["Перерыв у неё", ["Без перерыва", "Как в бою"][lab.rest], "rest"], ["Способности врагов", ["Нет", "Как в этой лиге", "У всех"][lab.foes], "foes"]])
 	rows.push_front(["Обычный профиль", "Всё открыто" if lab.full else "Что заработано", "full"])
-	var h := minf((BY - 180.0) / rows.size(), 76.0)
-	for i in rows.size(): _stepper(168.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
+	var h := minf((BY - 164.0) / rows.size(), 76.0)
+	for i in rows.size(): _stepper(160.0 + i * h, rows[i][0], rows[i][1], "lab_" + rows[i][2], h, 25)
 	_buttons(["В БОЙ", "play_lab"])

@@ -74,7 +74,7 @@ func _init() -> void:
 	ok("запись лиги переезжает внутри записи лестницы", twin.unpack(l.pack()) and twin.duels.pack() == d.pack(), [twin.duels.pack(), d.pack()])
 	var old := WeightLadder.new()
 	old.keep = false
-	ok("старая запись без дуэлей читается", old.unpack('{"points":288,"rank":4}') and old.duels.taken == 0 and old.duels.fights == 0 and old.rank == 4)
+	ok("старая запись без дуэлей читается", old.unpack('{"points":288,"rank":4}') and old.duels.taken == 0 and old.duels.fights == 0 and old.rank == 6)
 	for junk: String in ['[9,9,99,99,-5,900,77,-1,55,1e300,0,0]', '["a",null,{},[],true,"3",-1,2,3,4,5,6]', '[1,2,3]', '{}', '"x"', 'null', '[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]']:
 		var z := WeightLadder.new()
 		z.keep = false

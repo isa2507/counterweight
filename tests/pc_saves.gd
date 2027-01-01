@@ -26,7 +26,8 @@ func ladder(file: String) -> void:
 	var z := WeightLadder.new()
 	z.keep = false
 	z.points = 280
-	z.rank = 4
+	z.peak = 280
+	z.rank = 6
 	z.fights = 37
 	z.wins = 13
 	z.streak = 2
@@ -87,7 +88,7 @@ func matrix() -> void:
 	for who in 30:
 		var z := WeightLadder.new()
 		z.keep = false
-		z.rank = who % 10
+		z.rank = who % 16
 		z.points = z.floor_()
 		seed(2001 + who)
 		z.draw_next()
