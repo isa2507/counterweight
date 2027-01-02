@@ -111,6 +111,9 @@ const cloud = (async () => {
     ok();
   }, ok));
 })().catch(() => { });
+// Страницу с .ogg посторонние открыть не могут, поэтому музыка едет текстом и здесь снова становится .ogg
+const plain = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer;
+const bytes = f => f.endsWith('.ogg') ? get(f.slice(0, -3) + 'json').then(r => r.json()).then(t => plain(t[0])) : get(f).then(r => r.arrayBuffer());
 async function boot() {
   const eng = new Engine({ ...conf, args: [] });
   // Листы бойцов тяжёлые: выбранный боец сразу, остальные докачиваются под меню. Игра спрашивает cwLeft перед боем.
@@ -118,17 +121,18 @@ async function boot() {
   const isLate = f => /rich\/(hero|tint)_/.test(f) && !f.endsWith('_' + hero + '.webp');
   const late = FILES.filter(isLate), now = FILES.filter(f => !isLate(f));
   window.cwLeft = late.length;
-  const [texts, ...bins] = await Promise.all([get('game.json').then(r => r.json()), ...now.map(f => get(f).then(r => r.arrayBuffer())), eng.init('index')]);
+  const [texts, sounds, ...bins] = await Promise.all([get('game.json').then(r => r.json()), HEROES.length ? get('sounds.json').then(r => r.json()) : [], ...now.map(f => bytes(f)), eng.init('index')]);
   const enc = new TextEncoder();
   for (const [f, t] of Object.entries(texts)) eng.copyToFS('/' + f, enc.encode(t).buffer);
   now.forEach((f, i) => eng.copyToFS('/' + f, bins[i]));
+  for (const [f, t] of sounds) eng.copyToFS('/' + f, plain(t));
   await Promise.race([cloud, new Promise(r => setTimeout(r, 1500))]);
   await eng.start({});
   let note = null;
   const say = t => { if (note) note.textContent = t };
   window.cwWait = () => { if (note || !window.cwLeft) return; note = document.createElement('div'); note.style.cssText = 'position:fixed;left:50%;bottom:6%;transform:translateX(-50%);padding:12px 22px;background:#161415;color:#efe4cb;font:600 20px sans-serif;z-index:9'; document.body.append(note); tell() };
   const tell = () => say('Бойцы выходят: ' + Math.round(100 * (1 - window.cwLeft / late.length)) + '%');
-  const one = async f => { for (;;) try { eng.copyToFS('/' + f, await get(f).then(r => r.arrayBuffer())); break } catch (e) { say('Связь пропала, пробуем ещё'); await new Promise(r => setTimeout(r, 2500)) } window.cwLeft--; tell(); if (!window.cwLeft && note) note.remove() };
+  const one = async f => { for (;;) try { eng.copyToFS('/' + f, await bytes(f)); break } catch (e) { say('Связь пропала, пробуем ещё'); await new Promise(r => setTimeout(r, 2500)) } window.cwLeft--; tell(); if (!window.cwLeft && note) note.remove() };
   const line = late.slice(); const next = async () => { while (line.length) await one(line.shift()) };
   next(); next();
 }

@@ -82,6 +82,13 @@ if weight:
     open('index.js', 'w').write(j)
 h = open('index.html').read()
 bins = ['assets/Rubik.ttf', *sorted(glob.glob('assets/sfx/*.wav')), *sorted(glob.glob('assets/tex/*.png')), *sorted(glob.glob('assets/models/*.json')), *sorted(glob.glob('assets/fight/*')), *sorted(f for f in glob.glob('assets/weight/**', recursive=True) if os.path.isfile(f))]
+if weight:      # мелкие звуки одним файлом: сотня запросов превращается в один
+    wav = sorted(glob.glob('assets/weight/*.wav') + glob.glob('assets/sfx/*.wav'))
+    json.dump([[f, base64.b64encode(open(f, 'rb').read()).decode()] for f in wav], open('sounds.json', 'w'), indent=0)
+    for f in wav: os.remove(f)
+    bins = [f for f in bins if f not in wav]
+for f in glob.glob('assets/weight/tune/*.ogg'):
+    json.dump([base64.b64encode(open(f, 'rb').read()).decode()], open(f[:-3] + 'json', 'w')); os.remove(f)
 if weight:
     who = re.findall(r'"file": "(\w+)"', (open('../../weight/heroes.gd', encoding='utf-8').read()))
     h = h.replace('/*HEROES*/[]/**/', json.dumps(who))
