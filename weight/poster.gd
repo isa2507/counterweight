@@ -8,14 +8,14 @@ const BONE := Color("ece2cb")
 const RED := Color("ce2618")
 ## Бумага: цвет, краска текста, краска большого слова, плашка кнопки, слово на ней, стрелка линейки.
 ## Пять первых - цвета лиг, шестая ночная: на ней печатают поражения, седьмая обёрточная.
-const PAPERS: Array[Dictionary] = [
-	{"paper": Color("cb7f60"), "ink": INK, "big": BONE, "plate": INK, "on": BONE, "mark": BONE},
-	{"paper": Color("5f9d8b"), "ink": INK, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
-	{"paper": Color("c79f49"), "ink": INK, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
-	{"paper": Color("6ca4b8"), "ink": INK, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
-	{"paper": Color("e25c26"), "ink": INK, "big": BONE, "plate": INK, "on": BONE, "mark": BONE},
-	{"paper": Color("242024"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
-	{"paper": Color("b5a88d"), "ink": INK, "big": INK, "plate": RED, "on": BONE, "mark": RED},
+const PAPERS: Array[Dictionary] = [      # тёмные листы: у каждой лиги свой цвет, буквы светлые, красная только главная кнопка
+	{"paper": Color("3d2721"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("1d3530"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("3b301b"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("1f3441"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("461f15"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("211d21"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
+	{"paper": Color("312c25"), "ink": BONE, "big": BONE, "plate": RED, "on": BONE, "mark": RED},
 ]
 const NIGHT := 5
 const KRAFT := 6

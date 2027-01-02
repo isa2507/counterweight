@@ -87,11 +87,15 @@ func key(k: Key) -> void:
 func reach() -> void:
 	var all := {}
 	for a: Array in menu.areas: if a[1] != "version": all[a[1]] = true
+	var pick: int = menu.pick
 	menu.keyboard_action = ""
 	await key(KEY_TAB)
 	var found := {}
 	for i in all.size():
 		found[menu.keyboard_action] = true
+		if menu.pick != pick:                      # строка под стрелкой сразу выбирается, от этого на листе другие кнопки
+			menu.pick = pick
+			await redraw()
 		await key(KEY_TAB)
 	check(found.size() == all.size(), "табом видно %d из %d" % [found.size(), all.size()])
 	var queue := [menu.keyboard_action]
@@ -99,12 +103,16 @@ func reach() -> void:
 	while not queue.is_empty():
 		var from: String = queue.pop_front()
 		for k: Key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+			if menu.pick != pick:
+				menu.pick = pick
+				await redraw()
 			menu.keyboard_action = from
 			await key(k)
 			if not found.has(menu.keyboard_action):
 				found[menu.keyboard_action] = true
 				queue.append(menu.keyboard_action)
 	check(found.size() == all.size(), "стрелками видно %d из %d: нет %s" % [found.size(), all.size(), all.keys().filter(func(q: String) -> bool: return not found.has(q))])
+	menu.pick = pick
 	menu.keyboard_action = ""
 	await redraw()
 
@@ -214,9 +222,10 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		if not layout("home"): return
 	# режимы: выбранный сразу печатается на главном листе
 	for n in WeightMenu.MODES.size():
-		await tap("modes")
-		if not layout("modes"): return
-		if n == 0: await reach()
+		if n == 2:
+			await tap("modes")
+			if not layout("home"): return
+			check(menu.pick == 2 and has("back"), "другие режимы не открылись")
 		await tap("mode_%d" % n)
 		if not layout("home"): return
 		check(menu.pick == n and has(menu._fight()), "режим %d не выбрался" % n)
@@ -229,11 +238,13 @@ func walk(size: Vector2, book: Dictionary) -> void:
 				layout("home")
 				check(menu.tour == 0 or game.ladder.has_arena(menu.tour - 1), "выбрана закрытая арена")
 		check((steps > 0) == (n >= 2), "режим %d: переключателей нажато %d" % [n, steps])
+	await tap("back")
+	if not layout("home"): return
+	check(menu.pick == 0 and has("campaign"), "назад не вернул к списку")
 	await tap("modes")
 	await tap("play")
 	if not layout("home"): return
-	await tap("modes")
-	await tap("mode_0")
+	check(menu.pick == 0, "«Играть» не вернул к списку")
 	await lessons(book.is_empty())
 	if not layout("home"): return
 	# боец
@@ -409,10 +420,17 @@ func walk(size: Vector2, book: Dictionary) -> void:
 		await reach()
 		for a: Array in menu.areas.duplicate():
 			var what: String = a[1]
-			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "play", "exit_game", "lab", "school", "campaign", "looks", "shop", "league", "settings"]: continue
+			if what.begins_with("settings_tab_") or what in ["back", "fullscreen_1", "play", "exit_game", "lab", "looks", "shop", "league", "settings"]: continue
 			await tap(what)
 			layout("settings")
-	check(menu.sfx_on and menu.sfx_level == 100 and not menu.calm, "настройки не слушаются")
+	check(menu.sfx_on and menu.sfx_level == 50 and not menu.calm, "настройки не слушаются")
+	await tap("settings_tab_audio")
+	menu.keyboard_action = "slide_sfx"
+	await key(KEY_RIGHT)
+	check(menu.sfx_level == 55, "ползунок не идёт с клавиатуры")
+	for i in 11: await key(KEY_LEFT)
+	check(not menu.sfx_on and menu.sfx_level == 5, "ползунок не выключает звук")
+	menu.keyboard_action = ""
 	await tap("settings_tab_display")
 	await tap("settings_tab_controls")
 	await tap("keys_1")
@@ -423,10 +441,10 @@ func walk(size: Vector2, book: Dictionary) -> void:
 	await play("fight", 1)
 	await play("fight", 1, 1)
 	for n in [1, 2, 3, 4]:
-		await tap("modes")
+		if n >= 2 and has("modes"): await tap("modes")
 		await tap("mode_%d" % n)
 		await play(menu._fight(), [1, 4, 2, 2, 0][n])
-	await tap("modes")
+	await tap("play")
 	await tap("mode_0")
 	# итоги с длинными строками
 	for who in 8:
@@ -530,6 +548,6 @@ func _initialize() -> void:
 			await create_timer(0.1).timeout
 			game.queue_free()
 			await process_frame
-	for s: String in ["home", "modes", "school", "looks", "shop", "chest", "lot", "league", "rise", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
+	for s: String in ["home", "school", "looks", "shop", "chest", "lot", "league", "rise", "settings", "pause", "result", "exit", "lab"]: if not seen.has(s): errors += 1; print("  НЕТ экран не проверен: ", s)
 	print("ИТОГ меню: экранов %d, нажатий %d, надписей %d, ошибок %d" % [seen.size(), clicks, words, errors])
 	quit(1 if errors else 0)

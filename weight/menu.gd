@@ -35,7 +35,7 @@ var replay_ready := false
 var match_stats: Dictionary = {} # точные числа из симуляции, без догадок
 # Старые ключи «вкл/выкл» читаются и дальше: сохранения прежних версий не ломаются.
 const OPTIONS := ["sfx_on","music_on","assist","calm","tips","panel"]
-const VOLUME_LEVELS := [25,50,75,100]
+static var VOLUME_LEVELS := range(5, 101, 5)      # ползунок ходит по пять
 const FPS_LEVELS := [60,120,0] # 0 means no application-imposed cap
 const EXTRA_PREFS := ["sfx_level","music_level","fps_limit","camera_close","fullscreen","pick","power","master"]
 var sfx_on := true
@@ -49,6 +49,7 @@ var music_level := 100
 var fps_limit := 120
 var camera_close := true # preserve the existing close-camera default
 var fullscreen := false
+var main_plate := Rect2()              # где сейчас красная кнопка: из неё заливается лист
 var pick: int = ALL                   # какой бой напечатан на главном листе
 var power := 1                        # сила ботов в боях без очков
 var settings_tab := "audio"
@@ -305,7 +306,6 @@ func _primary_index(targets: Array) -> int:
 	var wanted := "back"
 	match screen:
 		"home": wanted=_fight()
-		"modes": wanted="mode_%d" % pick
 		"campaign": wanted="descent"
 		"lan": wanted="lan_go" if link != null else "lan_host"
 		"settings": wanted="settings_tab_"+settings_tab
@@ -326,7 +326,7 @@ func _nav_key(key: Key, repeated := false, reverse := false) -> void:
 	if not visible or screen=="" or t<0.25 or leaving!="": return
 	if key == KEY_ESCAPE:
 		if repeated or screen == "pause": return
-		if screen == "home":
+		if screen == "home" and pick <= DUEL:
 			if _own_window(): _tap("exit_game")
 			else: return
 		elif screen == "lab": _tap("lab_out")
@@ -346,14 +346,22 @@ func _nav_key(key: Key, repeated := false, reverse := false) -> void:
 	if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 		if repeated: return
 		if current < 0: current = _primary_index(targets)
-		_tap(targets[current][1])
+		_tap(_fight() if screen == "home" and targets[current][1].begins_with("mode_") else targets[current][1])
 		queue_redraw()
 		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_TAB:
 		current = _primary_index(targets) if current<0 else posmod(current+(-1 if reverse else 1),targets.size())
+	elif key in [KEY_LEFT, KEY_RIGHT] and keyboard_action.begins_with("slide_"):
+		var kind := keyboard_action.get_slice("_", 1)
+		_slide(kind, (int(get(kind + "_level")) if get(kind + "_on") else 0) + (5 if key == KEY_RIGHT else -5))
+		get_viewport().set_input_as_handled()
+		return
 	elif key in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
-		if current<0: current=_primary_index(targets)
+		if current<0:
+			current=_primary_index(targets)
+			if screen == "home":                     # на главном стрелки ведут по списку, Enter начинает
+				for i in targets.size(): if targets[i][1] == "mode_%d" % pick: current = i
 		else:
 			var dir := Vector2.LEFT if key == KEY_LEFT else Vector2.RIGHT if key == KEY_RIGHT else Vector2.UP if key == KEY_UP else Vector2.DOWN
 			var origin: Vector2 = targets[current][0].get_center()
@@ -364,11 +372,14 @@ func _nav_key(key: Key, repeated := false, reverse := false) -> void:
 				var forward := delta.dot(dir)
 				if forward <= 1.0: continue
 				var side := absf(delta.cross(dir))
-				var score := forward+side*2.4+(0.0 if side < forward else 400.0)      # то, что прямо по стрелке, важнее того, что ближе, но сбоку
+				var score := forward*(0.3 if side < 14.0 else 1.0)+side*2.4+(0.0 if side < forward else 400.0)      # то, что прямо по стрелке, важнее того, что ближе, но сбоку
 				if score<best: best=score; next=i
 			current=next
 	else: return
 	keyboard_action=targets[current][1]
+	if screen == "home" and keyboard_action.begins_with("mode_"):      # строка под стрелкой сразу выбрана
+		pick = int(keyboard_action.get_slice("_", 1))
+		_commit_pref("pick")
 	pointer_anchor=get_local_mouse_position()
 	queue_redraw()
 	get_viewport().set_input_as_handled()
@@ -410,6 +421,7 @@ func _gui_input(e: InputEvent) -> void:
 	if e.device != InputEvent.DEVICE_ID_EMULATION: glass = e is InputEventScreenTouch      # мышь изображает палец, палец - мышь: верим только настоящему
 	if e is InputEventMouseMotion:
 		# A stationary mouse must not compete with keyboard/controller focus.
+		if down.begins_with("slide_"): _slide_to(e.position.x)
 		if e.position.distance_to(pointer_anchor)>4.0 or e.relative.length()>3.0:
 			keyboard_action=""
 			menu_joypad=false
@@ -429,6 +441,10 @@ func _gui_input(e: InputEvent) -> void:
 	if e.pressed:
 		down = hit
 		finger = id
+		if down.begins_with("slide_"): _slide_to(e.position.x)
+	elif id == finger and down.begins_with("slide_"):  # отпустил ползунок: теперь пишем
+		_slide_to(e.position.x, true)
+		down = ""
 	elif id == finger:
 		if hit != "" and hit == down: _tap(hit)
 		down = ""
@@ -441,7 +457,7 @@ func _click(what: String) -> void:
 	elif ["settings_tab_", "part_", "page_", "lesson_", "chapter_", "shelf_"].any(func(q: String) -> bool: return what.begins_with(q)): bell.call("ui_tab")
 	elif what.get_slice("_", 0) in ["fps", "camera", "fullscreen", "calm", "tips", "assist", "keys", "panel"]: bell.call("ui_toggle")
 	elif what.begins_with("card_"): bell.call("ui_preview")
-	elif not what in ["resume", "chest", "chest_skip"] and not what.begins_with("wear_") and not what.begins_with("volume_"): bell.call("ui_click")
+	elif not what in ["resume", "chest", "chest_skip"] and not what.begins_with("wear_") and not what.begins_with("slide_"): bell.call("ui_click")
 
 func _tap(what: String) -> void:
 	_click(what)
@@ -549,18 +565,6 @@ func _tap(what: String) -> void:
 		elif k == "full": go.emit("lab_full")
 	elif what.begins_with("settings_tab_"):
 		if tail in ["audio","play","controls"] or tail=="display" and _desktop_settings(): settings_tab=tail
-	elif what.begins_with("volume_"):                # ноль выключает, громкость при этом помнится
-		var kind := what.get_slice("_", 1)
-		if n == 0:
-			set(kind + "_on", false)
-			_commit_pref(kind + "_on")
-		elif n in VOLUME_LEVELS:
-			set(kind + "_level", n)
-			_commit_pref(kind + "_level")
-			if not get(kind + "_on"):
-				set(kind + "_on", true)
-				_commit_pref(kind + "_on")
-		bell.call("ui_volume")
 	elif what.begins_with("fps_"):
 		if n in FPS_LEVELS and n != fps_limit:
 			fps_limit = n
@@ -606,15 +610,20 @@ func _tap(what: String) -> void:
 		_came()
 		shelf = 2
 		open("shop")
-	elif what == "play": open("home")
-	elif what == "modes": open("modes")
+	elif what == "play":
+		_out()
+		open("home")
+	elif what == "modes":
+		pick = maxi(pick, EDGE)
+		_commit_pref("pick")
+		open("home")
 	elif what == "lan":
 		lan_last = ""
 		open("lan")
 	elif what == "lan_wait": pass
 	elif what == "back" and screen == "lan":
 		go.emit("lan_off")
-		open("modes")
+		open("home")
 	elif what == "campaign": open("campaign")
 	elif what == "school": open("school")
 	elif what == "back":
@@ -634,10 +643,17 @@ func _tap(what: String) -> void:
 			settings_return = "home"
 			open("pause")
 		else:
+			if screen == "home": _out()
 			league_return = "home"
 			open("home")
 	else: go.emit(what)
 	queue_redraw()
+
+## Назад к главному списку из режимов без очков.
+func _out() -> void:
+	if pick > DUEL:
+		pick = ALL
+		_commit_pref("pick")
 
 ## Из итога боя к бойцу, в магазин и в лиги ходят и обратно возвращаются в итог.
 func _came() -> void:
@@ -719,7 +735,7 @@ func _tail(s: String) -> bool: return s.contains("Ц") or s.contains("Щ") or s.
 
 func _rule(y: float, h := 2.7, x0 := -1.0, x1 := -1.0, col := Color.TRANSPARENT) -> void:
 	var a := X0 if x0 < 0.0 else x0
-	draw_rect(Rect2(a, y, (X1 if x1 < 0.0 else x1) - a, h), ink if col == Color.TRANSPARENT else col)
+	draw_rect(Rect2(a, y, (X1 if x1 < 0.0 else x1) - a, minf(h, 1.5)), Color(ink, 0.26) if col == Color.TRANSPARENT else col)
 
 func _soft(k := 0.62) -> Color: return Color(ink, k)
 
@@ -735,7 +751,7 @@ func _measure(whole := true) -> void:
 	page.strip = 0.0 if whole else minf(STRIP, size.x * 0.6)
 	X0 = 460.0 * tall + maxf(0.0, size.x - 1280.0 * tall) * 0.30
 	X1 = size.x - 36.0
-	BY = size.y - 121.0 * tall
+	BY = size.y - 112.0 * tall
 	var z := (size.y if size.y < 850.0 else 850.0) / 1441.0
 	page.place = Vector3((X0 - 460.0 * tall) * 0.62 - 3.0, size.y - 1430.0 * z - 2.0, z)
 
@@ -744,10 +760,10 @@ func _lay(paper: int) -> void:
 	pal = page.pal()
 	ink = pal.ink
 
-const BAR := 58.0
+const BAR := 52.0
 ## Полоса сверху во всю ширину: ячейки одинаковые, открытый раздел залит бумагой. way - выход отсюда, справа.
 func _nav(items: Array, current: String, way: Array) -> void:
-	var dark := INK if ink == INK else Color("3b353a")
+	var dark := INK
 	draw_rect(Rect2(0, 0, size.x, BAR), dark)
 	var right := size.x
 	if not way.is_empty():
@@ -781,16 +797,56 @@ func _cell_(r: Rect2, it: Array, current: String, z: int) -> void:
 		draw_circle(at, 11.0, RED if not on or pal.paper != WeightPoster.PAPERS[4].paper else INK, true, -1.0, true)
 		_text(SOFIA, at, str(it[2]), 17, BONE, 0, 20)
 
-const SECTIONS := [["ИГРАТЬ", "play"], ["КАМПАНИЯ", "campaign"], ["БОЕЦ", "looks"], ["МАГАЗИН", "shop"], ["ЛИГИ", "league"], ["ОБУЧЕНИЕ", "school"], ["НАСТРОЙКИ", "settings"]]
+const SECTIONS := [["ИГРАТЬ", "play"], ["БОЕЦ", "looks"], ["МАГАЗИН", "shop"], ["ЛИГИ", "league"]]
 func _sections(current := "play") -> void:
 	var back := league_return == "result"
-	var items := []
+	var lab_ := league_return == "lab" and current != "play"
+	draw_rect(Rect2(0, 0, size.x, BAR), INK)
+	var x := 28.0
 	for it: Array in SECTIONS:
-		if back and not it[1] in ["looks", "league", "shop"]: continue
-		if it[1] in ["school", "campaign"] and not WeightView.PC: continue
-		items.append(it + ([ladder.chests] if it[1] == "shop" else []))
-	if master and not back: items.append(["МАСТЕРСКАЯ", "lab"])
-	_nav(items, current, ["К ИТОГУ", "back"] if back else ["В МАСТЕРСКУЮ", "back"] if league_return == "lab" and current != "play" else ["ВЫХОД", "exit_game"] if _own_window() else [])
+		if back and it[1] == "play": continue
+		var w := _wide(DELA, it[0], 17)
+		var on: bool = it[1] == current
+		var k := 1.0 if on else _hover_amount(it[1])
+		areas.append([Rect2(x - 16, 0, w + 32, BAR), it[1]])
+		_text(DELA, Vector2(x, BAR / 2.0 + 1), it[0], 17, Color(BONE, 0.62 + 0.38 * k), 1)
+		if on: draw_rect(Rect2(x, BAR - 5, w, 5), RED)
+		x += w
+		if it[1] == "shop" and ladder.chests > 0:        # сколько там неоткрытых сундуков
+			draw_circle(Vector2(x + 16, BAR / 2.0), 10.0, RED, true, -1.0, true)
+			_text(SOFIA, Vector2(x + 16, BAR / 2.0 + 1), str(ladder.chests), 16, BONE, 0, 20)
+			x += 26.0
+		x += 40.0
+	x = size.x - 28.0
+	var quiet := [["Выход", "exit_game"]] if _own_window() else []
+	quiet.append(["Настройки", "settings"])
+	if master: quiet.append(["Мастерская", "lab"])
+	if back: quiet = [["К итогу", "back"]]
+	elif lab_: quiet = [["В мастерскую", "back"]]
+	for it: Array in quiet:
+		var w := _wide(SOFIA, it[0], 20)
+		var on: bool = it[1] == current
+		areas.append([Rect2(x - w - 12, 0, w + 24, BAR), it[1]])
+		_text(SOFIA, Vector2(x, BAR / 2.0 + 1), it[0], 20, Color(BONE, 1.0 if on else 0.66 + 0.34 * _hover_amount(it[1])), 2)
+		if on: draw_rect(Rect2(x - w, BAR - 5, w, 5), RED)
+		x -= w + 28.0
+	draw_rect(Rect2(x + 4, 16, 1, BAR - 32), Color(BONE, 0.3))
+	x -= 18.0
+	var s := str(ladder.coins)
+	_text(DELA, Vector2(x, BAR / 2.0 + 1), s, 17, BONE, 2)
+	_coin(Vector2(x - _wide(DELA, s, 17) - 28.0, BAR / 2.0 - 1), 26)
+
+## Ушёл из главного списка вглубь: слева сверху видно, как вернуться.
+func _back_link() -> void:
+	var r := Rect2(28, BAR + 12, 132, 34)
+	areas.append([r, "back"])
+	var k := _hover_amount("back")
+	var c := Color(BONE, 0.72 + 0.28 * k)
+	page.sign_(self, WeightPoster.ARROW, Vector2(38.0 - 3.0 * k, r.get_center().y), 22, c, true)
+	_text(SOFIA, Vector2(56, r.get_center().y + 1), "Назад, Esc" if not menu_joypad else "Назад, B", 20, c, 1)
+
+## Дно карточки: та же бумага, только темнее.
+func _well() -> Color: return Color(pal.paper).darkened(0.34)
 
 ## Рамка: всё, что нажимается. Выбранное залито, под мышью рамка толще.
 func _frame(r: Rect2, action: String, on := false, round_ := 2.0) -> Color:
@@ -800,31 +856,35 @@ func _frame(r: Rect2, action: String, on := false, round_ := 2.0) -> Color:
 	else:
 		if down == action: draw_rect(r, Color(ink, 0.18))
 		elif k > 0.0: draw_rect(r, Color(ink, 0.09 * k))
-		draw_rect(r.grow(-(round_ + k) / 2.0), ink, false, round_ + k)
-	return (BONE if ink == INK else INK) if on else ink
+		draw_rect(r.grow(-round_ / 2.0), Color(ink, 0.34 + 0.5 * k), false, round_)
+	return INK if on else ink
 
-## Плашки внизу до самого края листа: первая главная, вторая, если есть, чёрная.
+## Кнопки внизу: красная главная, вторая, если есть, в рамке. Ширина по надписи, а не во весь лист.
 func _buttons(first: Array, second := []) -> void:
-	var w := size.x - X0
-	var cut := X0 + (w if second.is_empty() else roundf(w * 0.60))
-	_button(Rect2(X0, BY, cut - X0, size.y - BY), first, pal.plate)
-	if not second.is_empty(): _button(Rect2(cut, BY, size.x - cut, size.y - BY), second, INK if pal.plate != INK else RED)
+	var h := size.y - BY - 38.0
+	var z := 36
+	var room := X1 - X0 - (12.0 if not second.is_empty() else 0.0)
+	var need := func(it: Array, big: int) -> float: return 0.0 if it.is_empty() else maxf(220.0, _wide(DELA, it[0], big) + 72.0 + (84.0 if it.size() > 2 else 0.0))
+	while z > 18 and need.call(first, z) + need.call(second, z) > room: z -= 1
+	main_plate = Rect2(X0, BY, need.call(first, z), h)
+	_button(main_plate, first, z, true)
+	if not second.is_empty(): _button(Rect2(main_plate.end.x + 12.0, BY, need.call(second, z), h), second, z, false)
 
-func _button(r: Rect2, it: Array, fill: Color) -> void:
+func _button(r: Rect2, it: Array, z: int, main: bool) -> void:
 	areas.append([r, it[1]])
 	var k := _hover_amount(it[1])
-	if page.paper == WeightPoster.NIGHT and fill == INK: fill = Color("3b353a")
-	var c := fill.lightened(0.10 * k)
-	if it[1] == "shop_none": c = fill.lerp(pal.paper, 0.45)
-	elif down == it[1]: c = fill.darkened(0.22)
-	draw_rect(Rect2(r.position + page.off(2) * float(page.slip > 0.0) - Vector2(0, 5.0 * k), r.size + Vector2(20, 25)), c)
-	var pad := 28.0
-	if it.size() > 2:                                # сундук на плашке
-		page.chest(self, 0, Rect2(r.position + Vector2(20, 12), Vector2(116, r.size.y - 24)))
-		pad = 152.0
-	var tail := _tail(it[0])
-	var z := int(minf(r.size.y * (0.86 if tail else 1.0), 100.0 * (r.size.x - pad - 34.0) / _wide(DELA, it[0], 100)))
-	_text(DELA, Vector2(r.position.x + pad + 10.0 * k, r.get_center().y + z * (0.0 if tail else 0.05)), it[0], z, BONE, 1)
+	var dead: bool = it[1] in ["shop_none", "lan_wait"]
+	var at := Rect2(r.position + page.off(2) * float(page.slip > 0.0), r.size)
+	if dead: draw_rect(at, _well())
+	elif main: draw_rect(at, RED.darkened(0.2) if down == it[1] else RED.lightened(0.10 * k))
+	else:
+		draw_rect(at, Color(BONE, 0.18 if down == it[1] else 0.10 * k))
+		draw_rect(at.grow(-1.0), Color(BONE, 0.5 + 0.5 * k), false, 2.0)
+	var c := r.get_center()
+	if it.size() > 2:                                # сундук на кнопке
+		page.chest(self, 0, Rect2(r.position + Vector2(18, 10), Vector2((r.size.y - 20) * 1.24, r.size.y - 20)))
+		c.x += 38.0
+	_text(DELA, c + Vector2(0, 2), it[0], z, Color(BONE, 0.6 if dead else 1.0), 0)
 
 ## Выбор по кругу: подпись слева, справа рамка со стрелками по краям.
 func _stepper(y: float, label: String, value: String, key: String, h := 62.0, z := 26) -> void:
@@ -940,7 +1000,6 @@ func _draw() -> void:
 	_lay(_own_paper())
 	match screen:
 		"home": _home()
-		"modes": _modes()
 		"lan": _lan()
 		"campaign": _campaign()
 		"looks": _looks()
@@ -984,7 +1043,7 @@ func _spine() -> void:
 func _renew() -> void:
 	var r := Rect2(0, BAR, X0 - 30.0, 46)
 	areas.append([r, "renew"])
-	draw_rect(r, INK if ink == INK else Color("3b353a"))
+	draw_rect(r, INK)
 	var w := _text(BLACK, Vector2(20, BAR + 24), "ОБНОВИТЬ ДО № %d" % newer, 23, BONE, 1)
 	if newer_why != "": _text(SOFIA, Vector2(20 + w + 16, BAR + 24), newer_why, 21, Color(BONE, 0.75), 1, r.size.x - w - 50)
 	draw_rect(Rect2(20, BAR + 39, w * _hover_amount("renew"), 3), RED)
@@ -992,127 +1051,121 @@ func _renew() -> void:
 ## Плашка заливает лист: уходим в бой.
 func _pour() -> void:
 	var k := clampf(ceilf(leave_t * 24.0) / 24.0 / 0.27, 0.0, 1.0)
-	var from := Rect2(X0, BY, size.x - X0, size.y - BY)
+	var from := main_plate
 	page.flood = Rect2(from.position.lerp(Vector2.ZERO, k), from.size.lerp(size, k))
 	page.flood_ink = pal.plate if k < 1.0 else INK
 
 # ---------- главный экран ----------
 func _home() -> void:
-	match pick:
-		ALL: _home_all()
-		DUEL: _home_duel()
-		EDGE, FREE, DRILL: _home_plain()
 	_sections()
-	_mode_line()
-	if pick != DRILL and ladder.raw(): _buttons(["ПЕРВЫЙ УРОК", _fight()])
-	elif pick < 2 and not ladder.ranked(): _buttons(["В КАМПАНИЮ", _fight()])
-	else: _buttons(["В БОЙ" if pick != DRILL else "НАЧАТЬ", _fight()])
-
-## Какой бой начнёт большая кнопка и где это сменить. Стоит на одном месте во всех режимах.
-func _mode_line() -> void:
-	var r := Rect2(X0, BY - 66.0, X1 - X0, 52)
-	_frame(r, "modes")
-	var w := _wide(BLACK, "СМЕНИТЬ РЕЖИМ", 22)
-	_text(BLACK, Vector2(r.end.x - 48, r.get_center().y + 1), "СМЕНИТЬ РЕЖИМ", 22, ink, 2)
-	page.sign_(self, WeightPoster.ARROW, Vector2(r.end.x - 24, r.get_center().y), 26, ink)
-	_text(DELA, Vector2(X0 + 18, r.get_center().y), MODES[pick].to_upper(), 24, ink, 1, r.size.x - w - 100)
-
-func _home_all() -> void:
+	if pick > DUEL:
+		_modes()
+		return
+	var near := WeightView.PC and not OS.has_feature("web")      # в браузере такой сети нет
+	var shut := "" if ladder.ranked() else "Откроется после первого зала кампании"
+	var rows := [["Рейтинговый бой", "mode_0", shut if shut != "" else "8 бойцов, за очки лиги"], ["Дуэль", "mode_1", shut if shut != "" else "Один на один, до двух побед"],
+		["Кампания", "campaign", "Четыре зала и Литейщик"], ["Дуэль с другом", "lan", "Два компьютера в одной сети Wi-Fi"],
+		["Другие режимы", "modes", "Выбей с арены, свободный бой"], ["Обучение", "school", _count(WeightLessons.all().size(), "приём", "приёма", "приёмов") + " с показом"]]
+	if not near: rows.remove_at(3)
+	if not WeightView.PC: rows = rows.filter(func(q: Array) -> bool: return not q[1] in ["campaign", "school"])
+	# светится то, что начнёт красная кнопка
+	var lit := "school" if ladder.raw() else "campaign" if not ladder.ranked() else "mode_%d" % pick
+	var left := X0
+	X0 = minf(X0 + 56.0, X1 - 620.0) if X1 - X0 > 680.0 else X0
 	var tall := size.y - 720.0
-	var z := 168.0 + tall * 0.22
-	var top := BAR + 16.0
-	_crest(ladder.rank, Vector2(X0 + z / 2.0, top + z * 0.49), z)
-	var x := X0 + z + 24.0
+	var h := 62.0 + tall * 0.05
+	var y := BAR + 28.0 + tall * 0.10
+	for n in rows.size():
+		_row(Rect2(X0, y + n * h, X1 - X0, h), rows[n][0], rows[n][1], rows[n][2], rows[n][1] == lit, n > 1, n < rows.size() - 1)
+	y += rows.size() * h
+	_stake(y + 26.0, BY - 10.0)
+	if ladder.raw(): _buttons(["ПЕРВЫЙ УРОК", _fight()])
+	elif not ladder.ranked(): _buttons(["В КАМПАНИЮ", _fight()])
+	else: _buttons(["В БОЙ", _fight()])
+	_hint("Стрелки: выбрать    Enter: начать")
+	X0 = left
+
+## Строка списка: слева дело, справа пара слов о нём. Стрелка значит, что откроется своя страница.
+func _row(r: Rect2, name_: String, action: String, say: String, on: bool, door: bool, line := true) -> void:
+	areas.append([r, action])
+	var k := _hover_amount(action)
+	if on: draw_rect(r, BONE)
+	else:
+		if down == action: draw_rect(r, Color(BONE, 0.16))
+		elif k > 0.0: draw_rect(r, Color(BONE, 0.09 * k))
+		if line: draw_rect(Rect2(r.position.x, r.end.y - 1, r.size.x, 1), Color(BONE, 0.2))
+	var c := INK if on else BONE
+	var mid := r.get_center().y + 1
+	var w := _text(DELA, Vector2(r.position.x + 20 + 5.0 * k * float(not on), mid), name_, 23, c, 1, r.size.x * 0.5)
+	if door: page.sign_(self, WeightPoster.ARROW, Vector2(r.end.x - 22, mid - 1), 22, Color(c, 0.75))
+	_text(SOFIA, Vector2(r.end.x - 46, mid), say, 20, Color(c, 0.78), 2, r.size.x - w - 96)
+
+## Подсказка клавиш в правом нижнем углу.
+func _hint(s: String) -> void:
+	if WeightView.PC and not menu_joypad: _text(SOFIA, Vector2(X1, size.y - 24), s, 18, Color(BONE, 0.55), 2)
+
+## Что стоит на кону в выбранном бою: одна мысль, без таблиц.
+func _stake(y0: float, y1: float) -> void:
+	var mid := (y0 + y1) / 2.0
+	var x := X0 + 112.0
+	var w := X1 - x
+	if ladder.raw() or not ladder.ranked():
+		_face(8 if ladder.raw() == false else ladder.hero, Vector2(X0 + 46, mid), 92.0)
+		_text(DELA, Vector2(x, mid - 16), "Начни отсюда", 22, BONE, 1, w)
+		_text(SOFIA, Vector2(x, mid + 18), "Короткий урок: удар, блок и рывок" if ladder.raw() else "Пройди первый зал, и откроются бои за очки", 21, Color(BONE, 0.8), 1, w)
+		return
+	if pick == DUEL:
+		var d := ladder.duels
+		_face(WeightLadder.cast(ladder.hero, [d.rival])[1], Vector2(X0 + 46, mid), 92.0)
+		_text(DELA, Vector2(x, mid - 30), "Соперник: %s" % WeightLadder.RIVALS[d.rival].name, 22, BONE, 1, w)
+		_text(SOFIA, Vector2(x, mid + 2), _duel_line(d), 21, Color(BONE, 0.8), 1, w)
+		if not d.champion(): _links(Vector2(x - 8, mid + 36), d.links, 42.0)
+		return
 	var n := WeightLadder.crest(ladder.rank)
-	_text(DELA, Vector2(x, top + z * 0.24), WeightLadder.LEAGUES[n].get_slice(" ", 0).to_upper(), 52, pal.big, 1, X1 - x)
-	_text(DELA, Vector2(x, top + z * 0.55), _count(ladder.points, "ОЧКО", "ОЧКА", "ОЧКОВ") if n == 5 else "ЛИГА, СТУПЕНЬ %s" % WeightLadder.ROMAN[ladder.rank % 3], 26, ink, 1, X1 - x)
-	_text(SOFIA, Vector2(x, top + z * 0.80), "Рекорд %d. Боёв %d, побед %d" % [ladder.peak, ladder.fights, ladder.wins] if n == 5 else "%s. Боёв %d, побед %d" % [_count(ladder.points, "очко", "очка", "очков"), ladder.fights, ladder.wins], 23, ink, 1, X1 - x)
-	var y := top + z + 22.0
-	_ruler(y, ladder.points, ladder.rank)
-	y += 86.0
-	_rule(y, 2.0)
-	# кто выйдет: трое с именами и четверо подмастерьев
-	var who := ladder.next.slice(0, 3) + [-1, -1, -1, -1]
-	var cast := WeightLadder.cast(ladder.hero, who)
-	_text(SOFIA, Vector2(X0, y + 26), "Арена «%s». Сегодня против тебя" % WeightLadder.ARENAS[ladder.arena], 23, ink, 1, X1 - X0)
-	if not ladder.raw() and not ladder.ranked(): _text(SOFIA, Vector2(X1, y + 26), "Откроется после первого зала кампании", 20, ink, 2)
-	elif ladder.fights == 0 and not ladder.drill and not WeightView.PC:       # новичку одна строка, дальше её нет
-		var w := _wide(SOFIA, "Впервые здесь? Разминка", 20) + 24.0
-		_text(SOFIA, _frame_at(Rect2(X1 - w, y + 8, w, 36), "drill"), "Впервые здесь? Разминка", 20, ink, 0)
-	var cell := (X1 - X0) / 7.0
-	var low := BY - 82.0
-	var side := minf(cell - 6.0, low - y - 46.0 - 28.0)
-	for i in 7:
-		var c := Vector2(X0 + cell * (i + 0.5), y + 50.0 + side / 2.0)
-		_face(cast[i + 1], c, side)
-		var name_: String = WeightLadder.HANDS[i % 4] if i > 2 else WeightLadder.RIVALS[who[i]].name
-		_text(SOFIA, Vector2(c.x, c.y + side / 2.0 + 15), name_, 19, ink, 0, cell - 6)
+	_crest(ladder.rank, Vector2(X0 + 46, mid - 4), 96)
+	_text(DELA, Vector2(x, mid - 30), WeightLadder.title(ladder.rank), 22, BONE, 1, w)
+	var top_ := n == 5
+	var lo: int = WeightLadder.RANKS[ladder.rank][0]
+	var hi: int = lo + ((ladder.points - lo) / WeightLadder.LEGEND + 1) * WeightLadder.LEGEND if top_ else WeightLadder.RANKS[ladder.rank + 1][0]
+	if top_: lo = hi - WeightLadder.LEGEND
+	var bar := Rect2(x, mid - 4, minf(w, 360.0), 8)
+	draw_rect(bar, Color(BONE, 0.2))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf((ladder.points - lo) / float(hi - lo), 0.0, 1.0), 8)), RED)
+	_text(SOFIA, Vector2(x, mid + 28), "%s, до %s ещё %d" % [_count(ladder.points, "очко", "очка", "очков"), "сундука" if top_ else "следующей ступени", hi - ladder.points], 21, Color(BONE, 0.8), 1, w)
+
+## Режимы без очков: выбрал в списке, настроил соперников и арену, начал.
+func _modes() -> void:
+	_back_link()
+	_text(DELA, Vector2(X0, BAR + 44), "ДРУГИЕ РЕЖИМЫ", 36, pal.big, 1, X1 - X0)
+	var h := 58.0
+	var y := BAR + 80.0
+	for n in 3: _row(Rect2(X0, y + n * h, X1 - X0, h), MODES[n + 2], "mode_%d" % (n + 2), MODE_SAY[n + 2], pick == n + 2, false, n < 2)
+	y += 3 * h - 8.0
+	if pick == EDGE: _note(y, "У каждого три жизни. Броня не спасает: чем она краснее, тем дальше ты летишь. В конце рушится пол.", 22)
+	elif pick == FREE: _note(y, "Бой как рейтинговый, но очки лиги не меняются. Арену и силу соперников выбираешь сам.", 22)
+	else:
+		_note(y, "Приёмы по порядку: следующий откроется, когда получился прошлый.", 22)
+		var plan: Array = PLAN[lesson]
+		var step := minf(36.0, (BY - 74.0 - y - 74.0) / 3.0)
+		for n in plan.size():
+			var at := Vector2(X0 + (n / 3) * (X1 - X0) / 3.0, y + 88.0 + (n % 3) * step)
+			_text(DELA, at, str(n + 1), 18, Color(BONE, 0.6), 1)
+			_text(SOFIA, at + Vector2(28, 0), plan[n], 22, ink, 1, (X1 - X0) / 3.0 - 40.0)
+	if pick == DRILL: _stepper(BY - 68.0, "Урок", LESSONS[lesson][0], "lesson", 52.0, 21)
+	else:
+		_stepper(BY - 126.0, "Соперники", POWER[power], "power", 52.0, 21)
+		_stepper(BY - 68.0, "Арена", TOUR[tour], "tour", 52.0, 21)
+	_buttons(["НАЧАТЬ" if pick == DRILL else "В БОЙ", _fight()])
+	_hint("Стрелки: выбрать    Enter: начать")
 
 func _frame_at(r: Rect2, action: String) -> Vector2:
 	_frame(r, action)
 	return r.get_center() + Vector2(0, 1)
 
-func _home_duel() -> void:
-	var d := ladder.duels
-	_lay(_paper_of(d.arena))
-	var who: Dictionary = WeightLadder.RIVALS[d.rival]
-	var big := _big_lines([who.name.to_upper()], 88.0, 128.0, pal.big)
-	var y: float = big[0]
-	var zone := Rect2(X0 + (X1 - X0) * 0.56, y + 16, (X1 - X0) * 0.44, BY - y - 94)
-	var side := minf(zone.size.x, zone.size.y)
-	draw_texture_rect(WeightView.sheet("poster/hero_" + Heroes.WHO[WeightLadder.cast(ladder.hero, [d.rival])[1]].file), Rect2(zone.get_center() - Vector2(side, side) * 0.56, Vector2(side, side) * 1.12), false)
-	var w := zone.position.x - X0 - 10.0
-	_text(SOFIA, Vector2(X0, y + 36), "ЛИГА ДУЭЛЕЙ", 25, ink, 1)
-	_text(SOFIA, Vector2(X0, y + 66), who.say, 23, ink, 1, w)
-	_text(SOFIA, Vector2(X0, y + 94), "%s, до двух побед" % WeightLadder.ARENAS[d.arena], 23, ink, 1, w)
-	var low := BY - 92.0
-	for n in 5: _shield(n, Vector2(X0 + 35 + n * 78.0, low - 24), 84, n < d.taken, n == d.shield())
-	_text(DELA, Vector2(X0, low - 98), _duel_line(d), 21, ink, 1, w)
-	if not d.champion(): _links(Vector2(X0, low - 148), d.links, 80.0)
-
-func _home_plain() -> void:
-	var y := 0.0
-	var cap := 118.0
-	if pick == EDGE:
-		_lay(NIGHTLY[0])
-		y = _big_lines(["ВЫБЕЙ", "С АРЕНЫ"], 88.0, cap, pal.big)[0]
-		_note(y, "Четверо, у каждого три жизни. Броня не спасает: чем она краснее, тем дальше ты летишь. В конце рушится сам пол.")
-	elif pick == FREE:
-		_lay(_paper_of(tour - 1) if tour > 0 else _own_paper())
-		y = _big_lines(["СВОБОДНЫЙ", "БОЙ"], 88.0, cap, pal.big)[0]
-		_note(y, "Восемь бойцов, очки лиги не меняются.")
-	else:
-		_lay(NIGHTLY[1])
-		y = _big_lines(["РАЗМИНКА"], 88.0, 128.0, pal.big)[0]
-		_note(y, "Приёмы по одному: следующий откроется, когда получился прошлый. Здоровье возвращается.")
-	if pick == DRILL:
-		var plan: Array = PLAN[lesson]
-		var step := minf(42.0, (BY - 190.0 - y - 66.0) / 3.0)
-		for n in plan.size():
-			var at := Vector2(X0 + (n / 3) * (X1 - X0) / 3.0, y + 112.0 + (n % 3) * step)
-			_text(DELA, at, str(n + 1), 22, RED, 1)
-			_text(SOFIA, at + Vector2(32, 0), plan[n], 25, ink, 1, (X1 - X0) / 3.0 - 44.0)
-		_stepper(BY - 136.0, "Урок", LESSONS[lesson][0], "lesson")
-	else:
-		_stepper(BY - 198.0, "Соперники", POWER[power], "power")
-		_stepper(BY - 136.0, "Арена", TOUR[tour], "tour")
-	if pick == FREE and BY - 198.0 - y > 150.0: _things(y + 60.0, BY - 208.0, tour - 1 if tour > 0 else ladder.arena)
-
 ## Абзац под большим словом.
 func _note(y: float, s: String, z := 23) -> void:
-	draw_multiline_string(SOFIA, Vector2(X0, y + 42), s, HORIZONTAL_ALIGNMENT_LEFT, minf(X1 - X0, 620.0), z, 4, ink)
-	if audit_text: text_bounds.append({"text": s, "bounds": Rect2(Vector2(X0, y + 22), SOFIA.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, minf(X1 - X0, 620.0), z)), "size": z, "preferred": z, "width": 0.0})
-
-## Из чего сложена арена: те же оттиски, что в бою.
-func _things(y0: float, y1: float, arena: int) -> void:
-	var tex := WeightView.sheet("rich/kit_%d" % arena)
-	var cell := (X1 - X0) / 5.0
-	var z := minf(y1 - y0 - 24.0, cell * 0.92)
-	for n in 5:
-		var k: int = [0, 1, 3, 4, 5][n]
-		var c := Vector2(X0 + cell * (n + 0.5), y0 + z / 2.0)
-		draw_texture_rect_region(tex, Rect2(c - Vector2.ONE * z / 2.0, Vector2.ONE * z), Rect2((k % 3) * 320 + 1, (k / 3) * 320 + 1, 318, 318))
-		_text(SOFIA, Vector2(c.x, y0 + z + 10), ["Стена", "Ящик", "Кованый ящик", "Котёл", "Ловушка"][n], 19, ink, 0, cell - 6)
+	draw_multiline_string(SOFIA, Vector2(X0, y + 42), s, HORIZONTAL_ALIGNMENT_LEFT, minf(X1 - X0, 780.0), z, 4, ink)
+	if audit_text: text_bounds.append({"text": s, "bounds": Rect2(Vector2(X0, y + 22), SOFIA.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, minf(X1 - X0, 780.0), z)), "size": z, "preferred": z, "width": 0.0})
 
 # ---------- режимы ----------
 # ---------- дуэль с другом по одной сети ----------
@@ -1134,10 +1187,11 @@ func _lan_type(key: Key) -> bool:
 	return true
 
 func _lan() -> void:
-	_lay(NIGHTLY[0])
 	_sections("play")
+	_back_link()
 	var s: int = link.state if link != null else WeightLink.OFF
-	var y: float = _big_lines(["ДУЭЛЬ", "С ДРУГОМ"], 88.0, 104.0, pal.big)[0]
+	var y: float = BAR + 74.0
+	_text(DELA, Vector2(X0, BAR + 44), "ДУЭЛЬ С ДРУГОМ", 36, pal.big, 1, X1 - X0)
 	var say := "Два компьютера в одной сети Wi-Fi, у обоих эта игра одной версии. Один создаёт бой, второй подключается. В лиги такая дуэль не идёт."
 	match s:
 		WeightLink.HOST: say = "Ждём друга. Пусть он нажмёт «Подключиться».\nЕсли не находит, пусть наберёт адрес: %s\nСпросит система про доступ к сети, разреши." % (", ".join(WeightLink.places().slice(0, 2)) if not WeightLink.places().is_empty() else "сети нет, включи Wi-Fi")
@@ -1157,45 +1211,16 @@ func _lan() -> void:
 		WeightLink.HOST, WeightLink.SEEK: _buttons(["ИЩЕМ..." if s == WeightLink.SEEK else "ЖДЁМ ДРУГА", "lan_wait"], ["ОТМЕНА", "lan_off"])
 		_: _buttons(["СОЗДАТЬ БОЙ", "lan_host"], ["ПОДКЛЮЧИТЬСЯ", "lan_join"])
 
-const MODE_SAY := ["8 бойцов, бой за очки лиги", "Один на один, до двух побед", "Четверо на рушащемся полу", "Без очков: выбираешь арену и соперников", "Приёмы по одному"]
-
-func _modes() -> void:
-	_sections("play")
-	_text(DELA, Vector2(X0, BAR + 34), "ВЫБЕРИ РЕЖИМ", 30, pal.big, 1)
-	var y := BAR + 64.0
-	var near := WeightView.PC and not OS.has_feature("web")      # в браузере такой сети нет
-	var h := (size.y - y - 14.0) / (MODES.size() + int(near))
-	if near:
-		var q := Rect2(X0, y + MODES.size() * h, X1 - X0, h - 10.0)
-		var tone := _frame(q, "lan")
-		_text(DELA, Vector2(X0 + 24, q.get_center().y - 14), "ДУЭЛЬ С ДРУГОМ", 32, tone, 1, q.size.x * 0.66)
-		_text(SOFIA, Vector2(X0 + 24, q.get_center().y + 24), "Два компьютера в одной сети Wi-Fi", 22, tone, 1, q.size.x * 0.66)
-		for i in 2: _face([ladder.hero, (ladder.hero + 1) % Heroes.SOLD][i], Vector2(q.end.x - 64.0 - i * 62.0, q.get_center().y), 82.0)
-	for n in MODES.size():
-		var r := Rect2(X0, y + n * h, X1 - X0, h - 10.0)
-		var c := _frame(r, "mode_%d" % n, n == pick)
-		_text(DELA, Vector2(X0 + 24, r.get_center().y - 14), MODES[n].to_upper(), 32, c, 1, r.size.x * 0.66)
-		_text(SOFIA, Vector2(X0 + 24, r.get_center().y + 24), MODE_SAY[n], 22, c, 1, r.size.x * 0.66)
-		var at := Vector2(r.end.x - 64.0, r.get_center().y)
-		match n:
-			ALL:
-				var foes := WeightLadder.cast(ladder.hero, ladder.next)
-				for i in 3: _face(foes[3 - i], at - Vector2(i * 62.0, 0), 82.0)
-			DUEL: _face(WeightLadder.cast(ladder.hero, [ladder.duels.rival])[1], at, 88.0)
-			EDGE: for i in 3: page.sign_(self, WeightPoster.ARROW, at + Vector2(16.0 - i * 26.0, 0), 58 - i * 10, c)
-			FREE:
-				for i in 3:                              # из чего сложена арена
-					var cell: int = [4, 1, 0][i]
-					draw_texture_rect_region(WeightView.sheet("rich/kit_%d" % ladder.arena), Rect2(at - Vector2(i * 76.0 + 40.0, 40), Vector2(80, 80)), Rect2((cell % 3) * 320 + 1, (cell / 3) * 320 + 1, 318, 318))
-			DRILL: page.sign_(self, WeightPoster.TICK, at, 66, c)
+const MODE_SAY := ["8 бойцов, бой за очки лиги", "Один на один, до двух побед", "Четверо на рушащемся полу", "Без очков: выбираешь арену и соперников", "Девять шагов: удар, блок, рывок"]
 
 # ---------- кампания ----------
 var delve := {}                       # чем кончился последний спуск
 ## Залы цепью сверху вниз: кто стоит, чем берут и докуда ты уже доходил.
 func _campaign() -> void:
 	page.wear = {"hero": Heroes.LADLE, "ball": Heroes.LADLE}
-	_sections("campaign")
-	_text(DELA, Vector2(X0, BAR + 46), "КОТЕЛЬНАЯ", 58, pal.big, 1, X1 - X0)
+	_sections("play")
+	_back_link()
+	_text(DELA, Vector2(X0, BAR + 46), "КАМПАНИЯ: КОТЕЛЬНАЯ", 40, pal.big, 1, X1 - X0)
 	_text(SOFIA, Vector2(X0, BAR + 92), ("Четыре зала подряд, жизнь одна. Между залами +%d деления, перед Литейщиком здоровье полное" % Descent.HEAL) if ladder.ranked() else "Пройди первый зал, и откроются бои за очки. Жизнь одна на все четыре", 23, ink, 1, X1 - X0)
 	_rooms(BAR + 116.0, BY - 74.0, ladder.deep, -1)
 	_rule(BY - 64.0, 2.0)
@@ -1213,10 +1238,10 @@ func _rooms(y0: float, y1: float, passed: int, fell: int) -> void:
 		_face([9, 10, 11, 8][n], c, z)
 		var x := X0 + 92.0
 		var up := 15.0 if h > 62.0 else 0.0           # тесно: остаются только названия
-		_text(DELA, Vector2(x, c.y - up), Descent.ROOMS[n].name.to_upper(), 27, RED if n == fell else ink, 1, X1 - x - 130)
+		_text(DELA, Vector2(x, c.y - up), Descent.ROOMS[n].name.to_upper(), 27, Color("f0604a") if n == fell else ink, 1, X1 - x - 130)
 		if up > 0.0: _text(SOFIA, Vector2(x, c.y + 16), Descent.ROOMS[n].say, 21, ink, 1, X1 - x - 10)
 		var say := "здесь погиб" if n == fell else "пройден" if n < passed else ""
-		if say != "": _text(SOFIA, Vector2(X1, c.y - up), say, 21, RED if n == fell else ink, 2)
+		if say != "": _text(SOFIA, Vector2(X1, c.y - up), say, 21, Color("f0604a") if n == fell else ink, 2)
 
 func _result_delve() -> void:
 	var won: bool = delve.won
@@ -1247,13 +1272,20 @@ func _coin(at: Vector2, h: float, fade := 1.0) -> float:
 
 ## Вкладки: ячейки одной ширины на всю колонку, выбранная залита.
 func _tabs(items: Array, current: String) -> void:
-	var cell := (X1 - X0 + 8.0) / items.size()
-	var z := 27
-	for it: Array in items: while z > 16 and _wide(BLACK, it[0], z) > cell - 26.0: z -= 1
-	for n in items.size():
-		var r := Rect2(X0 + n * cell, BAR + 14.0, cell - 8.0, 46)
-		var c := _frame(r, items[n][1], items[n][1] == current)
-		_text(BLACK, r.get_center() + Vector2(0, 1), items[n][0], z, c)
+	var z := 24
+	var gap := 34.0
+	var all := func() -> float: return items.reduce(func(a: float, it: Array) -> float: return a + _wide(BLACK, it[0], z) + gap, -gap)
+	while z > 15 and all.call() > X1 - X0: z -= 1
+	draw_rect(Rect2(X0, BAR + 57, X1 - X0, 1), Color(BONE, 0.2))
+	var x := X0
+	for it: Array in items:
+		var w := _wide(BLACK, it[0], z)
+		var on: bool = it[1] == current
+		var r := Rect2(x - gap / 2.0 if x > X0 else x, BAR + 12.0, w + gap * (1.0 if x > X0 else 0.5), 46)
+		areas.append([r, it[1]])
+		_text(BLACK, Vector2(x, r.get_center().y + 1), it[0], z, Color(BONE, 1.0 if on else 0.6 + 0.4 * _hover_amount(it[1])), 1)
+		if on: draw_rect(Rect2(x, r.end.y - 4, w, 4), RED)
+		x += w + gap
 
 const HEAD := BAR + 60.0                # отсюда начинается заголовок под вкладками
 func _looks() -> void:
@@ -1389,8 +1421,8 @@ func _steps(act: String, worn: int, at: int, y0: float, low: float) -> void:
 		areas.append([r, what])
 		var have := ladder.has_dance(i)
 		var k := _hover_amount(what)
-		draw_rect(r, Color("2c2426") if page.paper != WeightPoster.NIGHT else Color("3b353a"))
-		if i == at: draw_rect(r.grow(1.0), pal.mark if pal.mark != INK else BONE, false, 6.0)
+		draw_rect(r, _well())
+		if i == at: draw_rect(r.grow(1.0), BONE, false, 4.0)
 		elif k > 0.0: draw_rect(r.grow(-1.0), Color(BONE, k), false, 3.0)
 		var z := minf((r.size.y - 46.0) * 1.55, r.size.x * 1.25)
 		Dance.front(self, ladder.hero, i, 0.0, Vector2(r.get_center().x, r.end.y - 50.0), z, Color(1, 1, 1, 1.0 if have else 0.6), Dance.LOOK[i])
@@ -1405,9 +1437,9 @@ func _card(i: int, r: Rect2, action: String, on: bool, shot := false) -> void:
 	areas.append([r, action])
 	var k := _hover_amount(action)
 	var own: bool = ladder.call("has_ball" if shot else "has_hero", i)
-	var dark := Color("2c2426") if page.paper != WeightPoster.NIGHT else Color("3b353a")
+	var dark := _well()
 	draw_rect(r, dark)
-	if on: draw_rect(r.grow(1.0), pal.mark if pal.mark != INK else BONE, false, 6.0)
+	if on: draw_rect(r.grow(1.0), BONE, false, 4.0)
 	elif k > 0.0: draw_rect(r.grow(-1.0), Color(BONE, k), false, 3.0)
 	var foot := 40.0
 	var side := minf(r.size.x, r.size.y - foot)
@@ -1461,8 +1493,8 @@ func _feats(action: String, worn: int, seen: int, y0: float, y1: float) -> void:
 		var have := ladder.has_trick(i)
 		var on := i == (seen if action == "feat" else worn)
 		var k := _hover_amount(what)
-		draw_rect(r, Color("2c2426") if page.paper != WeightPoster.NIGHT else Color("3b353a"))
-		if on: draw_rect(r.grow(1.0), pal.mark if pal.mark != INK else BONE, false, 6.0)
+		draw_rect(r, _well())
+		if on: draw_rect(r.grow(1.0), BONE, false, 4.0)
 		elif k > 0.0: draw_rect(r.grow(-1.0), Color(BONE, k), false, 3.0)
 		var half := minf(r.size.y - 30.0, r.size.x) / 2.0
 		_mark(i, Vector2(r.get_center().x, r.position.y + 4 + half), half * 0.94, Color(1, 1, 1, 1.0 if have else 0.52))
@@ -1587,12 +1619,12 @@ func _league_all() -> void:
 		var q: Dictionary = WeightPoster.PAPERS[mini(n, 4)]
 		var band := Rect2(X0, y + n * h, X1 - X0, h - 8.0)
 		var now := WeightLadder.crest(ladder.rank) == n
-		draw_rect(band, RED if n == 5 else q.paper)
+		draw_rect(band, Color("5c1a13") if n == 5 else Color(q.paper).lightened(0.05))
 		var mid := band.get_center().y
 		_crest(n * 3, Vector2(X0 + 44, mid), minf(82.0, band.size.y - 4.0), false)
 		var x := X0 + 92.0
-		_text(BLACK, Vector2(x, mid - 13), WeightLadder.LEAGUES[n].get_slice(" ", 0).to_upper(), 24, BONE if n == 5 else INK, 1, side - 98)
-		_text(SOFIA, Vector2(x, mid + 14), "с %d очков" % WeightLadder.RANKS[n * 3][0] if n > 0 else "с самого начала", 19, BONE if n == 5 else INK, 1, side - 98)
+		_text(BLACK, Vector2(x, mid - 13), WeightLadder.LEAGUES[n].get_slice(" ", 0).to_upper(), 24, BONE, 1, side - 98)
+		_text(SOFIA, Vector2(x, mid + 14), "с %d очков" % WeightLadder.RANKS[n * 3][0] if n > 0 else "с самого начала", 19, BONE, 1, side - 98)
 		if n == 5:
 			var s := "Очки растут без конца. Сундук за каждые %d сверху" % WeightLadder.LEGEND
 			var wide := band.size.x - side - 20.0
@@ -1610,9 +1642,9 @@ func _league_all() -> void:
 			var got := at <= ladder.rank
 			var here := at == ladder.rank
 			if got: draw_rect(r, INK)
-			else: draw_rect(r.grow(-1.0), INK, false, 2.0)
+			else: draw_rect(r.grow(-1.0), Color(BONE, 0.2), false, 2.0)
 			if here: draw_rect(r.grow(1.0), BONE, false, 4.0)
-			var c := BONE if got else INK
+			var c := BONE if got else Color(BONE, 0.72)
 			_text(DELA, Vector2(r.position.x + 12, r.position.y + 20), WeightLadder.ROMAN[k], 21, c, 1)
 			_text(SOFIA, Vector2(r.end.x - 10, r.position.y + 20), "ты здесь: %d" % ladder.points if here else "взята" if got else "%d" % WeightLadder.RANKS[at][0], 19, c, 2, r.size.x - 62)
 			if at == 0: _text(SOFIA, Vector2(r.position.x + 12, r.end.y - 20), "отсюда начинают все", 18, Color(c, 0.8), 1, r.size.x - 20)
@@ -1654,7 +1686,6 @@ func _rise() -> void:
 
 func _league_duels() -> void:
 	var d := ladder.duels
-	_lay(_paper_of(d.arena))
 	_text(SOFIA, Vector2(X0, 152), "Дуэлей %d, побед %d, лучшая серия %d" % [d.fights, d.wins, d.best], 22, ink, 1)
 	var cell := (X1 - X0) / 5.0
 	var y := 236.0
@@ -1706,6 +1737,39 @@ func _options(y: float, label: String, list: Array) -> void:
 		var c := _frame(r, list[n][1], list[n][2])
 		_text(BLACK, r.get_center() + Vector2(0, 1), list[n][0], z, c)
 
+## Громкость ползунком: мышью тянуть, с клавиатуры влево и вправо.
+func _slider(y: float, label: String, kind: String) -> void:
+	var action := "slide_" + kind
+	var r := _rail()
+	_text(SOFIA, Vector2(X0, y + 1), label, 25, ink, 1, r.position.x - X0 - 10)
+	areas.append([Rect2(r.position.x - 10, y - 20, r.size.x + 20, 40), action])
+	var v: int = get(kind + "_level") if get(kind + "_on") else 0
+	var k := maxf(_hover_amount(action), float(down == action))
+	var at := r.position.x + r.size.x * v / 100.0
+	draw_rect(Rect2(r.position.x, y - 3, r.size.x, 6), Color(BONE, 0.22))
+	draw_rect(Rect2(r.position.x, y - 3, at - r.position.x, 6), RED)
+	draw_rect(Rect2(at - 6 - k, y - 14 - k, 12 + 2 * k, 28 + 2 * k), BONE)
+	_text(BLACK, Vector2(X1, y + 1), "%d%%" % v if v > 0 else "выкл", 24, ink, 2)
+
+func _rail() -> Rect2:
+	var from := X0 + (X1 - X0) * 0.30
+	return Rect2(from + 10, 0, X1 - from - 110.0, 0)
+
+func _slide(kind: String, v: int, keep := true) -> void:
+	v = clampi(roundi(v / 5.0) * 5, 0, 100)
+	set(kind + "_on", v > 0)
+	if v > 0: set(kind + "_level", v)                 # ноль выключает, прежняя громкость помнится
+	if keep:
+		_commit_pref(kind + "_on")
+		_commit_pref(kind + "_level")
+		bell.call("ui_volume")
+	queue_redraw()
+
+func _slide_to(x: float, keep := false) -> void:
+	_measure()
+	var r := _rail()
+	_slide(down.get_slice("_", 1), roundi((x - r.position.x) / r.size.x * 100.0), keep)
+
 func _onoff(y: float, label: String, key: String, note := "") -> void:
 	_options(y, label, [["ВКЛ", key + "_1", get(key)], ["ВЫКЛ", key + "_0", not get(key)]])
 	if note != "": _text(SOFIA, Vector2(X0, y + 36), note, 20, _soft(0.80), 1, X1 - X0)
@@ -1715,14 +1779,8 @@ func _settings() -> void:
 	if settings_tab == "display" and not desktop: settings_tab = "audio"
 	match settings_tab:
 		"audio":
-			for n in 2:
-				var kind: String = ["sfx", "music"][n]
-				var on: bool = get(kind + "_on")
-				var list := [["ВЫКЛ", "volume_%s_0" % kind, not on]]
-				if desktop:
-					for v: int in VOLUME_LEVELS: list.append(["%d%%" % v, "volume_%s_%d" % [kind, v], on and get(kind + "_level") == v])
-				else: list.append(["ВКЛ", "volume_%s_100" % kind, on])
-				_options(196.0 + n * 72.0, ["Эффекты", "Музыка"][n], list)
+			_slider(196.0, "Эффекты", "sfx")
+			_slider(268.0, "Музыка", "music")
 		"display":
 			var y := 196.0
 			if _own_window():
@@ -1791,9 +1849,9 @@ func _pause() -> void:
 		var r := Rect2(0, 208.0 + n * 78.0, page.strip, 78)
 		areas.append([r, items[n][1]])
 		var on: bool = items[n][1] == lit
-		if on: draw_rect(r, INK)
-		elif n > 0 and items[n - 1][1] != lit: draw_rect(Rect2(x, r.position.y, w, 2), ink)
-		_text(DELA, Vector2(x, r.get_center().y), items[n][0], 29, BONE if on else ink, 1, w)
+		if on: draw_rect(r, BONE)
+		elif n > 0 and items[n - 1][1] != lit: draw_rect(Rect2(x, r.position.y, w, 1), Color(ink, 0.25))
+		_text(DELA, Vector2(x, r.get_center().y), items[n][0], 29, INK if on else ink, 1, w)
 	if note != "": _text(SOFIA, Vector2(x, 208.0 + items.size() * 78.0 + 28.0), note, 23, ink, 1, w)
 
 # ---------- итог ----------
@@ -1846,7 +1904,7 @@ func _result_ladder() -> void:
 	var from: float = 0.4 + won.rows.size() * 0.20
 	var part_ := smoothstep(0, 1, clampf((now - from) / 0.9, 0, 1))
 	if now >= from:
-		_text(DELA, Vector2(X1, y + 40), "%+d" % delta if delta != 0 else "0", 98, pal.mark if pal.mark != RED or page.paper != 1 else INK, 2, X1 - X0 - w - 30)
+		_text(DELA, Vector2(X1, y + 40), "%+d" % delta if delta != 0 else "0", 98, pal.big, 2, X1 - X0 - w - 30)
 		_text(SOFIA, Vector2(X1, y + 104), _count(absi(delta), "очко", "очка", "очков").get_slice(" ", 1) + " лиги", 22, ink, 2)
 	var pts := lerpf(won.from, won.to, part_)
 	var rank: int = won.rank_from
@@ -1957,7 +2015,8 @@ func _school() -> void:
 		school.turned_page.connect(queue_redraw)
 		school.show_(on)
 	page.hero = false
-	_sections("school")
+	_sections("play")
+	_back_link()
 	var tabs := []
 	for n in WeightSchool.CHAPTERS.size(): tabs.append([WeightSchool.CHAPTERS[n], "chapter_%d" % n])
 	_tabs(tabs, "chapter_%d" % on.part)
@@ -1965,7 +2024,7 @@ func _school() -> void:
 	var from := 66.0
 	var to := X0 - 30.0
 	var passed := all.filter(func(l: Dictionary) -> bool: return ladder.taught.has(l.id)).size()
-	_text(SOFIA, Vector2(from + 18, 101), "Отработано %d из %d" % [passed, all.size()], 23, ink, 1)
+	_text(SOFIA, Vector2(from + 18, 114), "Отработано %d из %d" % [passed, all.size()], 20, _soft(0.75), 1)
 	var many := all.filter(func(l: Dictionary) -> bool: return l.part == on.part).size()
 	var cols := 2 if many > 12 else 1               # способностей много: в два столбца
 	var step_ := minf(54.0, (size.y - 130.0 - 16.0) / ceili(many / float(cols)))
@@ -1978,8 +2037,8 @@ func _school() -> void:
 		var r := Rect2(from + w * (nth % cols), y, w - 4.0 * (cols - 1), step_ - 4.0)
 		areas.append([r, action])
 		var k := _hover_amount(action)
-		var c := (BONE if ink == INK else INK) if n == topic else ink
-		if n == topic: draw_rect(r, INK if ink == INK else BONE)
+		var c := INK if n == topic else ink
+		if n == topic: draw_rect(r, BONE)
 		elif k > 0.0: draw_rect(Rect2(r.position.x + 18, r.end.y - 7, (r.size.x - 36) * k, 3), ink)
 		var learnt: bool = ladder.taught.has(all[n].id)
 		var pad := 18.0 if cols == 1 else 9.0

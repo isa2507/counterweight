@@ -276,7 +276,7 @@ func _time(n:int)->String:
 	var seconds:=n/Weight.TPS
 	return "%d:%02d"%[seconds/60,seconds%60]
 
-func _button(r:Rect2,caption:String,action:String,emph:=false,enabled:=true,ink:=INK)->void:
+func _button(r:Rect2,caption:String,action:String,emph:=false,enabled:=true,ink:=BONE)->void:
 	var hover:=r.has_point(panel.get_local_mouse_position()) and enabled
 	if emph:
 		var c:Color=pal.plate
@@ -342,32 +342,32 @@ func _paint()->void:
 	var bad:Color=pal.mark
 	var dot:=0.0
 	if mood!=0:                                      # тем же цветом стоит риска на линейке
-		panel.draw_rect(Rect2(22,top+14,11,11),bad if mood<0 else INK)
+		panel.draw_rect(Rect2(22,top+14,11,11),bad if mood<0 else BONE)
 		dot=19.0
-	_text(left_text,Vector2(22+dot,top+20),22,INK,BOLD,1,s.x*0.57)
-	_text(detail,Vector2(22,top+43),17,INK,FONT,1,s.x*0.56)
+	_text(left_text,Vector2(22+dot,top+20),22,BONE,BOLD,1,s.x*0.57)
+	_text(detail,Vector2(22,top+43),17,BONE,FONT,1,s.x*0.56)
 	if seeking!=null:
-		_text("Переход к кадру…",Vector2(s.x-22,top+22),18,INK,FONT,2)
-	else:_text(_time(at)+" / "+_time(tape.length()),Vector2(s.x-22,top+22),22,INK,WeightMenu.DELA,2)
+		_text("Переход к кадру…",Vector2(s.x-22,top+22),18,BONE,FONT,2)
+	else:_text(_time(at)+" / "+_time(tape.length()),Vector2(s.x-22,top+22),22,BONE,WeightMenu.DELA,2)
 	if not tape.marks.is_empty() and s.x>=960:
 		panel.draw_rect(Rect2(s.x-252,top+39,9,9),bad)
-		_text("ошибка, урон",Vector2(s.x-237,top+44),16,INK,FONT,1)
-		panel.draw_rect(Rect2(s.x-134,top+39,9,9),INK)
-		_text("удачный приём",Vector2(s.x-119,top+44),16,INK,FONT,1)
+		_text("ошибка, урон",Vector2(s.x-237,top+44),16,BONE,FONT,1)
+		panel.draw_rect(Rect2(s.x-134,top+39,9,9),BONE)
+		_text("удачный приём",Vector2(s.x-119,top+44),16,BONE,FONT,1)
 	timeline=Rect2(22,top+62,s.x-44,13)
 	var line:=timeline.position.y+3.0
 	var seconds:=maxi(1,tape.length()/Weight.TPS)
 	var step:=1 if seconds<=90 else 5
 	for n in range(0,seconds+1,step):                # линейка, как в меню: деление - секунда
 		var x:=timeline.position.x+timeline.size.x*float(n*Weight.TPS)/maxf(1,tape.length())
-		panel.draw_rect(Rect2(x,line,2.0 if n%10==0 else 1.0,16.0 if n%10==0 else 7.0),INK)
-	panel.draw_rect(Rect2(timeline.position.x,line-1.5,timeline.size.x,3),INK)
+		panel.draw_rect(Rect2(x,line,2.0 if n%10==0 else 1.0,16.0 if n%10==0 else 7.0),BONE)
+	panel.draw_rect(Rect2(timeline.position.x,line-1.5,timeline.size.x,3),BONE)
 	var frac:=float(at)/maxf(1,tape.length())
 	panel.draw_rect(Rect2(timeline.position.x,line-7,timeline.size.x*frac,7),bad)
 	for q in tape.marks:
 		if q.mood==0:continue
 		var xx:=timeline.position.x+timeline.size.x*float(q.at)/maxf(1,tape.length())
-		panel.draw_rect(Rect2(xx-2,line-11,4,24),bad if q.mood<0 else INK)
+		panel.draw_rect(Rect2(xx-2,line-11,4,24),bad if q.mood<0 else BONE)
 	var head:=Vector2(timeline.position.x+timeline.size.x*frac,line)
 	panel.draw_colored_polygon(PackedVector2Array([head+Vector2(0,2),head+Vector2(9,20),head+Vector2(-9,20)]),bad)
 	var bw:=minf(168.0,(s.x-70)/6.0)
@@ -379,4 +379,4 @@ func _paint()->void:
 		var enabled:=(_event_index(false)>=0 if i==1 else (_event_index(true)>=0 if i==3 else true))
 		_button(Rect2(x0+i*(bw+gap),y,bw,40),buttons[i][0],buttons[i][1],i==2,enabled)
 	var help:="A смотреть     ← → на 5 секунд     ↑ ↓ события     X скорость     Y камера     LB, RB боец" if gamepad_help else "Пробел смотреть     ← → на 5 секунд     ↑ ↓ события     V камера     1-8 боец     Esc назад"
-	_text(help,Vector2(s.x/2,s.y-12),16,INK,FONT,0,s.x-20)
+	_text(help,Vector2(s.x/2,s.y-12),16,BONE,FONT,0,s.x-20)
